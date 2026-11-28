@@ -174,6 +174,26 @@ void TransposeWxH_32_C(const uint8_t* src,
   }
 }
 
+// Transpose 24 bit values (RAW, RGB24 or YUV24).
+void TransposeRGBWxH_C(const uint8_t* src,
+                       int src_stride,
+                       uint8_t* dst,
+                       int dst_stride,
+                       int width,
+                       int height) {
+  int i;
+  for (i = 0; i < width; ++i) {
+    int j;
+    for (j = 0; j < height; ++j) {
+      const uint8_t* s = src + (ptrdiff_t)j * src_stride + (ptrdiff_t)i * 3;
+      uint8_t* d = dst + (ptrdiff_t)i * dst_stride + (ptrdiff_t)j * 3;
+      d[0] = s[0];
+      d[1] = s[1];
+      d[2] = s[2];
+    }
+  }
+}
+
 #ifdef __cplusplus
 }  // extern "C"
 }  // namespace libyuv

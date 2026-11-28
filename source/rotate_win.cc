@@ -34,13 +34,101 @@ extern "C" {
 // Target attributes allow gcc and clang to build each function for its
 // instruction set regardless of the baseline, which may lack SSE2 for 32 bit.
 #if defined(__clang__) || defined(__GNUC__)
+#define LIBYUV_TARGET_SSE2 __attribute__((target("sse2")))
+#define LIBYUV_TARGET_SSSE3 __attribute__((target("ssse3")))
 #define LIBYUV_TARGET_AVX2 __attribute__((target("avx2")))
 #define LIBYUV_TARGET_AVX512BW \
   __attribute__((target("avx512bw,avx512vl,avx512f")))
+#define LIBYUV_TARGET_AVX512VBMI \
+  __attribute__((target("avx512vbmi,avx512bw,avx512vl,avx512f")))
 #else
+#define LIBYUV_TARGET_SSE2
+#define LIBYUV_TARGET_SSSE3
 #define LIBYUV_TARGET_AVX2
 #define LIBYUV_TARGET_AVX512BW
+#define LIBYUV_TARGET_AVX512VBMI
 #endif  // defined(__clang__) || defined(__GNUC__)
+
+#if defined(HAS_TRANSPOSEWX8_SSE2) || defined(HAS_TRANSPOSEUVWX8_SSE2)
+// Transpose 8x8 bytes using SSE2. Outputs 4 rows to dst_a (even columns) and
+// 4 rows to dst_b (odd columns). Width is a multiple of 8 bytes.
+LIBYUV_TARGET_SSE2
+static void TransposeWx8_Byte_SSE2(const uint8_t* src,
+                                   int src_stride,
+                                   uint8_t* dst_a,
+                                   int dst_stride_a,
+                                   uint8_t* dst_b,
+                                   int dst_stride_b,
+                                   int byte_width) {
+  const ptrdiff_t s = src_stride;
+  const ptrdiff_t sa = dst_stride_a;
+  const ptrdiff_t sb = dst_stride_b;
+  while (byte_width > 0) {
+    __m128i r0 = _mm_loadl_epi64((const __m128i*)(src));
+    __m128i r1 = _mm_loadl_epi64((const __m128i*)(src + s));
+    __m128i r2 = _mm_loadl_epi64((const __m128i*)(src + s * 2));
+    __m128i r3 = _mm_loadl_epi64((const __m128i*)(src + s * 3));
+    __m128i a0 = _mm_unpacklo_epi8(r0, r1);
+    __m128i a1 = _mm_unpacklo_epi8(r2, r3);
+    __m128i b0 = _mm_unpacklo_epi16(a0, a1);
+    __m128i b1 = _mm_unpackhi_epi16(a0, a1);
+
+    __m128i r4 = _mm_loadl_epi64((const __m128i*)(src + s * 4));
+    __m128i r5 = _mm_loadl_epi64((const __m128i*)(src + s * 5));
+    __m128i r6 = _mm_loadl_epi64((const __m128i*)(src + s * 6));
+    __m128i r7 = _mm_loadl_epi64((const __m128i*)(src + s * 7));
+    __m128i a2 = _mm_unpacklo_epi8(r4, r5);
+    __m128i a3 = _mm_unpacklo_epi8(r6, r7);
+    __m128i b2 = _mm_unpacklo_epi16(a2, a3);
+    __m128i b3 = _mm_unpackhi_epi16(a2, a3);
+
+    __m128i c0 = _mm_unpacklo_epi32(b0, b2);
+    __m128i c1 = _mm_unpackhi_epi32(b0, b2);
+    __m128i c2 = _mm_unpacklo_epi32(b1, b3);
+    __m128i c3 = _mm_unpackhi_epi32(b1, b3);
+
+    _mm_storel_epi64((__m128i*)(dst_a), c0);
+    _mm_storeh_pd((double*)(dst_b), _mm_castsi128_pd(c0));
+    _mm_storel_epi64((__m128i*)(dst_a + sa), c1);
+    _mm_storeh_pd((double*)(dst_b + sb), _mm_castsi128_pd(c1));
+    _mm_storel_epi64((__m128i*)(dst_a + sa * 2), c2);
+    _mm_storeh_pd((double*)(dst_b + sb * 2), _mm_castsi128_pd(c2));
+    _mm_storel_epi64((__m128i*)(dst_a + sa * 3), c3);
+    _mm_storeh_pd((double*)(dst_b + sb * 3), _mm_castsi128_pd(c3));
+
+    src += 8;
+    dst_a += sa * 4;
+    dst_b += sb * 4;
+    byte_width -= 8;
+  }
+}
+#endif  // defined(HAS_TRANSPOSEWX8_SSE2) || defined(HAS_TRANSPOSEUVWX8_SSE2)
+
+#if defined(HAS_TRANSPOSEWX8_SSE2)
+LIBYUV_TARGET_SSE2
+void TransposeWx8_SSE2(const uint8_t* src,
+                       int src_stride,
+                       uint8_t* dst,
+                       int dst_stride,
+                       int width) {
+  TransposeWx8_Byte_SSE2(src, src_stride, dst, dst_stride * 2, dst + dst_stride,
+                         dst_stride * 2, width);
+}
+#endif  // defined(HAS_TRANSPOSEWX8_SSE2)
+
+#if defined(HAS_TRANSPOSEUVWX8_SSE2)
+LIBYUV_TARGET_SSE2
+void TransposeUVWx8_SSE2(const uint8_t* src,
+                         int src_stride,
+                         uint8_t* dst_a,
+                         int dst_stride_a,
+                         uint8_t* dst_b,
+                         int dst_stride_b,
+                         int width) {
+  TransposeWx8_Byte_SSE2(src, src_stride, dst_a, dst_stride_a, dst_b,
+                         dst_stride_b, width * 2);
+}
+#endif  // defined(HAS_TRANSPOSEUVWX8_SSE2)
 
 #if defined(HAS_TRANSPOSEWX8_AVX2) || defined(HAS_TRANSPOSEUVWX8_AVX2)
 // Transpose 8 rows x 16 bytes using 2 lanes of AVX2. Source row r is in
@@ -421,6 +509,46 @@ void TransposeUVWx16_AVX512BW(const uint8_t* src,
 }
 #endif  // defined(HAS_TRANSPOSEUVWX16_AVX512BW)
 
+#if defined(HAS_TRANSPOSEWX8_16_SSE2)
+LIBYUV_TARGET_SSE2
+void TransposeWx8_16_SSE2(const uint16_t* src,
+                          int src_stride,
+                          uint16_t* dst,
+                          int dst_stride,
+                          int width) {
+  const ptrdiff_t s = src_stride;
+  const ptrdiff_t d = dst_stride;
+  while (width > 0) {
+    __m128i r0 = _mm_loadl_epi64((const __m128i*)(src));
+    __m128i r1 = _mm_loadl_epi64((const __m128i*)(src + s));
+    __m128i r2 = _mm_loadl_epi64((const __m128i*)(src + s * 2));
+    __m128i r3 = _mm_loadl_epi64((const __m128i*)(src + s * 3));
+    __m128i a0 = _mm_unpacklo_epi16(r0, r1);
+    __m128i a1 = _mm_unpacklo_epi16(r2, r3);
+    __m128i b0 = _mm_unpacklo_epi32(a0, a1);
+    __m128i b1 = _mm_unpackhi_epi32(a0, a1);
+
+    __m128i r4 = _mm_loadl_epi64((const __m128i*)(src + s * 4));
+    __m128i r5 = _mm_loadl_epi64((const __m128i*)(src + s * 5));
+    __m128i r6 = _mm_loadl_epi64((const __m128i*)(src + s * 6));
+    __m128i r7 = _mm_loadl_epi64((const __m128i*)(src + s * 7));
+    __m128i a2 = _mm_unpacklo_epi16(r4, r5);
+    __m128i a3 = _mm_unpacklo_epi16(r6, r7);
+    __m128i b2 = _mm_unpacklo_epi32(a2, a3);
+    __m128i b3 = _mm_unpackhi_epi32(a2, a3);
+
+    _mm_storeu_si128((__m128i*)(dst), _mm_unpacklo_epi64(b0, b2));
+    _mm_storeu_si128((__m128i*)(dst + d), _mm_unpackhi_epi64(b0, b2));
+    _mm_storeu_si128((__m128i*)(dst + d * 2), _mm_unpacklo_epi64(b1, b3));
+    _mm_storeu_si128((__m128i*)(dst + d * 3), _mm_unpackhi_epi64(b1, b3));
+
+    src += 4;
+    dst += d * 4;
+    width -= 4;
+  }
+}
+#endif  // defined(HAS_TRANSPOSEWX8_16_SSE2)
+
 #if defined(HAS_TRANSPOSEWX8_16_AVX2)
 LIBYUV_TARGET_AVX2
 void TransposeWx8_16_AVX2(const uint16_t* src,
@@ -761,6 +889,35 @@ void TransposeWx32_16_AVX512BW(const uint16_t* src,
   _mm256_zeroupper();
 }
 #endif  // defined(HAS_TRANSPOSEWX32_16_AVX512BW)
+
+#if defined(HAS_TRANSPOSEWX4_32_SSE2)
+LIBYUV_TARGET_SSE2
+void TransposeWx4_32_SSE2(const uint8_t* src,
+                          int src_stride,
+                          uint8_t* dst,
+                          int dst_stride,
+                          int width) {
+  const ptrdiff_t s = src_stride;
+  const ptrdiff_t d = dst_stride;
+  while (width > 0) {
+    __m128i r0 = _mm_loadu_si128((const __m128i*)(src));
+    __m128i r1 = _mm_loadu_si128((const __m128i*)(src + s));
+    __m128i r2 = _mm_loadu_si128((const __m128i*)(src + s * 2));
+    __m128i r3 = _mm_loadu_si128((const __m128i*)(src + s * 3));
+    __m128i t0 = _mm_unpacklo_epi32(r0, r1);
+    __m128i t1 = _mm_unpacklo_epi32(r2, r3);
+    __m128i t2 = _mm_unpackhi_epi32(r0, r1);
+    __m128i t3 = _mm_unpackhi_epi32(r2, r3);
+    _mm_storeu_si128((__m128i*)(dst), _mm_unpacklo_epi64(t0, t1));
+    _mm_storeu_si128((__m128i*)(dst + d), _mm_unpackhi_epi64(t0, t1));
+    _mm_storeu_si128((__m128i*)(dst + d * 2), _mm_unpacklo_epi64(t2, t3));
+    _mm_storeu_si128((__m128i*)(dst + d * 3), _mm_unpackhi_epi64(t2, t3));
+    src += s * 4;
+    dst += 16;
+    width -= 4;
+  }
+}
+#endif  // defined(HAS_TRANSPOSEWX4_32_SSE2)
 
 #if defined(HAS_TRANSPOSEWX4_32_AVX2)
 // Transpose 32 bit values (ARGB). Read a column of 4 pixels across 8 rows per
@@ -1205,6 +1362,214 @@ void TransposeWx16_32_AVX512BW(const uint8_t* src,
   _mm256_zeroupper();
 }
 #endif  // defined(HAS_TRANSPOSEWX16_32_AVX512BW)
+
+#if defined(HAS_TRANSPOSERGBWX4_SSSE3)
+LIBYUV_TARGET_SSSE3
+void TransposeRGBWx4_SSSE3(const uint8_t* src,
+                           int src_stride,
+                           uint8_t* dst,
+                           int dst_stride,
+                           int width) {
+  const ptrdiff_t s = src_stride;
+  const ptrdiff_t d = dst_stride;
+  const __m128i kExp = _mm_setr_epi8(0, 1, 2, -128, 3, 4, 5, -128, 6, 7, 8,
+                                     -128, 9, 10, 11, -128);
+  const __m128i kPack = _mm_setr_epi8(0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14,
+                                      -128, -128, -128, -128);
+  while (width > 0) {
+    __m128i r0 = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(src)), kExp);
+    __m128i r1 =
+        _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(src + s)), kExp);
+    __m128i r2 =
+        _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(src + s * 2)), kExp);
+    __m128i r3 =
+        _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(src + s * 3)), kExp);
+    __m128i t0 = _mm_unpacklo_epi32(r0, r1);
+    __m128i t1 = _mm_unpacklo_epi32(r2, r3);
+    __m128i t2 = _mm_unpackhi_epi32(r0, r1);
+    __m128i t3 = _mm_unpackhi_epi32(r2, r3);
+    __m128i c[4];
+    c[0] = _mm_shuffle_epi8(_mm_unpacklo_epi64(t0, t1), kPack);
+    c[1] = _mm_shuffle_epi8(_mm_unpackhi_epi64(t0, t1), kPack);
+    c[2] = _mm_shuffle_epi8(_mm_unpacklo_epi64(t2, t3), kPack);
+    c[3] = _mm_shuffle_epi8(_mm_unpackhi_epi64(t2, t3), kPack);
+    for (int i = 0; i < 4; ++i) {
+      uint8_t* dp = dst + d * i;
+      _mm_storel_epi64((__m128i*)dp, c[i]);
+      uint32_t hi4 = (uint32_t)_mm_cvtsi128_si32(_mm_srli_si128(c[i], 8));
+      memcpy(dp + 8, &hi4, 4);
+    }
+    src += 12;
+    dst += d * 4;
+    width -= 4;
+  }
+}
+#endif  // defined(HAS_TRANSPOSERGBWX4_SSSE3)
+
+#if defined(HAS_TRANSPOSERGBWX8_AVX2)
+LIBYUV_TARGET_AVX2
+void TransposeRGBWx8_AVX2(const uint8_t* src,
+                          int src_stride,
+                          uint8_t* dst,
+                          int dst_stride,
+                          int width) {
+  const ptrdiff_t s = src_stride;
+  const ptrdiff_t d = dst_stride;
+  const __m256i kExp = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+      0, 1, 2, -128, 3, 4, 5, -128, 6, 7, 8, -128, 9, 10, 11, -128));
+  const __m256i kPack = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+      0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -128, -128, -128, -128));
+  while (width > 0) {
+    __m256i r0 = _mm256_inserti128_si256(
+        _mm256_castsi128_si256(_mm_loadu_si128((const __m128i*)(src))),
+        _mm_loadu_si128((const __m128i*)(src + s * 4)), 1);
+    __m256i r1 = _mm256_inserti128_si256(
+        _mm256_castsi128_si256(_mm_loadu_si128((const __m128i*)(src + s))),
+        _mm_loadu_si128((const __m128i*)(src + s * 5)), 1);
+    __m256i r2 = _mm256_inserti128_si256(
+        _mm256_castsi128_si256(_mm_loadu_si128((const __m128i*)(src + s * 2))),
+        _mm_loadu_si128((const __m128i*)(src + s * 6)), 1);
+    __m256i r3 = _mm256_inserti128_si256(
+        _mm256_castsi128_si256(_mm_loadu_si128((const __m128i*)(src + s * 3))),
+        _mm_loadu_si128((const __m128i*)(src + s * 7)), 1);
+    r0 = _mm256_shuffle_epi8(r0, kExp);
+    r1 = _mm256_shuffle_epi8(r1, kExp);
+    r2 = _mm256_shuffle_epi8(r2, kExp);
+    r3 = _mm256_shuffle_epi8(r3, kExp);
+    __m256i t0 = _mm256_unpacklo_epi32(r0, r1);
+    __m256i t1 = _mm256_unpacklo_epi32(r2, r3);
+    __m256i t2 = _mm256_unpackhi_epi32(r0, r1);
+    __m256i t3 = _mm256_unpackhi_epi32(r2, r3);
+    __m256i c[4];
+    c[0] = _mm256_shuffle_epi8(_mm256_unpacklo_epi64(t0, t1), kPack);
+    c[1] = _mm256_shuffle_epi8(_mm256_unpackhi_epi64(t0, t1), kPack);
+    c[2] = _mm256_shuffle_epi8(_mm256_unpacklo_epi64(t2, t3), kPack);
+    c[3] = _mm256_shuffle_epi8(_mm256_unpackhi_epi64(t2, t3), kPack);
+    for (int i = 0; i < 4; ++i) {
+      __m128i lo = _mm256_castsi256_si128(c[i]);
+      __m128i hi = _mm256_extracti128_si256(c[i], 1);
+      __m128i merged = _mm_or_si128(lo, _mm_slli_si128(hi, 12));
+      _mm_storeu_si128((__m128i*)(dst + d * i), merged);
+      _mm_storel_epi64((__m128i*)(dst + d * i + 16), _mm_srli_si128(hi, 4));
+    }
+    src += 12;
+    dst += d * 4;
+    width -= 4;
+  }
+  _mm256_zeroupper();
+}
+#endif  // defined(HAS_TRANSPOSERGBWX8_AVX2)
+
+#if defined(HAS_TRANSPOSERGBWX16_AVX512VBMI)
+LIBYUV_TARGET_AVX512VBMI
+static inline __m512i Permutex2varEpi8(__m512i a, __m512i idx, __m512i b) {
+#if defined(LIBYUV_MSAN)
+  uint8_t a_arr[64], b_arr[64], i_arr[64], o_arr[64];
+  _mm512_storeu_si512((__m512i*)a_arr, a);
+  _mm512_storeu_si512((__m512i*)b_arr, b);
+  _mm512_storeu_si512((__m512i*)i_arr, idx);
+  for (int i = 0; i < 64; ++i) {
+    uint8_t k = i_arr[i] & 127;
+    o_arr[i] = (k < 64) ? a_arr[k] : b_arr[k - 64];
+  }
+  return _mm512_loadu_si512((const __m512i*)o_arr);
+#else
+  return _mm512_permutex2var_epi8(a, idx, b);
+#endif
+}
+
+LIBYUV_TARGET_AVX512VBMI
+static inline __m512i Load48_VBMI(const uint8_t* p) {
+  __m256i lo = _mm256_loadu_si256((const __m256i*)p);
+  __m128i hi = _mm_loadu_si128((const __m128i*)(p + 32));
+  __m512i z = _mm512_inserti64x4(_mm512_setzero_si512(), lo, 0);
+  return _mm512_inserti32x4(z, hi, 2);
+}
+
+LIBYUV_TARGET_AVX512VBMI
+static inline void Store48_VBMI(uint8_t* p, __m512i v) {
+  _mm256_storeu_si256((__m256i*)p, _mm512_castsi512_si256(v));
+  _mm_storeu_si128((__m128i*)(p + 32), _mm512_extracti32x4_epi32(v, 2));
+}
+
+alignas(64) static const uint8_t kWinPermRGBS1Lo[64] = {
+    0,  1,  2,  0, 64, 65, 66, 64, 3,  4,  5,  0, 67, 68, 69, 64,
+    6,  7,  8,  0, 70, 71, 72, 64, 9,  10, 11, 0, 73, 74, 75, 64,
+    12, 13, 14, 0, 76, 77, 78, 64, 15, 16, 17, 0, 79, 80, 81, 64,
+    18, 19, 20, 0, 82, 83, 84, 64, 21, 22, 23, 0, 85, 86, 87, 64,
+};
+alignas(64) static const uint8_t kWinPermRGBS1Hi[64] = {
+    24, 25, 26, 0, 88,  89,  90,  64, 27, 28, 29, 0, 91,  92,  93,  64,
+    30, 31, 32, 0, 94,  95,  96,  64, 33, 34, 35, 0, 97,  98,  99,  64,
+    36, 37, 38, 0, 100, 101, 102, 64, 39, 40, 41, 0, 103, 104, 105, 64,
+    42, 43, 44, 0, 106, 107, 108, 64, 45, 46, 47, 0, 109, 110, 111, 64,
+};
+alignas(64) static const uint8_t kWinPermRGBS4Even[64] = {
+    0,  1,  2,  4,  5,  6,  8,  9,   10,  12,  13,  14,  32,  33,  34,  36,
+    37, 38, 40, 41, 42, 44, 45, 46,  64,  65,  66,  68,  69,  70,  72,  73,
+    74, 76, 77, 78, 96, 97, 98, 100, 101, 102, 104, 105, 106, 108, 109, 110,
+    0,  0,  0,  0,  0,  0,  0,  0,   0,   0,   0,   0,   0,   0,   0,   0,
+};
+alignas(64) static const uint8_t kWinPermRGBS4Odd[64] = {
+    16, 17, 18, 20, 21,  22,  24,  25,  26,  28,  29,  30,  48,  49,  50,  52,
+    53, 54, 56, 57, 58,  60,  61,  62,  80,  81,  82,  84,  85,  86,  88,  89,
+    90, 92, 93, 94, 112, 113, 114, 116, 117, 118, 120, 121, 122, 124, 125, 126,
+    0,  0,  0,  0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
+};
+
+LIBYUV_TARGET_AVX512VBMI
+void TransposeRGBWx16_AVX512VBMI(const uint8_t* src,
+                                 int src_stride,
+                                 uint8_t* dst,
+                                 int dst_stride,
+                                 int width) {
+  const ptrdiff_t s = src_stride;
+  const ptrdiff_t d = dst_stride;
+  const __m512i s1_lo = _mm512_load_si512((const __m512i*)kWinPermRGBS1Lo);
+  const __m512i s1_hi = _mm512_load_si512((const __m512i*)kWinPermRGBS1Hi);
+  const __m512i s4_e = _mm512_load_si512((const __m512i*)kWinPermRGBS4Even);
+  const __m512i s4_o = _mm512_load_si512((const __m512i*)kWinPermRGBS4Odd);
+  for (int x = 0; x < width; x += 16) {
+    const uint8_t* sp = src + (ptrdiff_t)x * 3;
+    __m512i lo[8], hi[8];
+    for (int g = 0; g < 8; ++g) {
+      __m512i r0 = Load48_VBMI(sp + (g * 2) * s);
+      __m512i r1 = Load48_VBMI(sp + (g * 2 + 1) * s);
+      lo[g] = Permutex2varEpi8(r0, s1_lo, r1);
+      hi[g] = Permutex2varEpi8(r0, s1_hi, r1);
+    }
+    for (int h = 0; h < 2; ++h) {
+      __m512i* p = (h == 0) ? lo : hi;
+      __m512i e0 = _mm512_unpacklo_epi64(p[0], p[1]);
+      __m512i o0 = _mm512_unpackhi_epi64(p[0], p[1]);
+      __m512i e1 = _mm512_unpacklo_epi64(p[2], p[3]);
+      __m512i o1 = _mm512_unpackhi_epi64(p[2], p[3]);
+      __m512i e2 = _mm512_unpacklo_epi64(p[4], p[5]);
+      __m512i o2 = _mm512_unpackhi_epi64(p[4], p[5]);
+      __m512i e3 = _mm512_unpacklo_epi64(p[6], p[7]);
+      __m512i o3 = _mm512_unpackhi_epi64(p[6], p[7]);
+      __m512i t_top_02 = _mm512_shuffle_i32x4(e0, e1, 0x44);
+      __m512i t_bot_02 = _mm512_shuffle_i32x4(e2, e3, 0x44);
+      __m512i t_top_46 = _mm512_shuffle_i32x4(e0, e1, 0xee);
+      __m512i t_bot_46 = _mm512_shuffle_i32x4(e2, e3, 0xee);
+      __m512i t_top_13 = _mm512_shuffle_i32x4(o0, o1, 0x44);
+      __m512i t_bot_13 = _mm512_shuffle_i32x4(o2, o3, 0x44);
+      __m512i t_top_57 = _mm512_shuffle_i32x4(o0, o1, 0xee);
+      __m512i t_bot_57 = _mm512_shuffle_i32x4(o2, o3, 0xee);
+      uint8_t* dp = dst + (ptrdiff_t)(x + h * 8) * d;
+      Store48_VBMI(dp, Permutex2varEpi8(t_top_02, s4_e, t_bot_02));
+      Store48_VBMI(dp + d, Permutex2varEpi8(t_top_13, s4_e, t_bot_13));
+      Store48_VBMI(dp + d * 2, Permutex2varEpi8(t_top_02, s4_o, t_bot_02));
+      Store48_VBMI(dp + d * 3, Permutex2varEpi8(t_top_13, s4_o, t_bot_13));
+      Store48_VBMI(dp + d * 4, Permutex2varEpi8(t_top_46, s4_e, t_bot_46));
+      Store48_VBMI(dp + d * 5, Permutex2varEpi8(t_top_57, s4_e, t_bot_57));
+      Store48_VBMI(dp + d * 6, Permutex2varEpi8(t_top_46, s4_o, t_bot_46));
+      Store48_VBMI(dp + d * 7, Permutex2varEpi8(t_top_57, s4_o, t_bot_57));
+    }
+  }
+  _mm256_zeroupper();
+}
+#endif  // defined(HAS_TRANSPOSERGBWX16_AVX512VBMI)
 
 #ifdef __cplusplus
 }  // extern "C"

@@ -864,6 +864,96 @@ void ScaleAddRow_16_C(const uint16_t* src_ptr,
   }
 }
 
+// Returns 1 if a box of dx by dy (16.16) source pixels can have more than 256
+// pixels.  Up to 256 rows of 8 bit samples fit in 16 bit sums, and up to 256
+// pixels the 16.16 reciprocal of the box area is accurate to within 1/256.
+int ScaleBoxIsLarge(int dx, int dy) {
+  int64_t boxwidth = ((int64_t)dx + 0xffff) >> 16;
+  int64_t boxheight = ((int64_t)dy + 0xffff) >> 16;
+  return boxwidth * boxheight > 256;
+}
+
+// Sums boxheight rows into 32 bit sums, adding up to 256 rows at a time into
+// 16 bit sums with ScaleAddRow so the 16 bit sums cannot overflow.
+void ScaleAddRows_Large_C(const uint8_t* src_ptr,
+                          ptrdiff_t src_stride,
+                          int boxheight,
+                          int src_width,
+                          uint16_t* row16,
+                          uint32_t* row32,
+                          void (*ScaleAddRow)(const uint8_t* src_ptr,
+                                              uint16_t* dst_ptr,
+                                              int src_width)) {
+  int i, k;
+  memset(row32, 0, src_width * sizeof(uint32_t));
+  while (boxheight > 0) {
+    int n = boxheight < 256 ? boxheight : 256;
+    memset(row16, 0, src_width * sizeof(uint16_t));
+    for (k = 0; k < n; ++k) {
+      ScaleAddRow(src_ptr, row16, src_width);
+      src_ptr += src_stride;
+    }
+    for (i = 0; i < src_width; ++i) {
+      row32[i] += row16[i];
+    }
+    boxheight -= n;
+  }
+}
+
+// Averages each box of 32 bit column sums with a 64 bit sum and a rounded
+// divide.  channels is 1 for planes and 2 for interleaved UV.
+void ScaleAddCols_Large_C(int dst_width,
+                          int boxheight,
+                          int x,
+                          int dx,
+                          int channels,
+                          const uint32_t* src_ptr,
+                          uint8_t* dst_ptr) {
+  int i, j, c;
+  for (i = 0; i < dst_width; ++i) {
+    int ix = x >> 16;
+    int boxwidth;
+    uint64_t area;
+    x += dx;
+    boxwidth = (x >> 16) - ix;
+    boxwidth = boxwidth < 1 ? 1 : boxwidth;
+    area = (uint64_t)boxwidth * boxheight;
+    for (c = 0; c < channels; ++c) {
+      uint64_t sum = 0;
+      for (j = 0; j < boxwidth; ++j) {
+        sum += src_ptr[(ix + j) * channels + c];
+      }
+      *dst_ptr++ = (uint8_t)((sum + area / 2) / area);
+    }
+  }
+}
+
+void ScaleAddCols_Large_16_C(int dst_width,
+                             int boxheight,
+                             int x,
+                             int dx,
+                             int channels,
+                             const uint32_t* src_ptr,
+                             uint16_t* dst_ptr) {
+  int i, j, c;
+  for (i = 0; i < dst_width; ++i) {
+    int ix = x >> 16;
+    int boxwidth;
+    uint64_t area;
+    x += dx;
+    boxwidth = (x >> 16) - ix;
+    boxwidth = boxwidth < 1 ? 1 : boxwidth;
+    area = (uint64_t)boxwidth * boxheight;
+    for (c = 0; c < channels; ++c) {
+      uint64_t sum = 0;
+      for (j = 0; j < boxwidth; ++j) {
+        sum += src_ptr[(ix + j) * channels + c];
+      }
+      *dst_ptr++ = (uint16_t)((sum + area / 2) / area);
+    }
+  }
+}
+
 // ARGB scale row functions
 
 void ScaleARGBRowDown2_C(const uint8_t* src_argb,

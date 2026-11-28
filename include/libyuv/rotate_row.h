@@ -29,6 +29,11 @@ extern "C" {
      defined(_M_IX86)) &&                                           \
     ((defined(_MSC_VER) && !defined(__clang__)) ||                  \
      defined(LIBYUV_ENABLE_ROWWIN))
+#define HAS_TRANSPOSEWX8_SSE2
+#define HAS_TRANSPOSEUVWX8_SSE2
+#define HAS_TRANSPOSEWX8_16_SSE2
+#define HAS_TRANSPOSEWX4_32_SSE2
+#define HAS_TRANSPOSERGBWX4_SSSE3
 #if defined(VISUALC_HAS_AVX2)
 #define HAS_TRANSPOSEWX8_AVX2
 #define HAS_TRANSPOSEUVWX8_AVX2
@@ -39,17 +44,29 @@ extern "C" {
 #define HAS_TRANSPOSEWXH_32_AVX2
 #define HAS_TRANSPOSEWX16_AVX2
 #define HAS_TRANSPOSEUVWX16_AVX2
+#define HAS_TRANSPOSERGBWX8_AVX2
 #endif
 #if defined(VISUALC_HAS_AVX512)
 #define HAS_TRANSPOSEWX16_AVX512BW
 #define HAS_TRANSPOSEUVWX16_AVX512BW
 #define HAS_TRANSPOSEWX32_16_AVX512BW
 #define HAS_TRANSPOSEWX16_32_AVX512BW
+#define HAS_TRANSPOSERGBWX16_AVX512VBMI
 #endif
 #endif
 
 // The following are available for 32/64 bit GCC and clang, as inline assembly
 // in rotate_gcc.cc:
+#if !defined(LIBYUV_DISABLE_X86) &&               \
+    (defined(__x86_64__) || defined(__i386__)) && \
+    !defined(LIBYUV_ENABLE_ROWWIN) &&             \
+    (!defined(_MSC_VER) || defined(__clang__))
+#define HAS_TRANSPOSEWX8_SSE2
+#define HAS_TRANSPOSEUVWX8_SSE2
+#define HAS_TRANSPOSEWX8_16_SSE2
+#define HAS_TRANSPOSEWX4_32_SSE2
+#define HAS_TRANSPOSERGBWX4_SSSE3
+#endif
 #if !defined(LIBYUV_DISABLE_X86) &&                       \
     (defined(__x86_64__) || defined(__i386__)) &&         \
     (defined(CLANG_HAS_AVX2) || defined(GCC_HAS_AVX2)) && \
@@ -64,6 +81,7 @@ extern "C" {
 #define HAS_TRANSPOSEWXH_32_AVX2
 #define HAS_TRANSPOSEWX16_AVX2
 #define HAS_TRANSPOSEUVWX16_AVX2
+#define HAS_TRANSPOSERGBWX8_AVX2
 #endif
 
 // The following are available for AVX512 GCC/clang x64 platforms:
@@ -75,6 +93,7 @@ extern "C" {
 #define HAS_TRANSPOSEUVWX16_AVX512BW
 #define HAS_TRANSPOSEWX32_16_AVX512BW
 #define HAS_TRANSPOSEWX16_32_AVX512BW
+#define HAS_TRANSPOSERGBWX16_AVX512VBMI
 #endif
 
 // The following are available for ACEV1 GCC/clang x64 platforms:
@@ -86,12 +105,16 @@ extern "C" {
 #define HAS_TRANSPOSEUVWXH_ACEV1
 #define HAS_TRANSPOSEWXH_16_ACEV1
 #define HAS_TRANSPOSEWXH_32_ACEV1
+#define HAS_TRANSPOSERGBWXH_ACEV1
 #endif
 
 #if !defined(LIBYUV_DISABLE_NEON) && \
     (defined(__ARM_NEON__) || defined(LIBYUV_NEON) || defined(__aarch64__))
 #if defined(__aarch64__)
 #define HAS_TRANSPOSEWX16_NEON
+#define HAS_TRANSPOSERGBWX16_NEON
+#else
+#define HAS_TRANSPOSERGBWX4_NEON
 #endif
 #define HAS_TRANSPOSEWX8_NEON
 #define HAS_TRANSPOSEUVWX8_NEON
@@ -118,6 +141,7 @@ extern "C" {
 #define HAS_TRANSPOSEUVWX8_LSX
 #define HAS_TRANSPOSEWX8_16_LSX
 #define HAS_TRANSPOSEWX4_32_LSX
+#define HAS_TRANSPOSERGBWX4_LSX
 #endif
 
 #if !defined(LIBYUV_DISABLE_LASX) && defined(__loongarch_lp64)
@@ -128,12 +152,16 @@ extern "C" {
 #define HAS_TRANSPOSEWX8_16_LASX
 #define HAS_TRANSPOSEWX16_16_LASX
 #define HAS_TRANSPOSEWX4_32_LASX
+#define HAS_TRANSPOSERGBWX8_LASX
 #endif
 
 #if !defined(LIBYUV_DISABLE_RVV) && defined(__riscv_vector)
+#define HAS_TRANSPOSEWXH_RVV
+#define HAS_TRANSPOSEUVWXH_RVV
 #define HAS_TRANSPOSEWXH_16_RVV
 #define HAS_TRANSPOSEWX4_32_RVV
 #define HAS_TRANSPOSEWXH_32_RVV
+#define HAS_TRANSPOSERGBWXH_RVV
 #endif
 
 #if !defined(LIBYUV_DISABLE_WASMSIMD) && defined(__wasm_simd128__)
@@ -143,6 +171,7 @@ extern "C" {
 #define HAS_TRANSPOSEUVWX16_WASMSIMD
 #define HAS_TRANSPOSEWX8_16_WASMSIMD
 #define HAS_TRANSPOSEWX4_32_WASMSIMD
+#define HAS_TRANSPOSERGBWX8_WASMSIMD
 #endif
 
 #if !defined(LIBYUV_DISABLE_HVX) && defined(__HVX__)
@@ -150,6 +179,7 @@ extern "C" {
 #define HAS_TRANSPOSEUVWXH_HVX
 #define HAS_TRANSPOSEWXH_16_HVX
 #define HAS_TRANSPOSEWXH_32_HVX
+#define HAS_TRANSPOSERGBWXH_HVX
 #endif
 
 void TransposeWx8_C(const uint8_t* src,
@@ -178,12 +208,23 @@ void TransposeWxH_SME(const uint8_t* src,
                       int dst_stride,
                       int width,
                       int height);
+void TransposeWxH_RVV(const uint8_t* src,
+                      int src_stride,
+                      uint8_t* dst,
+                      int dst_stride,
+                      int width,
+                      int height);
 void TransposeWxH_HVX(const uint8_t* src,
                       int src_stride,
                       uint8_t* dst,
                       int dst_stride,
                       int width,
                       int height);
+void TransposeWx8_SSE2(const uint8_t* src,
+                       int src_stride,
+                       uint8_t* dst,
+                       int dst_stride,
+                       int width);
 void TransposeWx8_AVX2(const uint8_t* src,
                        int src_stride,
                        uint8_t* dst,
@@ -241,6 +282,11 @@ void TransposeWx16_Any_NEON(const uint8_t* src,
                             uint8_t* dst,
                             int dst_stride,
                             int width);
+void TransposeWx8_Any_SSE2(const uint8_t* src,
+                           int src_stride,
+                           uint8_t* dst,
+                           int dst_stride,
+                           int width);
 void TransposeWx8_Any_AVX2(const uint8_t* src,
                            int src_stride,
                            uint8_t* dst,
@@ -291,6 +337,13 @@ void TransposeUVWx16_C(const uint8_t* src,
                        uint8_t* dst_b,
                        int dst_stride_b,
                        int width);
+void TransposeUVWx8_SSE2(const uint8_t* src,
+                         int src_stride,
+                         uint8_t* dst_a,
+                         int dst_stride_a,
+                         uint8_t* dst_b,
+                         int dst_stride_b,
+                         int width);
 void TransposeUVWx8_AVX2(const uint8_t* src,
                          int src_stride,
                          uint8_t* dst_a,
@@ -328,6 +381,14 @@ void TransposeUVWx8_NEON(const uint8_t* src,
                          int dst_stride_b,
                          int width);
 void TransposeUVWxH_SME(const uint8_t* src,
+                        int src_stride,
+                        uint8_t* dst_a,
+                        int dst_stride_a,
+                        uint8_t* dst_b,
+                        int dst_stride_b,
+                        int width,
+                        int height);
+void TransposeUVWxH_RVV(const uint8_t* src,
                         int src_stride,
                         uint8_t* dst_a,
                         int dst_stride_a,
@@ -379,6 +440,13 @@ void TransposeUVWx16_WASMSIMD(const uint8_t* src,
                               int dst_stride_b,
                               int width);
 
+void TransposeUVWx8_Any_SSE2(const uint8_t* src,
+                             int src_stride,
+                             uint8_t* dst_a,
+                             int dst_stride_a,
+                             uint8_t* dst_b,
+                             int dst_stride_b,
+                             int width);
 void TransposeUVWx8_Any_AVX2(const uint8_t* src,
                              int src_stride,
                              uint8_t* dst_a,
@@ -441,6 +509,11 @@ void TransposeWx8_16_C(const uint16_t* src,
                        uint16_t* dst,
                        int dst_stride,
                        int width);
+void TransposeWx8_16_SSE2(const uint16_t* src,
+                          int src_stride,
+                          uint16_t* dst,
+                          int dst_stride,
+                          int width);
 void TransposeWx8_16_AVX2(const uint16_t* src,
                           int src_stride,
                           uint16_t* dst,
@@ -510,6 +583,11 @@ void TransposeWx8_16_WASMSIMD(const uint16_t* src,
                               uint16_t* dst,
                               int dst_stride,
                               int width);
+void TransposeWx8_16_Any_SSE2(const uint16_t* src,
+                              int src_stride,
+                              uint16_t* dst,
+                              int dst_stride,
+                              int width);
 void TransposeWx8_16_Any_AVX2(const uint16_t* src,
                               int src_stride,
                               uint16_t* dst,
@@ -574,6 +652,12 @@ void TransposeWxH_32_NEON(const uint8_t* src,
                           int height);
 
 void TransposeWx4_32_SVE2(const uint8_t* src,
+                          int src_stride,
+                          uint8_t* dst,
+                          int dst_stride,
+                          int width);
+
+void TransposeWx4_32_SSE2(const uint8_t* src,
                           int src_stride,
                           uint8_t* dst,
                           int dst_stride,
@@ -654,6 +738,12 @@ void TransposeWx4_32_C(const uint8_t* src,
                        int dst_stride,
                        int width);
 
+void TransposeWx4_32_Any_SSE2(const uint8_t* src,
+                              int src_stride,
+                              uint8_t* dst,
+                              int dst_stride,
+                              int width);
+
 void TransposeWx4_32_Any_AVX2(const uint8_t* src,
                               int src_stride,
                               uint8_t* dst,
@@ -683,6 +773,131 @@ void TransposeWx4_32_Any_WASMSIMD(const uint8_t* src,
                                   uint8_t* dst,
                                   int dst_stride,
                                   int width);
+
+void TransposeRGBWxH_C(const uint8_t* src,
+                       int src_stride,
+                       uint8_t* dst,
+                       int dst_stride,
+                       int width,
+                       int height);
+
+void TransposeRGBWx4_SSSE3(const uint8_t* src,
+                           int src_stride,
+                           uint8_t* dst,
+                           int dst_stride,
+                           int width);
+
+void TransposeRGBWx8_AVX2(const uint8_t* src,
+                          int src_stride,
+                          uint8_t* dst,
+                          int dst_stride,
+                          int width);
+
+void TransposeRGBWx16_AVX512VBMI(const uint8_t* src,
+                                 int src_stride,
+                                 uint8_t* dst,
+                                 int dst_stride,
+                                 int width);
+
+void TransposeRGBWxH_ACEV1(const uint8_t* src,
+                           int src_stride,
+                           uint8_t* dst,
+                           int dst_stride,
+                           int width,
+                           int height);
+
+void TransposeRGBWx4_NEON(const uint8_t* src,
+                          int src_stride,
+                          uint8_t* dst,
+                          int dst_stride,
+                          int width);
+
+void TransposeRGBWx16_NEON(const uint8_t* src,
+                           int src_stride,
+                           uint8_t* dst,
+                           int dst_stride,
+                           int width);
+
+void TransposeRGBWxH_RVV(const uint8_t* src,
+                         int src_stride,
+                         uint8_t* dst,
+                         int dst_stride,
+                         int width,
+                         int height);
+
+void TransposeRGBWxH_HVX(const uint8_t* src,
+                         int src_stride,
+                         uint8_t* dst,
+                         int dst_stride,
+                         int width,
+                         int height);
+
+void TransposeRGBWx4_LSX(const uint8_t* src,
+                         int src_stride,
+                         uint8_t* dst,
+                         int dst_stride,
+                         int width);
+
+void TransposeRGBWx8_LASX(const uint8_t* src,
+                          int src_stride,
+                          uint8_t* dst,
+                          int dst_stride,
+                          int width);
+
+void TransposeRGBWx8_WASMSIMD(const uint8_t* src,
+                              int src_stride,
+                              uint8_t* dst,
+                              int dst_stride,
+                              int width);
+
+void TransposeRGBWxH_Any_SSSE3(const uint8_t* src,
+                               int src_stride,
+                               uint8_t* dst,
+                               int dst_stride,
+                               int width,
+                               int height);
+
+void TransposeRGBWxH_Any_AVX2(const uint8_t* src,
+                              int src_stride,
+                              uint8_t* dst,
+                              int dst_stride,
+                              int width,
+                              int height);
+
+void TransposeRGBWxH_Any_AVX512VBMI(const uint8_t* src,
+                                    int src_stride,
+                                    uint8_t* dst,
+                                    int dst_stride,
+                                    int width,
+                                    int height);
+
+void TransposeRGBWxH_Any_NEON(const uint8_t* src,
+                              int src_stride,
+                              uint8_t* dst,
+                              int dst_stride,
+                              int width,
+                              int height);
+
+void TransposeRGBWxH_Any_LSX(const uint8_t* src,
+                             int src_stride,
+                             uint8_t* dst,
+                             int dst_stride,
+                             int width,
+                             int height);
+
+void TransposeRGBWxH_Any_LASX(const uint8_t* src,
+                              int src_stride,
+                              uint8_t* dst,
+                              int dst_stride,
+                              int width,
+                              int height);
+
+void TransposeRGBWxH_Any_WASMSIMD(const uint8_t* src,
+                                  int src_stride,
+                                  uint8_t* dst,
+                                  int dst_stride,
+                                  int width,
+                                  int height);
 
 #ifdef __cplusplus
 }  // extern "C"

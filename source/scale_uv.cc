@@ -422,10 +422,14 @@ static int ScaleUVBox(int src_width,
   // Sized on src_width to keep ScaleAddRow aligned.
   const int row_samples = src_width * 2;
   {
-    // Row accumulator, two uint16_t per source pixel.
-    align_buffer_64(row16, row_samples * 2);
+    // Row accumulator, two uint16_t per source pixel, plus two uint32_t per
+    // source pixel for large boxes.
+    const int large_box = ScaleBoxIsLarge(dx, dy);
+    const int row16_size = (row_samples * 2 + 63) & ~63;
+    align_buffer_64(row16, row16_size + (large_box ? row_samples * 4 : 0));
     if (!row16)
       return 1;
+    uint32_t* row32 = (uint32_t*)(row16 + row16_size);
     {
       void (*ScaleUVAddCols)(int dst_width, int boxheight, int x, int dx,
                              const uint16_t* src_uv, uint8_t* dst_uv) =
@@ -573,6 +577,13 @@ static int ScaleUVBox(int src_width,
           uy = max_y;
         }
         boxheight = MIN1((int)(uy >> 16) - iy);
+        if (large_box) {
+          ScaleAddRows_Large_C(src, src_stride, boxheight, row_samples,
+                               (uint16_t*)(row16), row32, ScaleAddRow);
+          ScaleAddCols_Large_C(dst_width, boxheight, x, dx, 2, row32, dst_uv);
+          dst_uv += dst_stride;
+          continue;
+        }
         memset(row16, 0, row_samples * 2);
         for (k = 0; k < boxheight; ++k) {
           ScaleAddRow(src, (uint16_t*)(row16), row_samples);
@@ -693,7 +704,10 @@ static int ScaleUVBox_16(int src_width,
           ScaleAddRow(src, row32, row_samples);
           src += src_stride;
         }
-        if (ScaleUVAddCols3 && boxheight <= 21845) {
+        if (ScaleBoxIsLarge(dx, dy)) {
+          ScaleAddCols_Large_16_C(dst_width, boxheight, x, dx, 2, row32,
+                                  dst_uv);
+        } else if (ScaleUVAddCols3) {
           ScaleUVAddCols3(dst_width, 65536 / (3 * boxheight),
                           row32 + (ptrdiff_t)(x >> 16) * 2, dst_uv);
         } else {

@@ -1502,4 +1502,46 @@ TEST_SCALESWAPXY1(DISABLED_, Scale, Box, 0, 2)
 #endif
 #undef TEST_SCALESWAPXY1
 
+// Box filter boxes of more than 256 pixels, such as 1280x720 to 1x1, used to
+// overflow the 16 bit row sums and the 16.16 reciprocal of the box area,
+// producing dark or black output.  A constant image must scale to itself.
+TEST_F(LibYUVScaleTest, ScalePlaneBox_LargeBox) {
+  static const struct {
+    int src_width, src_height, dst_width, dst_height;
+  } kSizes[] = {{569, 480, 17, 1},   {1280, 720, 17, 1}, {1280, 720, 1, 1},
+                {300, 300, 1, 1},    {640, 512, 1, 2},   {1920, 1080, 4, 4},
+                {3840, 2160, 16, 9}, {257, 600, 1, 1}};
+  for (const auto& s : kSizes) {
+    const int src_size = s.src_width * s.src_height;
+    const int dst_size = s.dst_width * s.dst_height;
+    align_buffer_page_end(src, src_size);
+    align_buffer_page_end(dst, dst_size);
+    align_buffer_page_end(src16, src_size * 2);
+    align_buffer_page_end(dst16, dst_size * 2);
+    uint16_t* p_src16 = reinterpret_cast<uint16_t*>(src16);
+    uint16_t* p_dst16 = reinterpret_cast<uint16_t*>(dst16);
+    memset(src, 255, src_size);
+    for (int i = 0; i < src_size; ++i) {
+      p_src16[i] = 65535;
+    }
+    memset(dst, 0, dst_size);
+    memset(dst16, 0, dst_size * 2);
+    ScalePlane(src, s.src_width, s.src_width, s.src_height, dst, s.dst_width,
+               s.dst_width, s.dst_height, kFilterBox);
+    ScalePlane_16(p_src16, s.src_width, s.src_width, s.src_height, p_dst16,
+                  s.dst_width, s.dst_width, s.dst_height, kFilterBox);
+    for (int i = 0; i < dst_size; ++i) {
+      EXPECT_EQ(255, dst[i]) << s.src_width << "x" << s.src_height << " to "
+                             << s.dst_width << "x" << s.dst_height;
+      EXPECT_EQ(65535, p_dst16[i])
+          << s.src_width << "x" << s.src_height << " to " << s.dst_width << "x"
+          << s.dst_height;
+    }
+    free_aligned_buffer_page_end(src);
+    free_aligned_buffer_page_end(dst);
+    free_aligned_buffer_page_end(src16);
+    free_aligned_buffer_page_end(dst16);
+  }
+}
+
 }  // namespace libyuv

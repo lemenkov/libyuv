@@ -47,8 +47,8 @@ void TransposePlane(const uint8_t* src,
                     int width,
                     int height) {
   int i = height;
-#if defined(HAS_TRANSPOSEWXH_SME) || defined(HAS_TRANSPOSEWXH_HVX) || \
-    defined(HAS_TRANSPOSEWXH_ACEV1)
+#if defined(HAS_TRANSPOSEWXH_SME) || defined(HAS_TRANSPOSEWXH_RVV) || \
+    defined(HAS_TRANSPOSEWXH_HVX) || defined(HAS_TRANSPOSEWXH_ACEV1)
   void (*TransposeWxH_fn)(const uint8_t* src, int src_stride, uint8_t* dst,
                           int dst_stride, int width, int height) = NULL;
 #endif
@@ -84,9 +84,22 @@ void TransposePlane(const uint8_t* src,
     TransposeWxH_fn = TransposeWxH_SME;
   }
 #endif
+#if defined(HAS_TRANSPOSEWXH_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    TransposeWxH_fn = TransposeWxH_RVV;
+  }
+#endif
 #if defined(HAS_TRANSPOSEWXH_HVX)
   if (TestCpuFlag(kCpuHasHVX)) {
     TransposeWxH_fn = TransposeWxH_HVX;
+  }
+#endif
+#if defined(HAS_TRANSPOSEWX8_SSE2)
+  if (TestCpuFlag(kCpuHasSSE2)) {
+    TransposeWx8 = TransposeWx8_Any_SSE2;
+    if (IS_ALIGNED(width, 8)) {
+      TransposeWx8 = TransposeWx8_SSE2;
+    }
   }
 #endif
 #if defined(HAS_TRANSPOSEWX8_AVX2)
@@ -156,8 +169,8 @@ void TransposePlane(const uint8_t* src,
   }
 #endif
 
-#if defined(HAS_TRANSPOSEWXH_SME) || defined(HAS_TRANSPOSEWXH_HVX) || \
-    defined(HAS_TRANSPOSEWXH_ACEV1)
+#if defined(HAS_TRANSPOSEWXH_SME) || defined(HAS_TRANSPOSEWXH_RVV) || \
+    defined(HAS_TRANSPOSEWXH_HVX) || defined(HAS_TRANSPOSEWXH_ACEV1)
   if (TransposeWxH_fn) {
     TransposeWxH_fn(src, src_stride, dst, dst_stride, width, height);
     return;
@@ -420,8 +433,8 @@ void SplitTransposeUV(const uint8_t* src,
                       int width,
                       int height) {
   int i = height;
-#if defined(HAS_TRANSPOSEUVWXH_SME) || defined(HAS_TRANSPOSEUVWXH_HVX) || \
-    defined(HAS_TRANSPOSEUVWXH_ACEV1)
+#if defined(HAS_TRANSPOSEUVWXH_SME) || defined(HAS_TRANSPOSEUVWXH_RVV) || \
+    defined(HAS_TRANSPOSEUVWXH_HVX) || defined(HAS_TRANSPOSEUVWXH_ACEV1)
   void (*TransposeUVWxH_fn)(const uint8_t* src, int src_stride, uint8_t* dst_a,
                             int dst_stride_a, uint8_t* dst_b, int dst_stride_b,
                             int width, int height) = NULL;
@@ -474,9 +487,22 @@ void SplitTransposeUV(const uint8_t* src,
     TransposeUVWxH_fn = TransposeUVWxH_SME;
   }
 #endif
+#if defined(HAS_TRANSPOSEUVWXH_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    TransposeUVWxH_fn = TransposeUVWxH_RVV;
+  }
+#endif
 #if defined(HAS_TRANSPOSEUVWXH_HVX)
   if (TestCpuFlag(kCpuHasHVX)) {
     TransposeUVWxH_fn = TransposeUVWxH_HVX;
+  }
+#endif
+#if defined(HAS_TRANSPOSEUVWX8_SSE2)
+  if (TestCpuFlag(kCpuHasSSE2)) {
+    TransposeUVWx8 = TransposeUVWx8_Any_SSE2;
+    if (IS_ALIGNED(width, 4)) {
+      TransposeUVWx8 = TransposeUVWx8_SSE2;
+    }
   }
 #endif
 #if defined(HAS_TRANSPOSEUVWX8_AVX2)
@@ -522,8 +548,8 @@ void SplitTransposeUV(const uint8_t* src,
   }
 #endif
 
-#if defined(HAS_TRANSPOSEUVWXH_SME) || defined(HAS_TRANSPOSEUVWXH_HVX) || \
-    defined(HAS_TRANSPOSEUVWXH_ACEV1)
+#if defined(HAS_TRANSPOSEUVWXH_SME) || defined(HAS_TRANSPOSEUVWXH_RVV) || \
+    defined(HAS_TRANSPOSEUVWXH_HVX) || defined(HAS_TRANSPOSEUVWXH_ACEV1)
   if (TransposeUVWxH_fn) {
     TransposeUVWxH_fn(src, src_stride, dst_a, dst_stride_a, dst_b, dst_stride_b,
                       width, i);
@@ -851,6 +877,14 @@ static void TransposePlane_16(const uint16_t* src,
 #if defined(HAS_TRANSPOSEWXH_16_HVX)
   if (TestCpuFlag(kCpuHasHVX)) {
     TransposeWxH_16_fn = TransposeWxH_16_HVX;
+  }
+#endif
+#if defined(HAS_TRANSPOSEWX8_16_SSE2)
+  if (TestCpuFlag(kCpuHasSSE2)) {
+    TransposeWx8_16 = TransposeWx8_16_Any_SSE2;
+    if (IS_ALIGNED(width, 4)) {
+      TransposeWx8_16 = TransposeWx8_16_SSE2;
+    }
   }
 #endif
 #if defined(HAS_TRANSPOSEWX8_16_AVX2)

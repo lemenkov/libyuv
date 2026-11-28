@@ -7634,6 +7634,31 @@ void SetRow_AVX512BW(uint8_t* dst, uint8_t v8, int width) {
 }
 #endif  // HAS_SETROW_AVX512BW
 
+#ifdef HAS_ARGBSETROW_SSE2
+// Stores 8 pixels per loop, then 4, 2 and 1 for the remainder, so any width
+// is handled without writing past the end of the row.
+void ARGBSetRow_SSE2(uint8_t* dst_argb, uint32_t v32, int width) {
+  const __m128i v = _mm_set1_epi32((int)v32);
+  while (width >= 8) {
+    _mm_storeu_si128((__m128i*)dst_argb, v);
+    _mm_storeu_si128((__m128i*)(dst_argb + 16), v);
+    dst_argb += 32;
+    width -= 8;
+  }
+  if (width & 4) {
+    _mm_storeu_si128((__m128i*)dst_argb, v);
+    dst_argb += 16;
+  }
+  if (width & 2) {
+    _mm_storel_epi64((__m128i*)dst_argb, v);
+    dst_argb += 8;
+  }
+  if (width & 1) {
+    memcpy(dst_argb, &v32, 4);
+  }
+}
+#endif  // HAS_ARGBSETROW_SSE2
+
 #ifdef HAS_ARGBSETROW_AVX2
 LIBYUV_TARGET_AVX2
 void ARGBSetRow_AVX2(uint8_t* dst_argb, uint32_t v32, int width) {

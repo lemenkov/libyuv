@@ -239,8 +239,10 @@ void ScaleUVFilterCols_RVV(uint8_t* dst_uv,
       "vwmaccu.vv  v22, v14, v19                  \n"
       "vnclipu.wi  v16, v20, 7                    \n"
       "vnclipu.wi  v17, v22, 7                    \n"
-      "vwaddu.vx   v20, v16, zero                 \n"
-      "vwmaccu.vx  v20, %[c_256], v17             \n"
+      // Interleave U and V: u + v * 256 = (u + v) + v * 255. The scalar of a
+      // widening multiply is SEW (8 bits) wide, so 256 can not be used.
+      "vwaddu.vv   v20, v16, v17                  \n"
+      "vwmaccu.vx  v20, %[c_255], v17             \n"
       "sub         %[w], %[w], %[vl]              \n"
       "slli        %[vl], %[vl], 1                \n"
       "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
@@ -257,7 +259,7 @@ void ScaleUVFilterCols_RVV(uint8_t* dst_uv,
         [dx] "r"(dx),           // %[dx]
         [c_7f] "r"(0x7f),       // %[c_7f]
         [c_80] "r"(0x80),       // %[c_80]
-        [c_256] "r"(256)        // %[c_256]
+        [c_255] "r"(255)        // %[c_255]
       : "memory", RVV_VL_CLOBBER "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
         "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17",
         "v18", "v19", "v20", "v21", "v22", "v23");
@@ -298,22 +300,28 @@ void ScaleARGBRowDown2_RVV(const uint8_t* src_argb,
   (void)src_stride;
   int vl;
 #ifdef __riscv_zve64x
+  // Load and store with e8 so ARGB pointers do not need 8 byte alignment.
+  size_t n;
   asm volatile(
       "1:          \n"
       "vsetvli     %[vl], %[w], e32, m4, ta, ma   \n"
-      "vle64.v     v8, (%[src])                   \n"
+      "slli        %[n], %[vl], 3                 \n"
+      "vsetvli     zero, %[n], e8, m8, ta, ma     \n"
+      "vle8.v      v8, (%[src])                   \n"
+      "add         %[src], %[src], %[n]           \n"
+      "vsetvli     zero, %[vl], e32, m4, ta, ma   \n"
       "vnsrl.wx    v16, v8, %[c32]                \n"
-      "vse32.v     v16, (%[dst])                  \n"
+      "slli        %[n], %[vl], 2                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vse8.v      v16, (%[dst])                  \n"
+      "add         %[dst], %[dst], %[n]           \n"
       "sub         %[w], %[w], %[vl]              \n"
-      "slli        %[vl], %[vl], 2                \n"
-      "add         %[dst], %[dst], %[vl]          \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src], %[src], %[vl]          \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),   // %[w]
         [src] "+r"(src_argb),  // %[src]
         [dst] "+r"(dst_argb),  // %[dst]
-        [vl] "=&r"(vl)         // %[vl]
+        [vl] "=&r"(vl),        // %[vl]
+        [n] "=&r"(n)           // %[n]
       : [c32] "r"(32)          // %[c32]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19");
@@ -350,12 +358,18 @@ void ScaleARGBRowDown2Linear_RVV(const uint8_t* src_argb,
   // NOTE: To match behavior on other platforms, vxrm (fixed-point rounding mode
   // register) is set to round-to-nearest-up mode(0).
 #ifdef __riscv_zve64x
+  // Load with e8 so ARGB pointers do not need 8 byte alignment.
+  size_t n;
   asm volatile(
       "csrwi       vxrm, 0                        \n"
 
       "1:          \n"
       "vsetvli     %[vl], %[w], e32, m4, ta, ma   \n"
-      "vle64.v     v8, (%[src])                   \n"
+      "slli        %[n], %[vl], 3                 \n"
+      "vsetvli     zero, %[n], e8, m8, ta, ma     \n"
+      "vle8.v      v8, (%[src])                   \n"
+      "add         %[src], %[src], %[n]           \n"
+      "vsetvli     zero, %[vl], e32, m4, ta, ma   \n"
       "sub         %[w], %[w], %[vl]              \n"
       "vnsrl.wi    v16, v8, 0                     \n"
       "vnsrl.wx    v20, v8, %[c32]                \n"
@@ -364,13 +378,12 @@ void ScaleARGBRowDown2Linear_RVV(const uint8_t* src_argb,
       "vaaddu.vv   v16, v16, v20                  \n"
       "vse8.v      v16, (%[dst_argb])             \n"
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src], %[src], %[vl]          \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),        // %[w]
         [src] "+r"(src_argb),       // %[src]
         [dst_argb] "+r"(dst_argb),  // %[dst_argb]
-        [vl] "=&r"(vl)              // %[vl]
+        [vl] "=&r"(vl),             // %[vl]
+        [n] "=&r"(n)                // %[n]
       : [c32] "r"(32)               // %[c32]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
@@ -408,13 +421,20 @@ void ScaleARGBRowDown2Box_RVV(const uint8_t* src_argb,
                               int dst_width) {
   int vl;
 #ifdef __riscv_zve64x
+  // Load with e8 so ARGB pointers do not need 8 byte alignment.
+  size_t n;
   asm volatile(
       "add         %[src1], %[src0], %[src1]      \n"
 
       "1:          \n"
       "vsetvli     %[vl], %[w], e32, m2, ta, ma   \n"
-      "vle64.v     v8, (%[src0])                  \n"
-      "vle64.v     v12, (%[src1])                 \n"
+      "slli        %[n], %[vl], 3                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vle8.v      v8, (%[src0])                  \n"
+      "vle8.v      v12, (%[src1])                 \n"
+      "add         %[src0], %[src0], %[n]         \n"
+      "add         %[src1], %[src1], %[n]         \n"
+      "vsetvli     zero, %[vl], e32, m2, ta, ma   \n"
       "sub         %[w], %[w], %[vl]              \n"
       "vnsrl.wi    v16, v8, 0                     \n"
       "vnsrl.wx    v18, v8, %[c32]                \n"
@@ -429,15 +449,13 @@ void ScaleARGBRowDown2Box_RVV(const uint8_t* src_argb,
       "vnsrl.wi    v16, v8, 2                     \n"
       "vse8.v      v16, (%[dst_argb])             \n"
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src0], %[src0], %[vl]        \n"
-      "add         %[src1], %[src1], %[vl]        \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),        // %[w]
         [src0] "+r"(src_argb),      // %[src0]
         [src1] "+r"(src_stride),    // %[src1]
         [dst_argb] "+r"(dst_argb),  // %[dst_argb]
-        [vl] "=&r"(vl)              // %[vl]
+        [vl] "=&r"(vl),             // %[vl]
+        [n] "=&r"(n)                // %[n]
       : [c2] "r"(2),                // %[c2]
         [c32] "r"(32)               // %[c32]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
@@ -555,21 +573,25 @@ void ScaleRowDown2_RVV(const uint8_t* src_ptr,
                        int dst_width) {
   (void)src_stride;
   int vl;
+  size_t n;
   asm volatile(
       "1:          \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma    \n"
-      "vle16.v     v8, (%[src_ptr])               \n"
+      "slli        %[n], %[vl], 1                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vle8.v      v8, (%[src_ptr])               \n"
+      "add         %[src_ptr], %[src_ptr], %[n]   \n"
+      "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
       "vnsrl.wi    v16, v8, 8                     \n"
       "vse8.v      v16, (%[dst])                  \n"
       "sub         %[w], %[w], %[vl]              \n"
       "add         %[dst], %[dst], %[vl]          \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src_ptr], %[src_ptr], %[vl]  \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),      // %[w]
         [src_ptr] "+r"(src_ptr),  // %[src_ptr]
         [dst] "+r"(dst),          // %[dst]
-        [vl] "=&r"(vl)            // %[vl]
+        [vl] "=&r"(vl),           // %[vl]
+        [n] "=&r"(n)              // %[n]
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v16", "v17");
 }
@@ -582,6 +604,7 @@ void ScaleRowDown2Linear_RVV(const uint8_t* src_ptr,
                              int dst_width) {
   (void)src_stride;
   int vl;
+  size_t n;
   // NOTE: To match behavior on other platforms, vxrm (fixed-point rounding mode
   // register) is set to round-to-nearest-up mode(0).
   asm volatile(
@@ -589,20 +612,23 @@ void ScaleRowDown2Linear_RVV(const uint8_t* src_ptr,
 
       "1:          \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma    \n"
-      "vle16.v     v8, (%[src_ptr])               \n"
+      "slli        %[n], %[vl], 1                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vle8.v      v8, (%[src_ptr])               \n"
+      "add         %[src_ptr], %[src_ptr], %[n]   \n"
+      "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
       "vnsrl.wi    v16, v8, 0                     \n"
       "vnsrl.wi    v18, v8, 8                     \n"
       "vaaddu.vv   v16, v16, v18                  \n"
       "vse8.v      v16, (%[dst])                  \n"
       "sub         %[w], %[w], %[vl]              \n"
       "add         %[dst], %[dst], %[vl]          \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src_ptr], %[src_ptr], %[vl]  \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),      // %[w]
         [src_ptr] "+r"(src_ptr),  // %[src_ptr]
         [dst] "+r"(dst),          // %[dst]
-        [vl] "=&r"(vl)            // %[vl]
+        [vl] "=&r"(vl),           // %[vl]
+        [n] "=&r"(n)              // %[n]
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v16", "v17", "v18",
         "v19");
@@ -615,13 +641,19 @@ void ScaleRowDown2Box_RVV(const uint8_t* src_ptr,
                           uint8_t* dst,
                           int dst_width) {
   int vl;
+  size_t n;
   asm volatile(
       "add         %[t], %[s], %[t]               \n"
 
       "1:          \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma    \n"
-      "vle16.v     v8, (%[s])                     \n"
-      "vle16.v     v12, (%[t])                    \n"
+      "slli        %[n], %[vl], 1                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vle8.v      v8, (%[s])                     \n"
+      "vle8.v      v12, (%[t])                    \n"
+      "add         %[s], %[s], %[n]               \n"
+      "add         %[t], %[t], %[n]               \n"
+      "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
       "vnsrl.wi    v16, v8, 0                     \n"
       "vnsrl.wi    v18, v8, 8                     \n"
       "vnsrl.wi    v20, v12, 0                    \n"
@@ -634,15 +666,13 @@ void ScaleRowDown2Box_RVV(const uint8_t* src_ptr,
       "vse8.v      v16, (%[dst])                  \n"
       "sub         %[w], %[w], %[vl]              \n"
       "add         %[dst], %[dst], %[vl]          \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[s], %[s], %[vl]              \n"
-      "add         %[t], %[t], %[vl]              \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),   // %[w]
         [s] "+r"(src_ptr),     // %[s]
         [t] "+r"(src_stride),  // %[t]
         [dst] "+r"(dst),       // %[dst]
-        [vl] "=&r"(vl)         // %[vl]
+        [vl] "=&r"(vl),        // %[vl]
+        [n] "=&r"(n)           // %[n]
       : [c2] "r"(2)            // %[c2]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
@@ -669,23 +699,27 @@ void ScaleRowDown4_RVV(const uint8_t* src_ptr,
                        int dst_width) {
   (void)src_stride;
   int vl;
+  size_t n;
   asm volatile(
       "1:          \n"
       "vsetvli     %[vl], %[w], e16, m4, ta, ma   \n"
-      "vle32.v     v8, (%[src_ptr])               \n"
+      "slli        %[n], %[vl], 2                 \n"
+      "vsetvli     zero, %[n], e8, m8, ta, ma     \n"
+      "vle8.v      v8, (%[src_ptr])               \n"
+      "add         %[src_ptr], %[src_ptr], %[n]   \n"
+      "vsetvli     zero, %[vl], e16, m4, ta, ma   \n"
       "vnsrl.wi    v16, v8, 16                    \n"
       "vsetvli     zero, zero, e8, m2, ta, ma     \n"
       "vnsrl.wi    v8, v16, 0                     \n"
       "vse8.v      v8, (%[dst_ptr])               \n"
       "sub         %[w], %[w], %[vl]              \n"
       "add         %[dst_ptr], %[dst_ptr], %[vl]  \n"
-      "slli        %[vl], %[vl], 2                \n"
-      "add         %[src_ptr], %[src_ptr], %[vl]  \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),      // %[w]
         [src_ptr] "+r"(src_ptr),  // %[src_ptr]
         [dst_ptr] "+r"(dst_ptr),  // %[dst_ptr]
-        [vl] "=&r"(vl)            // %[vl]
+        [vl] "=&r"(vl),           // %[vl]
+        [n] "=&r"(n)              // %[n]
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19");
@@ -763,6 +797,18 @@ static const uint8_t kDown34Idx[96] = {
     74,  76,  77,  78,  80,  81,  82,  84,  85,  86,  88,  89,  90,  92,
     93,  94,  96,  97,  98,  100, 101, 102, 104, 105, 106, 108, 109, 110,
     112, 113, 114, 116, 117, 118, 120, 121, 122, 124, 125, 126};
+#endif
+
+#if defined(HAS_SCALEROWDOWN34_RVV)
+// Point sample pixels 0, 1 and 3 of every 4, matching ScaleRowDown34_C.
+static const uint8_t kDown34PointIdx[96] = {
+    0,   1,   3,   4,   5,   7,   8,   9,   11,  12,  13,  15,  16,  17,
+    19,  20,  21,  23,  24,  25,  27,  28,  29,  31,  32,  33,  35,  36,
+    37,  39,  40,  41,  43,  44,  45,  47,  48,  49,  51,  52,  53,  55,
+    56,  57,  59,  60,  61,  63,  64,  65,  67,  68,  69,  71,  72,  73,
+    75,  76,  77,  79,  80,  81,  83,  84,  85,  87,  88,  89,  91,  92,
+    93,  95,  96,  97,  99,  100, 101, 103, 104, 105, 107, 108, 109, 111,
+    112, 113, 115, 116, 117, 119, 120, 121, 123, 124, 125, 127};
 #endif
 
 #if defined(HAS_SCALEROWDOWN34_0_BOX_RVV) || \
@@ -850,13 +896,13 @@ void ScaleRowDown34_RVV(const uint8_t* src_ptr,
       "add         %[dst_ptr], %[dst_ptr], %[tmp] \n"
       "sub         %[w], %[w], %[vl]              \n"
       "bgtz        %[w], 1b                       \n"
-      : [w] "+r"(w_len),          // %[w]
-        [src_ptr] "+r"(src_ptr),  // %[src_ptr]
-        [dst_ptr] "+r"(dst_ptr),  // %[dst_ptr]
-        [vl] "=&r"(vl),           // %[vl]
-        [max_vl] "=&r"(max_vl),   // %[max_vl]
-        [tmp] "=&r"(tmp)          // %[tmp]
-      : [idx] "r"(kDown34Idx)     // %[idx]
+      : [w] "+r"(w_len),            // %[w]
+        [src_ptr] "+r"(src_ptr),    // %[src_ptr]
+        [dst_ptr] "+r"(dst_ptr),    // %[dst_ptr]
+        [vl] "=&r"(vl),             // %[vl]
+        [max_vl] "=&r"(max_vl),     // %[max_vl]
+        [tmp] "=&r"(tmp)            // %[tmp]
+      : [idx] "r"(kDown34PointIdx)  // %[idx]
       : "memory", RVV_VL_CLOBBER "v8", "v10", "v28");
 #endif
 }
@@ -1593,22 +1639,28 @@ void ScaleUVRowDown2_RVV(const uint8_t* src_uv,
                          int dst_width) {
   (void)src_stride;
   int vl;
+  size_t n;
+  // Load and store with e8 so UV pointers only need byte alignment.
   asm volatile(
       "1:          \n"
       "vsetvli     %[vl], %[w], e16, m2, ta, ma   \n"
-      "vle32.v     v8, (%[src_uv])                \n"
+      "slli        %[n], %[vl], 2                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vle8.v      v8, (%[src_uv])                \n"
+      "add         %[src_uv], %[src_uv], %[n]     \n"
+      "vsetvli     zero, %[vl], e16, m2, ta, ma   \n"
       "vnsrl.wi    v16, v8, 16                    \n"
-      "vse16.v     v16, (%[dst_uv])               \n"
+      "srli        %[n], %[n], 1                  \n"
+      "vsetvli     zero, %[n], e8, m2, ta, ma     \n"
+      "vse8.v      v16, (%[dst_uv])               \n"
+      "add         %[dst_uv], %[dst_uv], %[n]     \n"
       "sub         %[w], %[w], %[vl]              \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[dst_uv], %[dst_uv], %[vl]    \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src_uv], %[src_uv], %[vl]    \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),    // %[w]
         [src_uv] "+r"(src_uv),  // %[src_uv]
         [dst_uv] "+r"(dst_uv),  // %[dst_uv]
-        [vl] "=&r"(vl)          // %[vl]
+        [vl] "=&r"(vl),         // %[vl]
+        [n] "=&r"(n)            // %[n]
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v16", "v17");
 }
@@ -1621,6 +1673,7 @@ void ScaleUVRowDown2Linear_RVV(const uint8_t* src_uv,
                                int dst_width) {
   (void)src_stride;
   int vl;
+  size_t n;
   // NOTE: To match behavior on other platforms, vxrm (fixed-point rounding mode
   // register) is set to round-to-nearest-up mode(0).
   asm volatile(
@@ -1628,7 +1681,11 @@ void ScaleUVRowDown2Linear_RVV(const uint8_t* src_uv,
 
       "1:          \n"
       "vsetvli     %[vl], %[w], e16, m2, ta, ma   \n"
-      "vle32.v     v8, (%[src_uv])                \n"
+      "slli        %[n], %[vl], 2                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vle8.v      v8, (%[src_uv])                \n"
+      "add         %[src_uv], %[src_uv], %[n]     \n"
+      "vsetvli     zero, %[vl], e16, m2, ta, ma   \n"
       "sub         %[w], %[w], %[vl]              \n"
       "vnsrl.wi    v16, v8, 0                     \n"
       "vnsrl.wi    v18, v8, 16                    \n"
@@ -1637,13 +1694,12 @@ void ScaleUVRowDown2Linear_RVV(const uint8_t* src_uv,
       "vaaddu.vv   v16, v16, v18                  \n"
       "vse8.v      v16, (%[dst_uv])               \n"
       "add         %[dst_uv], %[dst_uv], %[vl]    \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src_uv], %[src_uv], %[vl]    \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),    // %[w]
         [src_uv] "+r"(src_uv),  // %[src_uv]
         [dst_uv] "+r"(dst_uv),  // %[dst_uv]
-        [vl] "=&r"(vl)          // %[vl]
+        [vl] "=&r"(vl),         // %[vl]
+        [n] "=&r"(n)            // %[n]
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v16", "v17", "v18",
         "v19");
@@ -1656,13 +1712,19 @@ void ScaleUVRowDown2Box_RVV(const uint8_t* src_uv,
                             uint8_t* dst_uv,
                             int dst_width) {
   int vl;
+  size_t n;
   asm volatile(
       "add         %[src_uv_row1], %[src_uv], %[src_uv_row1]\n"
 
       "1:          \n"
       "vsetvli     %[vl], %[w], e16, m2, ta, ma   \n"
-      "vle32.v     v8, (%[src_uv])                \n"
-      "vle32.v     v12, (%[src_uv_row1])          \n"
+      "slli        %[n], %[vl], 2                 \n"
+      "vsetvli     zero, %[n], e8, m4, ta, ma     \n"
+      "vle8.v      v8, (%[src_uv])                \n"
+      "vle8.v      v12, (%[src_uv_row1])          \n"
+      "add         %[src_uv], %[src_uv], %[n]     \n"
+      "add         %[src_uv_row1], %[src_uv_row1], %[n]\n"
+      "vsetvli     zero, %[vl], e16, m2, ta, ma   \n"
       "sub         %[w], %[w], %[vl]              \n"
       "vnsrl.wi    v16, v8, 0                     \n"
       "vnsrl.wi    v18, v8, 16                    \n"
@@ -1677,15 +1739,13 @@ void ScaleUVRowDown2Box_RVV(const uint8_t* src_uv,
       "vnsrl.wi    v16, v8, 2                     \n"
       "vse8.v      v16, (%[dst_uv])               \n"
       "add         %[dst_uv], %[dst_uv], %[vl]    \n"
-      "slli        %[vl], %[vl], 1                \n"
-      "add         %[src_uv], %[src_uv], %[vl]    \n"
-      "add         %[src_uv_row1], %[src_uv_row1], %[vl]\n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),             // %[w]
         [src_uv] "+r"(src_uv),           // %[src_uv]
         [src_uv_row1] "+r"(src_stride),  // %[src_uv_row1]
         [dst_uv] "+r"(dst_uv),           // %[dst_uv]
-        [vl] "=&r"(vl)                   // %[vl]
+        [vl] "=&r"(vl),                  // %[vl]
+        [n] "=&r"(n)                     // %[n]
       : [c2] "r"(2)                      // %[c2]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
@@ -1704,17 +1764,19 @@ void ScaleUVRowDown4_RVV(const uint8_t* src_uv,
   asm volatile(
       "1:          \n"
       "vsetvli     %[vl], %[w], e16, m2, ta, ma   \n"
-      "slli        %[vl2], %[vl], 1               \n"
+      "slli        %[vl2], %[vl], 3               \n"
+      "vsetvli     zero, %[vl2], e8, m8, ta, ma   \n"
+      "vle8.v      v8, (%[src_uv])                \n"
+      "add         %[src_uv], %[src_uv], %[vl2]   \n"
+      "srli        %[vl2], %[vl2], 2              \n"
       "vsetvli     zero, %[vl2], e16, m4, ta, ma  \n"
-      "vle32.v     v8, (%[src_uv])                \n"
       "vnsrl.wi    v16, v8, 0                     \n"
       "vsetvli     zero, %[vl], e16, m2, ta, ma   \n"
       "vnsrl.wi    v8, v16, 0                     \n"
-      "vse16.v     v8, (%[dst_uv])                \n"
+      "vsetvli     zero, %[vl2], e8, m2, ta, ma   \n"
+      "vse8.v      v8, (%[dst_uv])                \n"
       "sub         %[w], %[w], %[vl]              \n"
       "add         %[dst_uv], %[dst_uv], %[vl2]   \n"
-      "slli        %[vl2], %[vl2], 2              \n"
-      "add         %[src_uv], %[src_uv], %[vl2]   \n"
       "bgtz        %[w], 1b                       \n"
       : [w] "+r"(dst_width),    // %[w]
         [src_uv] "+r"(src_uv),  // %[src_uv]

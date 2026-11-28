@@ -1031,10 +1031,14 @@ static int ScalePlaneBox(int src_width,
              &dx, &dy);
   src_width = Abs(src_width);
   {
-    // Allocate a row buffer of uint16_t.
-    align_buffer_64(row16, src_width * 2);
+    // Allocate a row buffer of uint16_t, plus a row of uint32_t for large
+    // boxes.
+    const int large_box = ScaleBoxIsLarge(dx, dy);
+    const int row16_size = (src_width * 2 + 63) & ~63;
+    align_buffer_64(row16, row16_size + (large_box ? src_width * 4 : 0));
     if (!row16)
       return 1;
+    uint32_t* row32 = (uint32_t*)(row16 + row16_size);
     void (*ScaleAddCols)(int dst_width, int boxheight, int x, int dx,
                          const uint16_t* src_ptr, uint8_t* dst_ptr) =
         (dx & 0xffff) ? ScaleAddCols2_C
@@ -1126,6 +1130,13 @@ static int ScalePlaneBox(int src_width,
         uy = max_y;
       }
       boxheight = MIN1((int)(uy >> 16) - iy);
+      if (large_box) {
+        ScaleAddRows_Large_C(src, src_stride, boxheight, src_width,
+                             (uint16_t*)(row16), row32, ScaleAddRow);
+        ScaleAddCols_Large_C(dst_width, boxheight, x, dx, 1, row32, dst_ptr);
+        dst_ptr += dst_stride;
+        continue;
+      }
       memset(row16, 0, src_width * 2);
       for (k = 0; k < boxheight; ++k) {
         ScaleAddRow(src, (uint16_t*)(row16), src_width);
@@ -1183,7 +1194,12 @@ static int ScalePlaneBox_16(int src_width,
         ScaleAddRow(src, (uint32_t*)(row32), src_width);
         src += src_stride;
       }
-      ScaleAddCols(dst_width, boxheight, x, dx, (uint32_t*)(row32), dst_ptr);
+      if (ScaleBoxIsLarge(dx, dy)) {
+        ScaleAddCols_Large_16_C(dst_width, boxheight, x, dx, 1,
+                                (uint32_t*)(row32), dst_ptr);
+      } else {
+        ScaleAddCols(dst_width, boxheight, x, dx, (uint32_t*)(row32), dst_ptr);
+      }
       dst_ptr += dst_stride;
     }
     free_aligned_buffer_64(row32);

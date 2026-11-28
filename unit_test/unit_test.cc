@@ -39,6 +39,11 @@ __attribute__((nothrow)) int munmap(void* addr, size_t length) {
   free(addr);
   return 0;
 }
+
+// The runtime does not provide getpagesize, which absl and gtest use.
+extern "C" int getpagesize(void) {
+  return 4096;
+}
 #endif
 
 #ifdef LIBYUV_USE_ABSL_FLAGS

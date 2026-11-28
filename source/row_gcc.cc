@@ -12534,6 +12534,46 @@ void SetRow_AVX512BW(uint8_t* dst, uint8_t v8, int width) {
 }
 #endif  // HAS_SETROW_AVX512BW
 
+#ifdef HAS_ARGBSETROW_SSE2
+// Stores 8 pixels per loop, then 4, 2 and 1 for the remainder, so any width
+// is handled without writing past the end of the row.
+void ARGBSetRow_SSE2(uint8_t* dst_argb, uint32_t v32, int width) {
+  asm volatile(
+      "movd        %2,%%xmm0                     \n"
+      "pshufd      $0x0,%%xmm0,%%xmm0            \n"
+      "sub         $0x8,%1                       \n"
+      "jl          2f                            \n"
+
+      LABELALIGN
+      "1:          \n"
+      "movdqu      %%xmm0,(%0)                   \n"
+      "movdqu      %%xmm0,0x10(%0)               \n"
+      "lea         0x20(%0),%0                   \n"
+      "sub         $0x8,%1                       \n"
+      "jge         1b                            \n"
+
+      "2:          \n"
+      "test        $0x4,%1                       \n"
+      "je          3f                            \n"
+      "movdqu      %%xmm0,(%0)                   \n"
+      "lea         0x10(%0),%0                   \n"
+      "3:          \n"
+      "test        $0x2,%1                       \n"
+      "je          4f                            \n"
+      "movq        %%xmm0,(%0)                   \n"
+      "lea         0x8(%0),%0                    \n"
+      "4:          \n"
+      "test        $0x1,%1                       \n"
+      "je          99f                           \n"
+      "movd        %%xmm0,(%0)                   \n"
+      "99:         \n"
+      : "+r"(dst_argb),  // %0
+        "+r"(width)      // %1
+      : "r"(v32)         // %2
+      : "memory", "cc", "xmm0");
+}
+#endif  // HAS_ARGBSETROW_SSE2
+
 #ifdef HAS_ARGBSETROW_AVX2
 void ARGBSetRow_AVX2(uint8_t* dst_argb, uint32_t v32, int width) {
   asm volatile(

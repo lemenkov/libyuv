@@ -519,6 +519,33 @@ void ScaleAddRow_C(const uint8_t* src_ptr, uint16_t* dst_ptr, int src_width);
 void ScaleAddRow_16_C(const uint16_t* src_ptr,
                       uint32_t* dst_ptr,
                       int src_width);
+// Box filter helpers for boxes of more than 256 source pixels, which can
+// overflow the 16 bit row sums and lose precision in the 16.16 reciprocal
+// used by the ScaleAddCols functions.
+int ScaleBoxIsLarge(int dx, int dy);
+void ScaleAddRows_Large_C(const uint8_t* src_ptr,
+                          ptrdiff_t src_stride,
+                          int boxheight,
+                          int src_width,
+                          uint16_t* row16,
+                          uint32_t* row32,
+                          void (*ScaleAddRow)(const uint8_t* src_ptr,
+                                              uint16_t* dst_ptr,
+                                              int src_width));
+void ScaleAddCols_Large_C(int dst_width,
+                          int boxheight,
+                          int x,
+                          int dx,
+                          int channels,
+                          const uint32_t* src_ptr,
+                          uint8_t* dst_ptr);
+void ScaleAddCols_Large_16_C(int dst_width,
+                             int boxheight,
+                             int x,
+                             int dx,
+                             int channels,
+                             const uint32_t* src_ptr,
+                             uint16_t* dst_ptr);
 void ScaleARGBRowDown2_C(const uint8_t* src_argb,
                          ptrdiff_t src_stride,
                          uint8_t* dst_argb,

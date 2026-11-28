@@ -5606,6 +5606,11 @@ int ARGBRect(uint8_t* dst_argb,
     }
   }
 #endif
+#if defined(HAS_ARGBSETROW_SSE2)
+  if (TestCpuFlag(kCpuHasSSE2)) {
+    ARGBSetRow = ARGBSetRow_SSE2;
+  }
+#endif
 #if defined(HAS_ARGBSETROW_AVX2)
   if (TestCpuFlag(kCpuHasAVX2)) {
     ARGBSetRow = ARGBSetRow_Any_AVX2;

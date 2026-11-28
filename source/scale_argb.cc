@@ -746,7 +746,8 @@ static int ScaleARGBBilinearUp(int src_width,
     }
   }
 #endif
-  if (!filtering && src_width * 2 == dst_width && x < 0x8000) {
+  // dst_width is the clip width, so check dx for an exact 2x upscale.
+  if (!filtering && dx == 0x8000 && x < 0x8000) {
     ScaleARGBFilterCols = ScaleARGBColsUp2_C;
 #if defined(HAS_SCALEARGBCOLSUP2_AVX2)
     if (TestCpuFlag(kCpuHasAVX2) && IS_ALIGNED(dst_width, 8)) {
@@ -885,7 +886,8 @@ static void ScaleARGBSimple(int src_width,
     }
   }
 #endif
-  if (src_width * 2 == dst_width && x < 0x8000) {
+  // dst_width is the clip width, so check dx for an exact 2x upscale.
+  if (dx == 0x8000 && x < 0x8000) {
     ScaleARGBCols = ScaleARGBColsUp2_C;
 #if defined(HAS_SCALEARGBCOLSUP2_AVX2)
     if (TestCpuFlag(kCpuHasAVX2) && IS_ALIGNED(dst_width, 8)) {

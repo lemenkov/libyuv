@@ -679,4 +679,35 @@ TEST_F(LibYUVScaleTest, ARGBScaleLargeImageOver2GB) {
 }
 #endif
 
+// A clip as wide as twice the source width used to select the 2x column
+// upsampler even when the scale was not 2x.
+TEST_F(LibYUVScaleTest, ARGBScaleClip_ClipWidthTwiceSource) {
+  const int kSrcWidth = 32;
+  const int kSrcHeight = 3;
+  const int kDstWidth = 256;
+  const int kDstHeight = 9;
+  const int kClipWidth = kSrcWidth * 2;
+  align_buffer_page_end(src, kSrcWidth * kSrcHeight * 4);
+  align_buffer_page_end(dst_full, kDstWidth * kDstHeight * 4);
+  align_buffer_page_end(dst_clip, kDstWidth * kDstHeight * 4);
+  MemRandomize(src, kSrcWidth * kSrcHeight * 4);
+  for (FilterMode f : {kFilterNone, kFilterLinear, kFilterBilinear}) {
+    memset(dst_full, 1, kDstWidth * kDstHeight * 4);
+    memset(dst_clip, 2, kDstWidth * kDstHeight * 4);
+    EXPECT_EQ(0, ARGBScale(src, kSrcWidth * 4, kSrcWidth, kSrcHeight, dst_full,
+                           kDstWidth * 4, kDstWidth, kDstHeight, f));
+    for (int x = 0; x < kDstWidth; x += kClipWidth) {
+      EXPECT_EQ(0, ARGBScaleClip(src, kSrcWidth * 4, kSrcWidth, kSrcHeight,
+                                 dst_clip, kDstWidth * 4, kDstWidth, kDstHeight,
+                                 x, 0, kClipWidth, kDstHeight, f));
+    }
+    for (int i = 0; i < kDstWidth * kDstHeight * 4; ++i) {
+      ASSERT_EQ(dst_full[i], dst_clip[i]) << "filter " << f << " byte " << i;
+    }
+  }
+  free_aligned_buffer_page_end(src);
+  free_aligned_buffer_page_end(dst_full);
+  free_aligned_buffer_page_end(dst_clip);
+}
+
 }  // namespace libyuv

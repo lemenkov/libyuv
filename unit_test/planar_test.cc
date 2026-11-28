@@ -7575,7 +7575,8 @@ TEST_F(LibYUVPlanarTest, NV21Copy) {
 
 TEST_F(LibYUVPlanarTest, TestConvertFP16ToFP32) {
   int i, j;
-  const int y_plane_size = benchmark_width_ * benchmark_height_;
+  // The NEON row functions convert 8 values per loop with no remainder.
+  const int y_plane_size = (benchmark_width_ * abs(benchmark_height_) + 7) & ~7;
   ASSERT_GT(y_plane_size, 0);
 
   align_buffer_page_end(orig_f, y_plane_size * 4);
@@ -7613,7 +7614,8 @@ TEST_F(LibYUVPlanarTest, TestConvertFP16ToFP32) {
 
 TEST_F(LibYUVPlanarTest, TestConvertFP16ToFP32Column) {
   int i, j;
-  const int y_plane_size = benchmark_width_ * benchmark_height_;
+  // The NEON row functions convert 8 values per loop with no remainder.
+  const int y_plane_size = (benchmark_width_ * abs(benchmark_height_) + 7) & ~7;
   ASSERT_GT(y_plane_size, 0);
 
   align_buffer_page_end(orig_f, y_plane_size * 4);

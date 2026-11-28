@@ -588,6 +588,11 @@ int ARGBMirror(const uint8_t* src_argb,
                int width,
                int height);
 
+// AR30 and AB30 mirror. Mirroring moves whole 4 byte pixels, so these use
+// the ARGB mirror row functions.
+#define AR30Mirror ARGBMirror
+#define AB30Mirror ARGBMirror
+
 // Alias
 #define RGB24ToRGB24Mirror RGB24Mirror
 
