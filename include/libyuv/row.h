@@ -1457,9 +1457,14 @@ extern "C" {
 #define HAS_HALFROW_16TO8_RVV
 #define HAS_HALFUVROW_RVV
 #define HAS_HALFWIDTHROW_16TO8_RVV
+#define HAS_I210TOAR30ROW_RVV
+#define HAS_I212TOAR30ROW_RVV
+#define HAS_I410TOAR30ROW_RVV
 #define HAS_I422TOAR30ROW_RVV
 #define HAS_INTERPOLATEROW_RVV
 #define HAS_MULTIPLYROW_16_RVV
+#define HAS_P210TOAR30ROW_RVV
+#define HAS_P410TOAR30ROW_RVV
 #define HAS_RGBTOUV444MATRIXROW_RVV
 #define HAS_RGBTOUVMATRIXROW_RVV
 #define HAS_RGBTOYMATRIXROW_RVV
@@ -2496,6 +2501,34 @@ void I422ToRGB24Row_RVV(const uint8_t* src_y,
 void I422ToAR30Row_RVV(const uint8_t* src_y,
                        const uint8_t* src_u,
                        const uint8_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void I210ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void I212ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void I410ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void P210ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_uv,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void P410ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_uv,
                        uint8_t* dst_ar30,
                        const struct YuvConstants* yuvconstants,
                        int width);

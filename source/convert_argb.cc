@@ -1023,6 +1023,11 @@ int I010ToAR30Matrix(const uint16_t* src_y,
     }
   }
 #endif
+#if defined(HAS_I210TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    I210ToAR30Row = I210ToAR30Row_RVV;
+  }
+#endif
 #if defined(HAS_I210TOAR30ROW_SVE2)
   if (TestCpuFlag(kCpuHasSVE2)) {
     I210ToAR30Row = I210ToAR30Row_SVE2;
@@ -1236,6 +1241,11 @@ int I012ToAR30Matrix(const uint16_t* src_y,
     }
   }
 #endif
+#if defined(HAS_I212TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    I212ToAR30Row = I212ToAR30Row_RVV;
+  }
+#endif
 #if defined(HAS_I212TOAR30ROW_SVE2)
   if (TestCpuFlag(kCpuHasSVE2)) {
     I212ToAR30Row = I212ToAR30Row_SVE2;
@@ -1303,6 +1313,11 @@ int I210ToAR30Matrix(const uint16_t* src_y,
     if (IS_ALIGNED(width, 8)) {
       I210ToAR30Row = I210ToAR30Row_NEON;
     }
+  }
+#endif
+#if defined(HAS_I210TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    I210ToAR30Row = I210ToAR30Row_RVV;
   }
 #endif
 #if defined(HAS_I210TOAR30ROW_SVE2)
@@ -1497,6 +1512,11 @@ int I410ToAR30Matrix(const uint16_t* src_y,
     if (IS_ALIGNED(width, 8)) {
       I410ToAR30Row = I410ToAR30Row_NEON;
     }
+  }
+#endif
+#if defined(HAS_I410TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    I410ToAR30Row = I410ToAR30Row_RVV;
   }
 #endif
 #if defined(HAS_I410TOAR30ROW_SVE2)
@@ -2407,6 +2427,11 @@ int P010ToAR30Matrix(const uint16_t* src_y,
     }
   }
 #endif
+#if defined(HAS_P210TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    P210ToAR30Row = P210ToAR30Row_RVV;
+  }
+#endif
 #if defined(HAS_P210TOAR30ROW_SVE2)
   if (TestCpuFlag(kCpuHasSVE2)) {
     P210ToAR30Row = P210ToAR30Row_SVE2;
@@ -2489,6 +2514,11 @@ int P210ToAR30Matrix(const uint16_t* src_y,
     }
   }
 #endif
+#if defined(HAS_P210TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    P210ToAR30Row = P210ToAR30Row_RVV;
+  }
+#endif
 #if defined(HAS_P210TOAR30ROW_SVE2)
   if (TestCpuFlag(kCpuHasSVE2)) {
     P210ToAR30Row = P210ToAR30Row_SVE2;
@@ -2567,6 +2597,11 @@ int P410ToAR30Matrix(const uint16_t* src_y,
     if (IS_ALIGNED(width, 8)) {
       P410ToAR30Row = P410ToAR30Row_NEON;
     }
+  }
+#endif
+#if defined(HAS_P410TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    P410ToAR30Row = P410ToAR30Row_RVV;
   }
 #endif
 #if defined(HAS_P410TOAR30ROW_SVE2)
@@ -8324,6 +8359,11 @@ static int I010ToAR30MatrixBilinear(const uint16_t* src_y,
     }
   }
 #endif
+#if defined(HAS_I410TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    I410ToAR30Row = I410ToAR30Row_RVV;
+  }
+#endif
 #if defined(HAS_I410TOAR30ROW_SVE2)
   if (TestCpuFlag(kCpuHasSVE2)) {
     I410ToAR30Row = I410ToAR30Row_SVE2;
@@ -8460,6 +8500,11 @@ static int I210ToAR30MatrixLinear(const uint16_t* src_y,
     if (IS_ALIGNED(width, 8)) {
       I410ToAR30Row = I410ToAR30Row_NEON;
     }
+  }
+#endif
+#if defined(HAS_I410TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    I410ToAR30Row = I410ToAR30Row_RVV;
   }
 #endif
 #if defined(HAS_I410TOAR30ROW_SVE2)
@@ -10012,6 +10057,11 @@ static int P010ToAR30MatrixBilinear(const uint16_t* src_y,
     }
   }
 #endif
+#if defined(HAS_P410TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    P410ToAR30Row = P410ToAR30Row_RVV;
+  }
+#endif
 #if defined(HAS_P410TOAR30ROW_SVE2)
   if (TestCpuFlag(kCpuHasSVE2)) {
     P410ToAR30Row = P410ToAR30Row_SVE2;
@@ -10132,6 +10182,11 @@ static int P210ToAR30MatrixLinear(const uint16_t* src_y,
     if (IS_ALIGNED(width, 8)) {
       P410ToAR30Row = P410ToAR30Row_NEON;
     }
+  }
+#endif
+#if defined(HAS_P410TOAR30ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    P410ToAR30Row = P410ToAR30Row_RVV;
   }
 #endif
 #if defined(HAS_P410TOAR30ROW_SVE2)

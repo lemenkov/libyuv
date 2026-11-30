@@ -28,7 +28,10 @@
 
 // Enable LIBYUV_USE_VLSEG for CPUs that prefer vlseg/vsseg over unit-stride
 // loads/stores.
-// SiFive X280 is slow with vlseg and vsseg instructions.
+// SiFive X280 is slow with vlseg and vsseg instructions (about one byte per
+// cycle), and with vrgather.vv (one element per cycle) unless LMUL is 1/2 or
+// less. Reductions and vector to scalar moves are slow, so keep them out of
+// loops.
 
 // This module is for RVV (RISC-V Vector extension)
 #if !defined(LIBYUV_DISABLE_RVV) && defined(__riscv_vector)
@@ -86,6 +89,20 @@ extern "C" {
   "addi        %[br], %[br], 24      \n" \
   "li          %[k0101], 0x0101      \n"
 
+// Fill 10, 12 and 16 bit YUV -> RGB conversion constants into registers
+// NOTE: vxrm is set to round-down mode(2) so vnclipu truncates, to match the
+// C code.
+#define YUVTORGB_SETUP_16                \
+  "csrwi       vxrm, 2               \n" \
+  "lbu         %[ub], 0(%[yuvconst]) \n" \
+  "lbu         %[vr], 1(%[yuvconst]) \n" \
+  "lbu         %[ug], 2(%[yuvconst]) \n" \
+  "lbu         %[vg], 3(%[yuvconst]) \n" \
+  "lhu         %[yg], 16(%[yuvconst])\n" \
+  "lh          %[bb], 18(%[yuvconst])\n" \
+  "lh          %[bg], 20(%[yuvconst])\n" \
+  "lh          %[br], 22(%[yuvconst])\n"
+
 // Read [2*VLEN/8] Y, [VLEN/8] U and [VLEN/8] V from 422
 #define READYUV422                               \
   "addi        %[vl], %[w], 1                \n" \
@@ -140,13 +157,93 @@ extern "C" {
   "vle8.v      v0, (%[src_y])                \n" \
   "vwcvtu.x.x.v v8, v0                       \n"
 
-// Convert from YUV to fixed point RGB
-#define YUVTORGB                                 \
+// Read [2*VLEN/8] Y, [VLEN/8] U and [VLEN/8] V of 10 or 12 bits from 422.
+// The shifts are immediate operands: for 10 bit, 6, 4 and 2; for 12 bit, 4, 8
+// and 4.
+//   y16 = (y << yshl) | (y >> yshr)
+//   u8 = clamp255(u >> uvshr)
+// Replicate U and V to 2 pixels each: u | u << 8 is (u + u) + u * 255.
+// %[kff] must hold -1.
+#define READYUV16_422                            \
+  "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n" \
+  "vle16.v     v12, (%[src_y])               \n" \
+  "vsll.vi     v8, v12, %[yshl]              \n" \
+  "vsrl.vi     v12, v12, %[yshr]             \n" \
+  "vor.vv      v8, v8, v12                   \n" \
+  "addi        %[t], %[vl], 1                \n" \
+  "srli        %[t], %[t], 1                 \n" \
+  "vsetvli     zero, %[t], e16, m2, ta, ma   \n" \
+  "vle16.v     v12, (%[src_u])               \n" \
+  "vle16.v     v14, (%[src_v])               \n" \
+  "vsetvli     zero, zero, e8, m1, ta, ma    \n" \
+  "vnclipu.wi  v0, v12, %[uvshr]             \n" \
+  "vnclipu.wi  v1, v14, %[uvshr]             \n" \
+  "vwaddu.vv   v2, v0, v0                    \n" \
+  "vwmaccu.vx  v2, %[kff], v0                \n" \
+  "vwaddu.vv   v4, v1, v1                    \n" \
+  "vwmaccu.vx  v4, %[kff], v1                \n" \
+  "vsetvli     zero, %[vl], e8, m2, ta, ma   \n"
+
+// Read [2*VLEN/8] Y, [2*VLEN/8] U and [2*VLEN/8] V of 10 bits from 444
+#define READYUV16_444                            \
+  "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n" \
+  "vle16.v     v12, (%[src_y])               \n" \
+  "vsll.vi     v8, v12, %[yshl]              \n" \
+  "vsrl.vi     v12, v12, %[yshr]             \n" \
+  "vor.vv      v8, v8, v12                   \n" \
+  "vle16.v     v12, (%[src_u])               \n" \
+  "vle16.v     v16, (%[src_v])               \n" \
+  "vsetvli     zero, zero, e8, m2, ta, ma    \n" \
+  "vnclipu.wi  v2, v12, %[uvshr]             \n" \
+  "vnclipu.wi  v4, v16, %[uvshr]             \n"
+
+// Read [2*VLEN/8] Y from src_y; Read [VLEN/8] U and [VLEN/8] V from src_uv.
+// P210 has 16 bit samples with the valid bits in the upper bits, so use the
+// upper byte of each.  SiFive X280 is slow with vlseg2e16, so narrow UV to
+// bytes, then split U and V with 2 more narrowing shifts.
+#define READP210                                 \
+  "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n" \
+  "vle16.v     v8, (%[src_y])                \n" \
+  "addi        %[t], %[vl], 1                \n" \
+  "andi        %[t], %[t], -2                \n" \
+  "vsetvli     zero, %[t], e16, m4, ta, ma   \n" \
+  "vle16.v     v12, (%[src_uv])              \n" \
+  "vsetvli     zero, zero, e8, m2, ta, ma    \n" \
+  "vnsrl.wi    v16, v12, 8                   \n" \
+  "srli        %[t], %[t], 1                 \n" \
+  "vsetvli     zero, %[t], e8, m1, ta, ma    \n" \
+  "vnsrl.wi    v0, v16, 0                    \n" \
+  "vnsrl.wi    v1, v16, 8                    \n" \
+  "vwaddu.vv   v2, v0, v0                    \n" \
+  "vwmaccu.vx  v2, %[kff], v0                \n" \
+  "vwaddu.vv   v4, v1, v1                    \n" \
+  "vwmaccu.vx  v4, %[kff], v1                \n" \
+  "vsetvli     zero, %[vl], e8, m2, ta, ma   \n"
+
+// Read [2*VLEN/8] Y from src_y; Read [2*VLEN/8] U and V from src_uv
+#define READP410                                 \
+  "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n" \
+  "vle16.v     v8, (%[src_y])                \n" \
+  "slli        %[t], %[vl], 1                \n" \
+  "vsetvli     zero, %[t], e16, m8, ta, ma   \n" \
+  "vle16.v     v24, (%[src_uv])              \n" \
+  "vsetvli     zero, zero, e8, m4, ta, ma    \n" \
+  "vnsrl.wi    v16, v24, 8                   \n" \
+  "vsetvli     zero, %[vl], e8, m2, ta, ma   \n" \
+  "vnsrl.wi    v2, v16, 0                    \n" \
+  "vnsrl.wi    v4, v16, 8                    \n"
+
+// Convert from YUV to fixed point RGB.
+// YUVTORGB takes 8 bit Y and YUVTORGB16 takes 16 bit Y, both in v8 (e16).
+#define YUVTORGB_UV                              \
   "vwmulu.vx   v12, v2, %[ug]                \n" \
   "vwmaccu.vx  v12, %[vg], v4                \n" \
   "vwmulu.vx   v0, v2, %[ub]                 \n" \
-  "vsetvli     zero, zero, e16, m4, ta, ma   \n" \
-  "vmul.vx     v8, v8, %[k0101]              \n" \
+  "vsetvli     zero, zero, e16, m4, ta, ma   \n"
+
+#define YUVTORGB_Y8 "vmul.vx     v8, v8, %[k0101]              \n"
+
+#define YUVTORGB_Y16                             \
   "vmulhu.vx   v8, v8, %[yg]                 \n" \
   "vadd.vx     v16, v8, %[bg]                \n" \
   "vadd.vv     v0, v8, v0                    \n" \
@@ -156,6 +253,9 @@ extern "C" {
   "vssubu.vv   v12, v16, v12                 \n" \
   "vssubu.vx   v0, v0, %[bb]                 \n" \
   "vssubu.vx   v8, v8, %[br]                 \n"
+
+#define YUVTORGB YUVTORGB_UV YUVTORGB_Y8 YUVTORGB_Y16
+#define YUVTORGB16 YUVTORGB_UV YUVTORGB_Y16
 
 // Convert from fixed point RGB To 8 bit RGB
 #define RGBTORGB8                                \
@@ -168,6 +268,175 @@ extern "C" {
   "v0", "v1", "v2", "v3", "v4", "v5", "v8", "v9", "v10", "v11", "v12", "v13", \
       "v14", "v15", "v16", "v17", "v18", "v19", "v24", "v25", "v26", "v27",   \
       "v28", "v29"
+
+// Store B, G, R, A in v24, v26, v28, v30 (LMUL m2) as ARGB.
+// SiFive X280 runs vsseg4e8 at about one byte per cycle, so interleave with
+// widening arithmetic into v8 (e32, m8) and store that with vse8:
+// lo | hi << 8 is (lo + hi) + hi * 255, at 8 bits then at 16 bits.
+// %[kff] must hold -1.
+#if defined(LIBYUV_USE_VLSEG)
+#define STOREARGB "vsseg4e8.v  v24, (%[dst_argb])            \n"
+#else
+#define ZIPARGB                                  \
+  "vwaddu.vv   v0, v24, v26                  \n" \
+  "vwmaccu.vx  v0, %[kff], v26               \n" \
+  "vwaddu.vv   v4, v28, v30                  \n" \
+  "vwmaccu.vx  v4, %[kff], v30               \n" \
+  "vsetvli     zero, zero, e16, m4, ta, ma   \n" \
+  "vwaddu.vv   v8, v0, v4                    \n" \
+  "vwmaccu.vx  v8, %[kff], v4                \n"
+#define STOREARGB                                \
+  ZIPARGB                                        \
+  "slli        %[vl], %[vl], 2               \n" \
+  "vsetvli     zero, %[vl], e8, m8, ta, ma   \n" \
+  "vse8.v      v8, (%[dst_argb])             \n" \
+  "srli        %[vl], %[vl], 2               \n"
+#endif
+
+// Convert from fixed point RGB to ARGB.
+#define RGBTOARGB8 RGBTORGB8 STOREARGB
+
+#define ZIPARGB_REGS                                                        \
+  "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", \
+      "v12", "v13", "v14", "v15"
+
+// Store B, G, R in v0, v12, v8 (16 bit fixed point, LMUL m4) as AR30:
+//   b | g << 10 | r << 20 | 0xc0000000 with b, g and r clamped to 10 bits.
+// min(x, 0x3fff) >> 4 clamps to 10 bits.  For R a saturating add of 0xc000
+// clamps and sets the 2 alpha bits, leaving the upper 16 bits of the pixel
+// once the low 4 bits are cleared.  The pixel is (b + hi) + hi * 0xffff +
+// g * 1024, which is all widening arithmetic into v24 (e32, m8) and is stored
+// with vse8 as dst_ar30 may be unaligned.
+// %[kff] must hold -1, %[k3fff] 0x3fff, %[kc000] 0xc000 and %[k1024] 1024.
+#define STOREAR30                                \
+  "vminu.vx    v0, v0, %[k3fff]              \n" \
+  "vminu.vx    v12, v12, %[k3fff]            \n" \
+  "vsaddu.vx   v8, v8, %[kc000]              \n" \
+  "vsrl.vi     v0, v0, 4                     \n" \
+  "vsrl.vi     v12, v12, 4                   \n" \
+  "vand.vi     v8, v8, -16                   \n" \
+  "vwaddu.vv   v24, v0, v8                   \n" \
+  "vwmaccu.vx  v24, %[kff], v8               \n" \
+  "vwmaccu.vx  v24, %[k1024], v12            \n" \
+  "slli        %[t], %[vl], 2                \n" \
+  "vsetvli     zero, %[t], e8, m8, ta, ma    \n" \
+  "vse8.v      v24, (%[dst_ar30])            \n" \
+  "add         %[dst_ar30], %[dst_ar30], %[t]\n"
+
+#define YUVTOAR30_REGS                                                        \
+  "v0", "v1", "v2", "v3", "v4", "v5", "v8", "v9", "v10", "v11", "v12", "v13", \
+      "v14", "v15", "v16", "v17", "v18", "v19", "v24", "v25", "v26", "v27",   \
+      "v28", "v29", "v30", "v31"
+
+#if !defined(LIBYUV_USE_VLSEG)
+// Convert between 3 and 4 byte pixels, shuffling the bytes of each pixel:
+//   dst[j] = src[(shuffler >> (j * 8)) & 255] | ((alpha >> (j * 8)) & 255)
+// for byte j of each pixel. alpha must be 0 unless dst_bpp is 4.
+// SiFive X280 runs vrgather.vv in a single cycle when LMUL is 1/2 or less, so
+// gather VLEN / 16 bytes at a time, 4 gathers per loop so they overlap.
+static void ShuffleRow_RVV(const uint8_t* src,
+                           uint8_t* dst,
+                           int width,
+                           size_t src_bpp,
+                           size_t dst_bpp,
+                           uint32_t shuffler,
+                           uint32_t alpha) {
+  size_t w = (size_t)width;
+  size_t t, n, n4, src_n, dst_n;
+  asm volatile(
+      // v1 = index of each dst byte in src, v2 = alpha.
+      "vsetvli     %[t], zero, e32, mf2, ta, ma  \n"
+      "vmv.v.x     v3, %[shuffler]               \n"
+      "vmv.v.x     v2, %[alpha]                  \n"
+      "vsetvli     %[t], zero, e8, mf2, ta, ma   \n"
+      "vid.v       v4                            \n"
+      "vmulhu.vx   v5, v4, %[recip]              \n"
+      "vsrl.vi     v5, v5, 1                     \n"  // v5 = pixel
+      "vnmsac.vx   v4, %[dst_bpp], v5            \n"  // v4 = byte of pixel
+      "vrgather.vv v1, v3, v4                    \n"
+      "vmacc.vx    v1, %[src_bpp], v5            \n"
+      // n = pixels per gather. 8 bit indices limit a gather to 256 bytes.
+      "li          %[n], 192                     \n"
+      "bgeu        %[n], %[t], 1f                \n"
+      "mv          %[t], %[n]                    \n"
+      "1:                                        \n"
+      "divu        %[n], %[t], %[max_bpp]        \n"
+      "mul         %[src_n], %[n], %[src_bpp]    \n"
+      "mul         %[dst_n], %[n], %[dst_bpp]    \n"
+      "slli        %[n4], %[n], 2                \n"
+      "bltu        %[w], %[n4], 3f               \n"
+
+      "2:                                        \n"
+      "vsetvli     zero, %[src_n], e8, mf2, ta, ma\n"
+      "vle8.v      v8, (%[src])                  \n"
+      "add         %[src], %[src], %[src_n]      \n"
+      "vle8.v      v9, (%[src])                  \n"
+      "add         %[src], %[src], %[src_n]      \n"
+      "vle8.v      v10, (%[src])                 \n"
+      "add         %[src], %[src], %[src_n]      \n"
+      "vle8.v      v11, (%[src])                 \n"
+      "add         %[src], %[src], %[src_n]      \n"
+      "vsetvli     zero, %[dst_n], e8, mf2, ta, ma\n"
+      "vrgather.vv v12, v8, v1                   \n"
+      "vrgather.vv v13, v9, v1                   \n"
+      "vrgather.vv v14, v10, v1                  \n"
+      "vrgather.vv v15, v11, v1                  \n"
+      "vor.vv      v12, v12, v2                  \n"
+      "vor.vv      v13, v13, v2                  \n"
+      "vor.vv      v14, v14, v2                  \n"
+      "vor.vv      v15, v15, v2                  \n"
+      "vse8.v      v12, (%[dst])                 \n"
+      "add         %[dst], %[dst], %[dst_n]      \n"
+      "vse8.v      v13, (%[dst])                 \n"
+      "add         %[dst], %[dst], %[dst_n]      \n"
+      "vse8.v      v14, (%[dst])                 \n"
+      "add         %[dst], %[dst], %[dst_n]      \n"
+      "vse8.v      v15, (%[dst])                 \n"
+      "add         %[dst], %[dst], %[dst_n]      \n"
+      "sub         %[w], %[w], %[n4]             \n"
+      "bgeu        %[w], %[n4], 2b               \n"
+
+      "3:                                        \n"
+      "beqz        %[w], 6f                      \n"
+      "4:                                        \n"
+      "bgeu        %[w], %[n], 5f                \n"
+      "mv          %[n], %[w]                    \n"
+      "mul         %[src_n], %[n], %[src_bpp]    \n"
+      "mul         %[dst_n], %[n], %[dst_bpp]    \n"
+      "5:                                        \n"
+      "vsetvli     zero, %[src_n], e8, mf2, ta, ma\n"
+      "vle8.v      v8, (%[src])                  \n"
+      "add         %[src], %[src], %[src_n]      \n"
+      "vsetvli     zero, %[dst_n], e8, mf2, ta, ma\n"
+      "vrgather.vv v12, v8, v1                   \n"
+      "vor.vv      v12, v12, v2                  \n"
+      "vse8.v      v12, (%[dst])                 \n"
+      "add         %[dst], %[dst], %[dst_n]      \n"
+      "sub         %[w], %[w], %[n]              \n"
+      "bnez        %[w], 4b                      \n"
+      "6:                                        \n"
+      : [src] "+r"(src),                                       // %[src]
+        [dst] "+r"(dst),                                       // %[dst]
+        [w] "+r"(w),                                           // %[w]
+        [t] "=&r"(t),                                          // %[t]
+        [n] "=&r"(n),                                          // %[n]
+        [n4] "=&r"(n4),                                        // %[n4]
+        [src_n] "=&r"(src_n),                                  // %[src_n]
+        [dst_n] "=&r"(dst_n)                                   // %[dst_n]
+      : [src_bpp] "r"(src_bpp),                                // %[src_bpp]
+        [dst_bpp] "r"(dst_bpp),                                // %[dst_bpp]
+        [max_bpp] "r"(src_bpp > dst_bpp ? src_bpp : dst_bpp),  // %[max_bpp]
+        [recip] "r"(dst_bpp == 3 ? 171 : 128),                 // %[recip]
+        [shuffler] "r"(shuffler),                              // %[shuffler]
+        [alpha] "r"(alpha)                                     // %[alpha]
+      : "memory", RVV_VL_CLOBBER "vtype", "v1", "v2", "v3", "v4", "v5", "v8",
+        "v9", "v10", "v11", "v12", "v13", "v14", "v15");
+}
+
+// Convert YUV to RGB24 a row buffer at a time: SiFive X280 is slow with
+// vsseg3e8, so convert to ARGB, then to RGB24 with ShuffleRow_RVV.
+#define RVV_MAXTWIDTH 2048
+#endif  // !defined(LIBYUV_USE_VLSEG)
 
 #ifdef HAS_ARGBTOAR64ROW_RVV
 void ARGBToAR64Row_RVV(const uint8_t* src_argb, uint16_t* dst_ar64, int width) {
@@ -284,6 +553,7 @@ void AB64ToARGBRow_RVV(const uint16_t* src_ab64, uint8_t* dst_argb, int width) {
 
 #ifdef HAS_RAWTOARGBROW_RVV
 void RAWToARGBRow_RVV(const uint8_t* src_raw, uint8_t* dst_argb, int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl, tmp;
   asm volatile(
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
@@ -311,11 +581,15 @@ void RAWToARGBRow_RVV(const uint8_t* src_raw, uint8_t* dst_argb, int width) {
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21");
+#else
+  ShuffleRow_RVV(src_raw, dst_argb, width, 3, 4, 0x00000102, 0xff000000);
+#endif
 }
 #endif
 
 #ifdef HAS_RAWTORGBAROW_RVV
 void RAWToRGBARow_RVV(const uint8_t* src_raw, uint8_t* dst_rgba, int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl, tmp;
   asm volatile(
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
@@ -343,11 +617,15 @@ void RAWToRGBARow_RVV(const uint8_t* src_raw, uint8_t* dst_rgba, int width) {
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21");
+#else
+  ShuffleRow_RVV(src_raw, dst_rgba, width, 3, 4, 0x00010200, 0x000000ff);
+#endif
 }
 #endif
 
 #ifdef HAS_RAWTORGB24ROW_RVV
 void RAWToRGB24Row_RVV(const uint8_t* src_raw, uint8_t* dst_rgb24, int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl, tmp;
   asm volatile(
       "1:          \n"
@@ -371,11 +649,15 @@ void RAWToRGB24Row_RVV(const uint8_t* src_raw, uint8_t* dst_rgb24, int width) {
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v16",
         "v17", "v18", "v19", "v20", "v21");
+#else
+  ShuffleRow_RVV(src_raw, dst_rgb24, width, 3, 3, 0x00000102, 0);
+#endif
 }
 #endif
 
 #ifdef HAS_ARGBTORAWROW_RVV
 void ARGBToRAWRow_RVV(const uint8_t* src_argb, uint8_t* dst_raw, int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl, tmp;
   asm volatile(
       "1:          \n"
@@ -400,6 +682,9 @@ void ARGBToRAWRow_RVV(const uint8_t* src_argb, uint8_t* dst_raw, int width) {
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21");
+#else
+  ShuffleRow_RVV(src_argb, dst_raw, width, 4, 3, 0x00000102, 0);
+#endif
 }
 #endif
 
@@ -407,6 +692,7 @@ void ARGBToRAWRow_RVV(const uint8_t* src_argb, uint8_t* dst_raw, int width) {
 void ARGBToRGB24Row_RVV(const uint8_t* src_argb,
                         uint8_t* dst_rgb24,
                         int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl, tmp;
   asm volatile(
       "1:          \n"
@@ -428,6 +714,9 @@ void ARGBToRGB24Row_RVV(const uint8_t* src_argb,
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15");
+#else
+  ShuffleRow_RVV(src_argb, dst_rgb24, width, 4, 3, 0x00020100, 0);
+#endif
 }
 #endif
 
@@ -435,6 +724,7 @@ void ARGBToRGB24Row_RVV(const uint8_t* src_argb,
 void RGB24ToARGBRow_RVV(const uint8_t* src_rgb24,
                         uint8_t* dst_argb,
                         int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl, tmp;
   asm volatile(
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
@@ -459,6 +749,9 @@ void RGB24ToARGBRow_RVV(const uint8_t* src_rgb24,
       :
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15");
+#else
+  ShuffleRow_RVV(src_rgb24, dst_argb, width, 3, 4, 0x00020100, 0xff000000);
+#endif
 }
 #endif
 
@@ -482,31 +775,31 @@ void I444ToARGBRow_RVV(const uint8_t* src_y,
       READYUV444                                      //
       "sub         %[w], %[w], %[vl]             \n"  //
       YUVTORGB                                        //
-      RGBTORGB8                                       //
-      "vsseg4e8.v  v24, (%[dst_argb])            \n"
+      RGBTOARGB8                                      //
       "add         %[src_y], %[src_y], %[vl]     \n"
       "add         %[src_u], %[src_u], %[vl]     \n"
       "add         %[src_v], %[src_v], %[vl]     \n"
       "slli        %[vl], %[vl], 2               \n"
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_u] "+r"(src_u),          // %[src_u]
-        [src_v] "+r"(src_v),          // %[src_v]
-        [dst_argb] "+r"(dst_argb),    // %[dst_argb]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v30", "v31");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [dst_argb] "+r"(dst_argb),     // %[dst_argb]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L)                 // %[kff]
+      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v6", "v7", "v30", "v31");
 }
 #endif
 
@@ -529,8 +822,7 @@ void I444AlphaToARGBRow_RVV(const uint8_t* src_y,
       READYUV444                                      //
       "vle8.v      v30, (%[src_a])               \n"  //
       YUVTORGB                                        //
-      RGBTORGB8                                       //
-      "vsseg4e8.v  v24, (%[dst_argb])            \n"
+      RGBTOARGB8                                      //
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[src_y], %[src_y], %[vl]     \n"
       "add         %[src_u], %[src_u], %[vl]     \n"
@@ -539,24 +831,25 @@ void I444AlphaToARGBRow_RVV(const uint8_t* src_y,
       "slli        %[vl], %[vl], 2               \n"
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_u] "+r"(src_u),          // %[src_u]
-        [src_v] "+r"(src_v),          // %[src_v]
-        [src_a] "+r"(src_a),          // %[src_a]
-        [dst_argb] "+r"(dst_argb),    // %[dst_argb]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v30", "v31");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [src_a] "+r"(src_a),           // %[src_a]
+        [dst_argb] "+r"(dst_argb),     // %[dst_argb]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L)                 // %[kff]
+      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v6", "v7", "v30", "v31");
 }
 #endif
 
@@ -567,6 +860,7 @@ void I444ToRGB24Row_RVV(const uint8_t* src_y,
                         uint8_t* dst_rgb24,
                         const struct YuvConstants* yuvconstants,
                         int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
@@ -604,6 +898,19 @@ void I444ToRGB24Row_RVV(const uint8_t* src_y,
         [k0101] "=&r"(k0101)          // %[k0101]
       : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
       : RVV_VL_CLOBBER "memory", YUVTORGB_REGS);
+#else
+  SIMD_ALIGNED(uint8_t row[RVV_MAXTWIDTH * 4]);
+  while (width > 0) {
+    int twidth = width > RVV_MAXTWIDTH ? RVV_MAXTWIDTH : width;
+    I444ToARGBRow_RVV(src_y, src_u, src_v, row, yuvconstants, twidth);
+    ARGBToRGB24Row_RVV(row, dst_rgb24, twidth);
+    src_y += twidth;
+    src_u += twidth;
+    src_v += twidth;
+    dst_rgb24 += twidth * 3;
+    width -= twidth;
+  }
+#endif
 }
 #endif
 
@@ -627,8 +934,7 @@ void I422ToARGBRow_RVV(const uint8_t* src_y,
       READYUV422                                      //
       "sub         %[w], %[w], %[vl]             \n"  //
       YUVTORGB                                        //
-      RGBTORGB8                                       //
-      "vsseg4e8.v  v24, (%[dst_argb])            \n"
+      RGBTOARGB8                                      //
       "add         %[src_y], %[src_y], %[vl]     \n"
       "srli        %[k0101], %[vl], 1            \n"
       "add         %[src_u], %[src_u], %[k0101]  \n"
@@ -637,23 +943,24 @@ void I422ToARGBRow_RVV(const uint8_t* src_y,
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
       "li          %[k0101], 0x0101              \n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_u] "+r"(src_u),          // %[src_u]
-        [src_v] "+r"(src_v),          // %[src_v]
-        [dst_argb] "+r"(dst_argb),    // %[dst_argb]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v30", "v31");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [dst_argb] "+r"(dst_argb),     // %[dst_argb]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L)                 // %[kff]
+      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v6", "v7", "v30", "v31");
 }
 #endif
 
@@ -676,8 +983,7 @@ void I422AlphaToARGBRow_RVV(const uint8_t* src_y,
       READYUV422                                      //
       "vle8.v      v30, (%[src_a])               \n"  //
       YUVTORGB                                        //
-      RGBTORGB8                                       //
-      "vsseg4e8.v  v24, (%[dst_argb])            \n"
+      RGBTOARGB8                                      //
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[src_y], %[src_y], %[vl]     \n"
       "add         %[src_a], %[src_a], %[vl]     \n"
@@ -688,24 +994,25 @@ void I422AlphaToARGBRow_RVV(const uint8_t* src_y,
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
       "li          %[k0101], 0x0101              \n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_u] "+r"(src_u),          // %[src_u]
-        [src_v] "+r"(src_v),          // %[src_v]
-        [src_a] "+r"(src_a),          // %[src_a]
-        [dst_argb] "+r"(dst_argb),    // %[dst_argb]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v30", "v31");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [src_a] "+r"(src_a),           // %[src_a]
+        [dst_argb] "+r"(dst_argb),     // %[dst_argb]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L)                 // %[kff]
+      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v6", "v7", "v30", "v31");
 }
 #endif
 
@@ -728,33 +1035,49 @@ void I422ToRGBARow_RVV(const uint8_t* src_y,
       "sub         %[w], %[w], %[vl]             \n"  //
       YUVTORGB                                        //
       RGBTORGB8                                       //
+#if defined(LIBYUV_USE_VLSEG)
       "vmv.v.i     v22, -1                       \n"
       "vsseg4e8.v  v22, (%[dst_rgba])            \n"
+#else
+      // RGBA is ARGB rotated left by 8 bits.
+      "vmv.v.i     v30, -1                       \n"  //
+      ZIPARGB                                         //
+      "vsetvli     zero, zero, e32, m8, ta, ma   \n"
+      "vsrl.vi     v16, v8, 24                   \n"
+      "vsll.vi     v8, v8, 8                     \n"
+      "vor.vv      v8, v8, v16                   \n"
+#endif
       "add         %[src_y], %[src_y], %[vl]     \n"
       "srli        %[k0101], %[vl], 1            \n"
       "add         %[src_u], %[src_u], %[k0101]  \n"
       "add         %[src_v], %[src_v], %[k0101]  \n"
       "slli        %[vl], %[vl], 2               \n"
+#if !defined(LIBYUV_USE_VLSEG)
+      "vsetvli     zero, %[vl], e8, m8, ta, ma   \n"
+      "vse8.v      v8, (%[dst_rgba])             \n"
+#endif
       "add         %[dst_rgba], %[dst_rgba], %[vl]\n"
       "li          %[k0101], 0x0101              \n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_u] "+r"(src_u),          // %[src_u]
-        [src_v] "+r"(src_v),          // %[src_v]
-        [dst_rgba] "+r"(dst_rgba),    // %[dst_rgba]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v22", "v23");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [dst_rgba] "+r"(dst_rgba),     // %[dst_rgba]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L)                 // %[kff]
+      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v6", "v7", "v20", "v21", "v22",
+        "v23", "v30", "v31");
 }
 #endif
 
@@ -765,6 +1088,7 @@ void I422ToRGB24Row_RVV(const uint8_t* src_y,
                         uint8_t* dst_rgb24,
                         const struct YuvConstants* yuvconstants,
                         int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
@@ -804,6 +1128,19 @@ void I422ToRGB24Row_RVV(const uint8_t* src_y,
         [k0101] "=&r"(k0101)          // %[k0101]
       : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
       : RVV_VL_CLOBBER "memory", YUVTORGB_REGS);
+#else
+  SIMD_ALIGNED(uint8_t row[RVV_MAXTWIDTH * 4]);
+  while (width > 0) {
+    int twidth = width > RVV_MAXTWIDTH ? RVV_MAXTWIDTH : width;
+    I422ToARGBRow_RVV(src_y, src_u, src_v, row, yuvconstants, twidth);
+    ARGBToRGB24Row_RVV(row, dst_rgb24, twidth);
+    src_y += twidth;
+    src_u += twidth / 2;
+    src_v += twidth / 2;
+    dst_rgb24 += twidth * 3;
+    width -= twidth;
+  }
+#endif
 }
 #endif
 
@@ -814,87 +1151,287 @@ void I422ToAR30Row_RVV(const uint8_t* src_y,
                        uint8_t* dst_ar30,
                        const struct YuvConstants* yuvconstants,
                        int width) {
-  size_t vl;
+  size_t vl, t;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
   size_t k0101;
   asm volatile(            //
       YUVTORGB_SETUP_AR30  //
 
-      "1:          \n"
-      "addi        %[vl], %[w], 1                \n"
-      "srli        %[vl], %[vl], 1               \n"
-      "vsetvli     %[vl], %[vl], e8, mf2, ta, ma \n"
-      "vle8.v      v0, (%[src_u])                \n"
-      "vle8.v      v1, (%[src_v])                \n"
-      "vwcvtu.x.x.v v2, v0                       \n"
-      "vwcvtu.x.x.v v4, v1                       \n"
-      "vsetvli     zero, zero, e16, m1, ta, ma   \n"
-      "vmul.vx     v2, v2, %[k0101]              \n"
-      "vmul.vx     v4, v4, %[k0101]              \n"
-      "vsetvli     %[vl], %[w], e8, m1, ta, ma   \n"
-      "vle8.v      v0, (%[src_y])                \n"
-      "vwcvtu.x.x.v v8, v0                       \n"
-      "vwmulu.vx   v12, v2, %[ug]                \n"
-      "vwmaccu.vx  v12, %[vg], v4                \n"
-      "vwmulu.vx   v0, v2, %[ub]                 \n"
-      "vsetvli     zero, zero, e16, m2, ta, ma   \n"
-      "vmul.vx     v8, v8, %[k0101]              \n"
-      "vmulhu.vx   v8, v8, %[yg]                 \n"
-      "vadd.vx     v16, v8, %[bg]                \n"
-      "vadd.vv     v0, v8, v0                    \n"
-      "vsetvli     zero, zero, e8, m1, ta, ma    \n"
-      "vwmaccu.vx  v8, %[vr], v4                 \n"
-      "vsetvli     zero, zero, e16, m2, ta, ma   \n"
-      "vssubu.vv   v12, v16, v12                 \n"
-      "vssubu.vx   v0, v0, %[bb]                 \n"
-      "vssubu.vx   v8, v8, %[br]                 \n"
-      "vsrl.vi     v0, v0, 4                     \n"
-      "vsrl.vi     v12, v12, 4                   \n"
-      "vsrl.vi     v8, v8, 4                     \n"
-      "li          %[k0101], 1023                \n"
-      "vminu.vx    v0, v0, %[k0101]              \n"
-      "vminu.vx    v12, v12, %[k0101]            \n"
-      "vminu.vx    v8, v8, %[k0101]              \n"
-      "vwcvtu.x.x.v v16, v0                      \n"
-      "li          %[k0101], 1024                \n"
-      "vwmaccu.vx  v16, %[k0101], v12            \n"
-      "li          %[k0101], 0x0c00              \n"
-      "vor.vx      v8, v8, %[k0101]              \n"
-      "vwcvtu.x.x.v v20, v8                      \n"
-      "vsetvli     zero, zero, e32, m4, ta, ma   \n"
-      "vsll.vi     v20, v20, 20                  \n"
-      "vor.vv      v16, v16, v20                 \n"
-      "slli        %[k0101], %[vl], 2            \n"
-      "vsetvli     zero, %[k0101], e8, m4, ta, ma\n"
-      "vse8.v      v16, (%[dst_ar30])            \n"
-      "sub         %[w], %[w], %[vl]             \n"
+      "1:          \n"                                //
+      READYUV422                                      //
+      "sub         %[w], %[w], %[vl]             \n"  //
+      YUVTORGB                                        //
+      STOREAR30                                       //
       "add         %[src_y], %[src_y], %[vl]     \n"
-      "srli        %[k0101], %[vl], 1            \n"
-      "add         %[src_u], %[src_u], %[k0101]  \n"
-      "add         %[src_v], %[src_v], %[k0101]  \n"
-      "slli        %[vl], %[vl], 2               \n"
-      "add         %[dst_ar30], %[dst_ar30], %[vl]\n"
-      "li          %[k0101], 0x0101              \n"
+      "srli        %[t], %[vl], 1                \n"
+      "add         %[src_u], %[src_u], %[t]      \n"
+      "add         %[src_v], %[src_v], %[t]      \n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_u] "+r"(src_u),          // %[src_u]
-        [src_v] "+r"(src_v),          // %[src_v]
-        [dst_ar30] "+r"(dst_ar30),    // %[dst_ar30]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", "v0", "v1", "v2", "v4", "v8", "v9", "v12",
-        "v13", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [dst_ar30] "+r"(dst_ar30),     // %[dst_ar30]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [t] "=&r"(t),                  // %[t]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L),                // %[kff]
+        [k3fff] "r"(0x3fffL),          // %[k3fff]
+        [kc000] "r"(0xc000L),          // %[kc000]
+        [k1024] "r"(1024L)             // %[k1024]
+      : "memory", RVV_VL_CLOBBER "vtype", YUVTOAR30_REGS);
+}
+#endif
+
+// 10 bit YUV to AR30.  Also used for I010.
+#ifdef HAS_I210TOAR30ROW_RVV
+void I210ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  size_t vl, t;
+  size_t ub, vr, ug, vg;
+  size_t yg, bb, bg, br;
+  asm volatile(          //
+      YUVTORGB_SETUP_16  //
+
+      "1:          \n"                                //
+      READYUV16_422                                   //
+      "sub         %[w], %[w], %[vl]             \n"  //
+      YUVTORGB16                                      //
+      STOREAR30                                       //
+      "slli        %[t], %[vl], 1                \n"
+      "add         %[src_y], %[src_y], %[t]      \n"
+      "add         %[src_u], %[src_u], %[vl]     \n"
+      "add         %[src_v], %[src_v], %[vl]     \n"
+      "bgtz        %[w], 1b                      \n"
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [dst_ar30] "+r"(dst_ar30),     // %[dst_ar30]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [t] "=&r"(t),                  // %[t]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br)                 // %[br]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L),                // %[kff]
+        [k3fff] "r"(0x3fffL),          // %[k3fff]
+        [kc000] "r"(0xc000L),          // %[kc000]
+        [k1024] "r"(1024L),            // %[k1024]
+        [yshl] "i"(6),                 // %[yshl]
+        [yshr] "i"(4),                 // %[yshr]
+        [uvshr] "i"(2)                 // %[uvshr]
+      : "memory", RVV_VL_CLOBBER "vtype", YUVTOAR30_REGS);
+}
+#endif
+
+// 12 bit YUV to AR30.  Also used for I012.
+#ifdef HAS_I212TOAR30ROW_RVV
+void I212ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  size_t vl, t;
+  size_t ub, vr, ug, vg;
+  size_t yg, bb, bg, br;
+  asm volatile(          //
+      YUVTORGB_SETUP_16  //
+
+      "1:          \n"                                //
+      READYUV16_422                                   //
+      "sub         %[w], %[w], %[vl]             \n"  //
+      YUVTORGB16                                      //
+      STOREAR30                                       //
+      "slli        %[t], %[vl], 1                \n"
+      "add         %[src_y], %[src_y], %[t]      \n"
+      "add         %[src_u], %[src_u], %[vl]     \n"
+      "add         %[src_v], %[src_v], %[vl]     \n"
+      "bgtz        %[w], 1b                      \n"
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [dst_ar30] "+r"(dst_ar30),     // %[dst_ar30]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [t] "=&r"(t),                  // %[t]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br)                 // %[br]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L),                // %[kff]
+        [k3fff] "r"(0x3fffL),          // %[k3fff]
+        [kc000] "r"(0xc000L),          // %[kc000]
+        [k1024] "r"(1024L),            // %[k1024]
+        [yshl] "i"(4),                 // %[yshl]
+        [yshr] "i"(8),                 // %[yshr]
+        [uvshr] "i"(4)                 // %[uvshr]
+      : "memory", RVV_VL_CLOBBER "vtype", YUVTOAR30_REGS);
+}
+#endif
+
+#ifdef HAS_I410TOAR30ROW_RVV
+void I410ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  size_t vl, t;
+  size_t ub, vr, ug, vg;
+  size_t yg, bb, bg, br;
+  asm volatile(          //
+      YUVTORGB_SETUP_16  //
+
+      "1:          \n"                                //
+      READYUV16_444                                   //
+      "sub         %[w], %[w], %[vl]             \n"  //
+      YUVTORGB16                                      //
+      STOREAR30                                       //
+      "slli        %[t], %[vl], 1                \n"
+      "add         %[src_y], %[src_y], %[t]      \n"
+      "add         %[src_u], %[src_u], %[t]      \n"
+      "add         %[src_v], %[src_v], %[t]      \n"
+      "bgtz        %[w], 1b                      \n"
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_u] "+r"(src_u),           // %[src_u]
+        [src_v] "+r"(src_v),           // %[src_v]
+        [dst_ar30] "+r"(dst_ar30),     // %[dst_ar30]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [t] "=&r"(t),                  // %[t]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br)                 // %[br]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L),                // %[kff]
+        [k3fff] "r"(0x3fffL),          // %[k3fff]
+        [kc000] "r"(0xc000L),          // %[kc000]
+        [k1024] "r"(1024L),            // %[k1024]
+        [yshl] "i"(6),                 // %[yshl]
+        [yshr] "i"(4),                 // %[yshr]
+        [uvshr] "i"(2)                 // %[uvshr]
+      : "memory", RVV_VL_CLOBBER "vtype", YUVTOAR30_REGS);
+}
+#endif
+
+// 16 bit biplanar YUV to AR30.  Also used for P010, P012 and P016.
+#ifdef HAS_P210TOAR30ROW_RVV
+void P210ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_uv,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  size_t vl, t;
+  size_t ub, vr, ug, vg;
+  size_t yg, bb, bg, br;
+  asm volatile(          //
+      YUVTORGB_SETUP_16  //
+
+      "1:          \n"                                //
+      READP210                                        //
+      "sub         %[w], %[w], %[vl]             \n"  //
+      YUVTORGB16                                      //
+      STOREAR30                                       //
+      "slli        %[t], %[vl], 1                \n"
+      "add         %[src_y], %[src_y], %[t]      \n"
+      "add         %[src_uv], %[src_uv], %[t]    \n"
+      "bgtz        %[w], 1b                      \n"
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_uv] "+r"(src_uv),         // %[src_uv]
+        [dst_ar30] "+r"(dst_ar30),     // %[dst_ar30]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [t] "=&r"(t),                  // %[t]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br)                 // %[br]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L),                // %[kff]
+        [k3fff] "r"(0x3fffL),          // %[k3fff]
+        [kc000] "r"(0xc000L),          // %[kc000]
+        [k1024] "r"(1024L)             // %[k1024]
+      : "memory", RVV_VL_CLOBBER "vtype", YUVTOAR30_REGS);
+}
+#endif
+
+#ifdef HAS_P410TOAR30ROW_RVV
+void P410ToAR30Row_RVV(const uint16_t* src_y,
+                       const uint16_t* src_uv,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  size_t vl, t;
+  size_t ub, vr, ug, vg;
+  size_t yg, bb, bg, br;
+  asm volatile(          //
+      YUVTORGB_SETUP_16  //
+
+      "1:          \n"                                //
+      READP410                                        //
+      "sub         %[w], %[w], %[vl]             \n"  //
+      YUVTORGB16                                      //
+      STOREAR30                                       //
+      "slli        %[t], %[vl], 1                \n"
+      "add         %[src_y], %[src_y], %[t]      \n"
+      "slli        %[t], %[vl], 2                \n"
+      "add         %[src_uv], %[src_uv], %[t]    \n"
+      "bgtz        %[w], 1b                      \n"
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_uv] "+r"(src_uv),         // %[src_uv]
+        [dst_ar30] "+r"(dst_ar30),     // %[dst_ar30]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [t] "=&r"(t),                  // %[t]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br)                 // %[br]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L),                // %[kff]
+        [k3fff] "r"(0x3fffL),          // %[k3fff]
+        [kc000] "r"(0xc000L),          // %[kc000]
+        [k1024] "r"(1024L)             // %[k1024]
+      : "memory", RVV_VL_CLOBBER "vtype", YUVTOAR30_REGS);
 }
 #endif
 
@@ -916,9 +1453,8 @@ void I400ToARGBRow_RVV(const uint8_t* src_y,
         "li          %[k0101], 0x0101              \n"
         "vsetvli     zero, %[w], e16, m4, ta, ma   \n"
         "vmv.v.x     v20, %[yg]                    \n"
-        "vmv.v.x     v24, %[yb]                    \n"
         "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
-        "vmv.v.i     v14, -1                       \n"
+        "vmv.v.i     v30, -1                       \n"
 
         "1:          \n"
         "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
@@ -927,12 +1463,12 @@ void I400ToARGBRow_RVV(const uint8_t* src_y,
         "vsetvli     zero, zero, e16, m4, ta, ma   \n"
         "vmul.vx     v16, v16, %[k0101]            \n"
         "vmulhu.vv   v16, v16, v20                 \n"
-        "vsaddu.vv   v16, v16, v24                 \n"
+        "vsaddu.vx   v16, v16, %[yb]               \n"
         "vsetvli     zero, zero, e8, m2, ta, ma    \n"
-        "vnclipu.wi  v8, v16, 6                    \n"
-        "vmv2r.v     v10, v8                       \n"
-        "vmv2r.v     v12, v8                       \n"
-        "vsseg4e8.v  v8, (%[dst_argb])             \n"
+        "vnclipu.wi  v24, v16, 6                   \n"
+        "vmv2r.v     v26, v24                      \n"
+        "vmv2r.v     v28, v24                      \n"  //
+        STOREARGB                                       //
         "sub         %[w], %[w], %[vl]             \n"
         "add         %[src_y], %[src_y], %[vl]     \n"
         "slli        %[vl], %[vl], 2               \n"
@@ -944,19 +1480,19 @@ void I400ToARGBRow_RVV(const uint8_t* src_y,
           [vl] "=&r"(vl),             // %[vl]
           [k0101] "=&r"(k0101)        // %[k0101]
         : [yg] "r"(yg),               // %[yg]
-          [yb] "r"(yb)                // %[yb]
-        : RVV_VL_CLOBBER "memory", "v0", "v1", "v8", "v9", "v10", "v11", "v12",
-          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
-          "v23", "v24", "v25", "v26", "v27");
+          [yb] "r"(yb),               // %[yb]
+          [kff] "r"(-1L)              // %[kff]
+        : RVV_VL_CLOBBER "memory", ZIPARGB_REGS, "v16", "v17", "v18", "v19",
+          "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29",
+          "v30", "v31");
   } else {
     asm volatile(
         "csrwi       vxrm, 0                       \n"
         "li          %[k0101], 0x0101              \n"
         "vsetvli     zero, %[w], e16, m4, ta, ma   \n"
         "vmv.v.x     v20, %[yg]                    \n"
-        "vmv.v.x     v24, %[yb]                    \n"
         "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
-        "vmv.v.i     v14, -1                       \n"
+        "vmv.v.i     v30, -1                       \n"
 
         "1:          \n"
         "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
@@ -965,12 +1501,12 @@ void I400ToARGBRow_RVV(const uint8_t* src_y,
         "vsetvli     zero, zero, e16, m4, ta, ma   \n"
         "vmul.vx     v16, v16, %[k0101]            \n"
         "vmulhu.vv   v16, v16, v20                 \n"
-        "vssubu.vv   v16, v16, v24                 \n"
+        "vssubu.vx   v16, v16, %[yb]               \n"
         "vsetvli     zero, zero, e8, m2, ta, ma    \n"
-        "vnclipu.wi  v8, v16, 6                    \n"
-        "vmv2r.v     v10, v8                       \n"
-        "vmv2r.v     v12, v8                       \n"
-        "vsseg4e8.v  v8, (%[dst_argb])             \n"
+        "vnclipu.wi  v24, v16, 6                   \n"
+        "vmv2r.v     v26, v24                      \n"
+        "vmv2r.v     v28, v24                      \n"  //
+        STOREARGB                                       //
         "sub         %[w], %[w], %[vl]             \n"
         "add         %[src_y], %[src_y], %[vl]     \n"
         "slli        %[vl], %[vl], 2               \n"
@@ -982,10 +1518,11 @@ void I400ToARGBRow_RVV(const uint8_t* src_y,
           [vl] "=&r"(vl),             // %[vl]
           [k0101] "=&r"(k0101)        // %[k0101]
         : [yg] "r"(yg),               // %[yg]
-          [yb] "r"(yb)                // %[yb]
-        : RVV_VL_CLOBBER "memory", "v0", "v1", "v8", "v9", "v10", "v11", "v12",
-          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
-          "v23", "v24", "v25", "v26", "v27");
+          [yb] "r"(yb),               // %[yb]
+          [kff] "r"(-1L)              // %[kff]
+        : RVV_VL_CLOBBER "memory", ZIPARGB_REGS, "v16", "v17", "v18", "v19",
+          "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29",
+          "v30", "v31");
   }
 }
 #endif
@@ -995,13 +1532,13 @@ void J400ToARGBRow_RVV(const uint8_t* src_y, uint8_t* dst_argb, int width) {
   size_t vl;
   asm volatile(
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
-      "vmv.v.i     v14, -1                       \n"
+      "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"
-      "vle8.v      v8, (%[src_y])                \n"
-      "vmv2r.v     v10, v8                       \n"
-      "vmv2r.v     v12, v8                       \n"
-      "vsseg4e8.v  v8, (%[dst_argb])             \n"
+      "vle8.v      v24, (%[src_y])               \n"
+      "vmv2r.v     v26, v24                      \n"
+      "vmv2r.v     v28, v24                      \n"  //
+      STOREARGB                                       //
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[src_y], %[src_y], %[vl]     \n"
       "slli        %[vl], %[vl], 2               \n"
@@ -1012,9 +1549,9 @@ void J400ToARGBRow_RVV(const uint8_t* src_y, uint8_t* dst_argb, int width) {
         [dst_argb] "+r"(dst_argb),  // %[dst_argb]
         [w] "+r"(width),            // %[w]
         [vl] "=&r"(vl)              // %[vl]
-      :
-      : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
-        "v15");
+      : [kff] "r"(-1L)              // %[kff]
+      : RVV_VL_CLOBBER "memory", ZIPARGB_REGS, "v24", "v25", "v26", "v27",
+        "v28", "v29", "v30", "v31");
 }
 #endif
 
@@ -1058,29 +1595,29 @@ void NV12ToARGBRow_RVV(const uint8_t* src_y,
       READNV12                                        //
       "sub         %[w], %[w], %[vl]             \n"  //
       YUVTORGB                                        //
-      RGBTORGB8                                       //
-      "vsseg4e8.v  v24, (%[dst_argb])            \n"
+      RGBTOARGB8                                      //
       "add         %[src_y], %[src_y], %[vl]     \n"
       "add         %[src_uv], %[src_uv], %[vl]   \n"
       "slli        %[vl], %[vl], 2               \n"
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_uv] "+r"(src_uv),        // %[src_uv]
-        [dst_argb] "+r"(dst_argb),    // %[dst_argb]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v30", "v31");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_uv] "+r"(src_uv),         // %[src_uv]
+        [dst_argb] "+r"(dst_argb),     // %[dst_argb]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L)                 // %[kff]
+      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v6", "v7", "v30", "v31");
 }
 #endif
 
@@ -1090,6 +1627,7 @@ void NV12ToRGB24Row_RVV(const uint8_t* src_y,
                         uint8_t* dst_rgb24,
                         const struct YuvConstants* yuvconstants,
                         int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
@@ -1125,6 +1663,18 @@ void NV12ToRGB24Row_RVV(const uint8_t* src_y,
         [k0101] "=&r"(k0101)          // %[k0101]
       : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
       : RVV_VL_CLOBBER "memory", YUVTORGB_REGS);
+#else
+  SIMD_ALIGNED(uint8_t row[RVV_MAXTWIDTH * 4]);
+  while (width > 0) {
+    int twidth = width > RVV_MAXTWIDTH ? RVV_MAXTWIDTH : width;
+    NV12ToARGBRow_RVV(src_y, src_uv, row, yuvconstants, twidth);
+    ARGBToRGB24Row_RVV(row, dst_rgb24, twidth);
+    src_y += twidth;
+    src_uv += twidth;
+    dst_rgb24 += twidth * 3;
+    width -= twidth;
+  }
+#endif
 }
 #endif
 
@@ -1147,29 +1697,29 @@ void NV21ToARGBRow_RVV(const uint8_t* src_y,
       READNV21                                        //
       "sub         %[w], %[w], %[vl]             \n"  //
       YUVTORGB                                        //
-      RGBTORGB8                                       //
-      "vsseg4e8.v  v24, (%[dst_argb])            \n"
+      RGBTOARGB8                                      //
       "add         %[src_y], %[src_y], %[vl]     \n"
       "add         %[src_vu], %[src_vu], %[vl]   \n"
       "slli        %[vl], %[vl], 2               \n"
       "add         %[dst_argb], %[dst_argb], %[vl]\n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),          // %[src_y]
-        [src_vu] "+r"(src_vu),        // %[src_vu]
-        [dst_argb] "+r"(dst_argb),    // %[dst_argb]
-        [w] "+r"(width),              // %[w]
-        [vl] "=&r"(vl),               // %[vl]
-        [ub] "=&r"(ub),               // %[ub]
-        [vr] "=&r"(vr),               // %[vr]
-        [ug] "=&r"(ug),               // %[ug]
-        [vg] "=&r"(vg),               // %[vg]
-        [yg] "=&r"(yg),               // %[yg]
-        [bb] "=&r"(bb),               // %[bb]
-        [bg] "=&r"(bg),               // %[bg]
-        [br] "=&r"(br),               // %[br]
-        [k0101] "=&r"(k0101)          // %[k0101]
-      : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
-      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v30", "v31");
+      : [src_y] "+r"(src_y),           // %[src_y]
+        [src_vu] "+r"(src_vu),         // %[src_vu]
+        [dst_argb] "+r"(dst_argb),     // %[dst_argb]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl),                // %[vl]
+        [ub] "=&r"(ub),                // %[ub]
+        [vr] "=&r"(vr),                // %[vr]
+        [ug] "=&r"(ug),                // %[ug]
+        [vg] "=&r"(vg),                // %[vg]
+        [yg] "=&r"(yg),                // %[yg]
+        [bb] "=&r"(bb),                // %[bb]
+        [bg] "=&r"(bg),                // %[bg]
+        [br] "=&r"(br),                // %[br]
+        [k0101] "=&r"(k0101)           // %[k0101]
+      : [yuvconst] "r"(yuvconstants),  // %[yuvconst]
+        [kff] "r"(-1L)                 // %[kff]
+      : RVV_VL_CLOBBER "memory", YUVTORGB_REGS, "v6", "v7", "v30", "v31");
 }
 #endif
 
@@ -1179,6 +1729,7 @@ void NV21ToRGB24Row_RVV(const uint8_t* src_y,
                         uint8_t* dst_rgb24,
                         const struct YuvConstants* yuvconstants,
                         int width) {
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
@@ -1214,6 +1765,18 @@ void NV21ToRGB24Row_RVV(const uint8_t* src_y,
         [k0101] "=&r"(k0101)          // %[k0101]
       : [yuvconst] "r"(yuvconstants)  // %[yuvconst]
       : RVV_VL_CLOBBER "memory", YUVTORGB_REGS);
+#else
+  SIMD_ALIGNED(uint8_t row[RVV_MAXTWIDTH * 4]);
+  while (width > 0) {
+    int twidth = width > RVV_MAXTWIDTH ? RVV_MAXTWIDTH : width;
+    NV21ToARGBRow_RVV(src_y, src_vu, row, yuvconstants, twidth);
+    ARGBToRGB24Row_RVV(row, dst_rgb24, twidth);
+    src_y += twidth;
+    src_vu += twidth;
+    dst_rgb24 += twidth * 3;
+    width -= twidth;
+  }
+#endif
 }
 #endif
 
@@ -1424,11 +1987,11 @@ void MergeARGBRow_RVV(const uint8_t* src_r,
   asm volatile(
       "1:          \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
-      "vle8.v      v12, (%[src_r])               \n"
-      "vle8.v      v10, (%[src_g])               \n"
-      "vle8.v      v8, (%[src_b])                \n"
-      "vle8.v      v14, (%[src_a])               \n"
-      "vsseg4e8.v  v8, (%[dst_argb])             \n"
+      "vle8.v      v28, (%[src_r])               \n"
+      "vle8.v      v26, (%[src_g])               \n"
+      "vle8.v      v24, (%[src_b])               \n"
+      "vle8.v      v30, (%[src_a])               \n"  //
+      STOREARGB                                       //
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[src_r], %[src_r], %[vl]     \n"
       "add         %[src_g], %[src_g], %[vl]     \n"
@@ -1444,9 +2007,9 @@ void MergeARGBRow_RVV(const uint8_t* src_r,
         [dst_argb] "+r"(dst_argb),  // %[dst_argb]
         [w] "+r"(width),            // %[w]
         [vl] "=&r"(vl)              // %[vl]
-      :
-      : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
-        "v15");
+      : [kff] "r"(-1L)              // %[kff]
+      : RVV_VL_CLOBBER "memory", ZIPARGB_REGS, "v24", "v25", "v26", "v27",
+        "v28", "v29", "v30", "v31");
 }
 #endif
 
@@ -1492,13 +2055,13 @@ void MergeXRGBRow_RVV(const uint8_t* src_r,
   size_t vl;
   asm volatile(
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
-      "vmv.v.i     v14, -1                       \n"
+      "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"
-      "vle8.v      v12, (%[src_r])               \n"
-      "vle8.v      v10, (%[src_g])               \n"
-      "vle8.v      v8, (%[src_b])                \n"
-      "vsseg4e8.v  v8, (%[dst_argb])             \n"
+      "vle8.v      v28, (%[src_r])               \n"
+      "vle8.v      v26, (%[src_g])               \n"
+      "vle8.v      v24, (%[src_b])               \n"  //
+      STOREARGB                                       //
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[src_r], %[src_r], %[vl]     \n"
       "add         %[src_g], %[src_g], %[vl]     \n"
@@ -1513,9 +2076,9 @@ void MergeXRGBRow_RVV(const uint8_t* src_r,
         [dst_argb] "+r"(dst_argb),  // %[dst_argb]
         [w] "+r"(width),            // %[w]
         [vl] "=&r"(vl)              // %[vl]
-      :
-      : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
-        "v15");
+      : [kff] "r"(-1L)              // %[kff]
+      : RVV_VL_CLOBBER "memory", ZIPARGB_REGS, "v24", "v25", "v26", "v27",
+        "v28", "v29", "v30", "v31");
 }
 #endif
 
@@ -4121,8 +4684,9 @@ void ARGBSetRow_RVV(uint8_t* dst_argb, uint32_t v32, int width) {
 // Shuffle the 4 bytes of each ARGB pixel with a 16 byte shuffler table (only
 // the first 4 entries are used, the pattern repeats every pixel), e.g.
 // {0, 1, 2, 3} is a copy and {2, 1, 0, 3} swaps R and B.
-// Byte index vector: index[i] = (i & ~3) + shuffler[i & 3], gathered with a
-// 16 bit index so any VLEN works (e8 indices would be limited to 256 bytes).
+// With LIBYUV_USE_VLSEG the byte index vector is index[i] = (i & ~3) +
+// shuffler[i & 3], gathered with a 16 bit index so any VLEN works (e8 indices
+// would be limited to 256 bytes).
 void ARGBShuffleRow_RVV(const uint8_t* src_argb,
                         uint8_t* dst_argb,
                         const uint8_t* shuffler,
@@ -4130,6 +4694,7 @@ void ARGBShuffleRow_RVV(const uint8_t* src_argb,
   if (width <= 0) {
     return;
   }
+#if defined(LIBYUV_USE_VLSEG)
   size_t vl;
   size_t w = (size_t)width * 4;  // bytes
   // The 4 shuffler bytes packed little endian so a 32 bit broadcast lays them
@@ -4165,6 +4730,11 @@ void ARGBShuffleRow_RVV(const uint8_t* src_argb,
       : RVV_VL_CLOBBER "memory", "v0", "v1", "v2", "v3", "v8", "v9", "v10",
         "v11", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24",
         "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+#else
+  uint32_t pattern;
+  __builtin_memcpy(&pattern, shuffler, sizeof(pattern));
+  ShuffleRow_RVV(src_argb, dst_argb, width, 4, 4, pattern, 0);
+#endif
 }
 #endif  // HAS_ARGBSHUFFLEROW_RVV
 
@@ -4785,47 +5355,60 @@ uint32_t SumSquareError_RVV(const uint8_t* src_a,
 #endif  // HAS_SUMSQUAREERROR_RVV
 
 #ifdef HAS_HAMMINGDISTANCE_RVV
-static const uint8_t kNibblePopcnt_RVV[16] = {0, 1, 1, 2, 1, 2, 2, 3,
-                                              1, 2, 2, 3, 2, 3, 3, 4};
-
+// Count the bits of each byte with shifts and masks, then sum the 8 bytes of
+// each 64 bit element with a multiply. SiFive X280 is slow with vrgather.vv
+// table lookups and with a reduction per loop.
 uint32_t HammingDistance_RVV(const uint8_t* src_a,
                              const uint8_t* src_b,
                              int count) {
-  size_t vl;
-  uint32_t diff;
+  size_t w = (size_t)count >> 3;  // 64 bit elements
+  size_t vl, n, diff;
   asm volatile(
-      "vsetivli    zero, 16, e8, m1, ta, ma      \n"
-      "vle8.v      v4, (%[lut])                  \n"
-      "vsetvli     %[vl], zero, e32, m4, ta, ma  \n"
+      "vsetvli     %[vl], zero, e64, m8, ta, ma  \n"
       "vmv.v.i     v24, 0                        \n"
-      "vsetvli     %[vl], zero, e32, m1, ta, ma  \n"
-      "vmv.s.x     v0, zero                      \n"
       "1:                                        \n"
-      "vsetvli     %[vl], %[count], e8, m1, tu, ma \n"
+      "vsetvli     %[vl], %[w], e64, m8, tu, ma  \n"
+      "slli        %[n], %[vl], 3                \n"
+      "vsetvli     zero, %[n], e8, m8, ta, ma    \n"
       "vle8.v      v8, (%[src_a])                \n"
-      "vle8.v      v9, (%[src_b])                \n"
-      "vxor.vv     v8, v8, v9                    \n"
-      "vand.vi     v10, v8, 15                   \n"
-      "vsrl.vi     v8, v8, 4                     \n"
-      "vrgather.vv v11, v4, v10                  \n"
-      "vrgather.vv v12, v4, v8                   \n"
-      "vwaddu.vv   v16, v11, v12                 \n"
-      "sub         %[count], %[count], %[vl]     \n"
-      "add         %[src_a], %[src_a], %[vl]     \n"
-      "add         %[src_b], %[src_b], %[vl]     \n"
-      "vsetvli     zero, %[vl], e16, m2, tu, ma  \n"
-      "vwaddu.wv   v24, v24, v16                 \n"
-      "bgtz        %[count], 1b                  \n"
-      "vsetvli     %[vl], zero, e32, m4, ta, ma  \n"
-      "vredsum.vs  v0, v24, v0                   \n"
-      "vsetvli     %[vl], zero, e32, m1, ta, ma  \n"
-      "vmv.x.s     %[diff], v0                   \n"
-      : [src_a] "+r"(src_a), [src_b] "+r"(src_b), [count] "+r"(count),
-        [vl] "=&r"(vl), [diff] "=r"(diff)
-      : [lut] "r"(kNibblePopcnt_RVV)
-      : "memory", RVV_VL_CLOBBER "vtype", "v0", "v4", "v8", "v9", "v10", "v11",
-        "v12", "v16", "v17", "v24", "v25", "v26", "v27");
-  return diff;
+      "vle8.v      v16, (%[src_b])               \n"
+      "vxor.vv     v8, v8, v16                   \n"
+      "vsrl.vi     v16, v8, 1                    \n"
+      "vand.vx     v16, v16, %[k55]              \n"
+      "vsub.vv     v8, v8, v16                   \n"
+      "vsrl.vi     v16, v8, 2                    \n"
+      "vand.vx     v16, v16, %[k33]              \n"
+      "vand.vx     v8, v8, %[k33]                \n"
+      "vadd.vv     v8, v8, v16                   \n"
+      "vsrl.vi     v16, v8, 4                    \n"
+      "vadd.vv     v8, v8, v16                   \n"
+      "vand.vi     v8, v8, 15                    \n"
+      "vsetvli     zero, %[vl], e64, m8, tu, ma  \n"
+      "vmul.vx     v8, v8, %[k01]                \n"
+      "vsrl.vx     v8, v8, %[k56]                \n"
+      "vadd.vv     v24, v24, v8                  \n"
+      "sub         %[w], %[w], %[vl]             \n"
+      "add         %[src_a], %[src_a], %[n]      \n"
+      "add         %[src_b], %[src_b], %[n]      \n"
+      "bnez        %[w], 1b                      \n"
+      "vsetvli     %[vl], zero, e64, m8, ta, ma  \n"
+      "vmv.s.x     v8, zero                      \n"
+      "vredsum.vs  v8, v24, v8                   \n"
+      "vmv.x.s     %[diff], v8                   \n"
+      : [src_a] "+r"(src_a),               // %[src_a]
+        [src_b] "+r"(src_b),               // %[src_b]
+        [w] "+r"(w),                       // %[w]
+        [vl] "=&r"(vl),                    // %[vl]
+        [n] "=&r"(n),                      // %[n]
+        [diff] "=&r"(diff)                 // %[diff]
+      : [k55] "r"(0x55),                   // %[k55]
+        [k33] "r"(0x33),                   // %[k33]
+        [k01] "r"(0x0101010101010101ULL),  // %[k01]
+        [k56] "r"(56)                      // %[k56]
+      : "memory", RVV_VL_CLOBBER "vtype", "v8", "v9", "v10", "v11", "v12",
+        "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
+        "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
+  return (uint32_t)diff + HammingDistance_C(src_a, src_b, count & 7);
 }
 #endif  // HAS_HAMMINGDISTANCE_RVV
 
@@ -4849,18 +5432,22 @@ uint32_t HashDjb2_RVV(const uint8_t* src, int count, uint32_t seed) {
       "vmv.s.x     v4, zero                      \n"
       "addi        %[count], %[count], -16       \n"
       "bltz        %[count], 2f                  \n"
-      "vle32.v     v16, (%[muls16])              \n"
+      // v20 = 16 hashes of every 16th byte. SiFive X280 is slow with a
+      // reduction and a vector to scalar move per loop, so sum them after.
+      "vmv.v.i     v20, 0                        \n"
       "1:                                        \n"
       "vle8.v      v8, (%[src])                  \n"
       "vzext.vf4   v12, v8                       \n"
-      "vmul.vv     v12, v12, v16                 \n"
-      "vredsum.vs  v0, v12, v4                   \n"
-      "vmv.x.s     %[tmp], v0                    \n"
+      "vmadd.vx    v20, %[c16], v12              \n"
       "mul         %[hash], %[hash], %[c16]      \n"
-      "add         %[hash], %[hash], %[tmp]      \n"
       "addi        %[src], %[src], 16            \n"
       "addi        %[count], %[count], -16       \n"
       "bgez        %[count], 1b                  \n"
+      "vle32.v     v16, (%[muls16])              \n"
+      "vmul.vv     v20, v20, v16                 \n"
+      "vredsum.vs  v0, v20, v4                   \n"
+      "vmv.x.s     %[tmp], v0                    \n"
+      "add         %[hash], %[hash], %[tmp]      \n"
       "2:                                        \n"
       "addi        %[count], %[count], 16        \n"
       "beqz        %[count], 3f                  \n"
@@ -4879,7 +5466,7 @@ uint32_t HashDjb2_RVV(const uint8_t* src, int count, uint32_t seed) {
       : [muls16] "r"(kDjb2Muls_RVV + 1), [c16] "r"(c16),
         [tail_muls] "r"(tail_muls), [pow_n] "r"(pow_n)
       : "memory", RVV_VL_CLOBBER "vtype", "v0", "v4", "v8", "v12", "v13", "v14",
-        "v15", "v16", "v17", "v18", "v19");
+        "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
   return hash;
 }
 #endif  // HAS_HASHDJB2_RVV
