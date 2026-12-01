@@ -3156,4 +3156,36 @@ TESTATOBP(RAW, uint8_t, 3, 3, 1, NV21, 2, 2)
 TESTATOBP(RGB24, uint8_t, 3, 3, 1, NV12, 2, 2)
 TESTATOBP(RAW, uint8_t, 3, 3, 1, JNV21, 2, 2)
 
+TEST_F(LibYUVConvertTest, ConvertToARGB_InPlace) {
+  const int kWidth = 16;
+  const int kHeight = 16;
+  const int kSize = kWidth * kHeight * 4;
+  align_buffer_page_end(src, kSize);
+  align_buffer_page_end(dst_ref, kSize);
+  align_buffer_page_end(dst_inplace, kSize);
+  MemRandomize(src, kSize);
+
+  const RotationMode kRotations[] = {kRotate0, kRotate90, kRotate180,
+                                     kRotate270};
+  for (RotationMode rot : kRotations) {
+    memcpy(dst_inplace, src, kSize);
+    memset(dst_ref, 0, kSize);
+    EXPECT_EQ(0, ConvertToARGB(src, kSize, dst_ref, kWidth * 4, 0, 0, kWidth,
+                               kHeight, kWidth, kHeight, rot, FOURCC_ARGB));
+    EXPECT_EQ(
+        0, ConvertToARGB(dst_inplace, kSize, dst_inplace, kWidth * 4, 0, 0,
+                         kWidth, kHeight, kWidth, kHeight, rot, FOURCC_ARGB));
+    EXPECT_EQ(0, memcmp(dst_ref, dst_inplace, kSize)) << "rot=" << rot;
+  }
+  // 1x1 with negative src_height.
+  memcpy(dst_inplace, src, 4);
+  EXPECT_EQ(0, ConvertToARGB(dst_inplace, 4, dst_inplace, 4, 0, 0, 1, -1, 1, 1,
+                             kRotate0, FOURCC_ARGB));
+  EXPECT_EQ(0, memcmp(src, dst_inplace, 4));
+
+  free_aligned_buffer_page_end(src);
+  free_aligned_buffer_page_end(dst_ref);
+  free_aligned_buffer_page_end(dst_inplace);
+}
+
 }  // namespace libyuv

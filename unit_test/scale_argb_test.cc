@@ -710,4 +710,115 @@ TEST_F(LibYUVScaleTest, ARGBScaleClip_ClipWidthTwiceSource) {
   free_aligned_buffer_page_end(dst_clip);
 }
 
+TEST_F(LibYUVScaleTest, ARGBScaleDown2Linear_Invert) {
+  const int kSrcWidth = 16;
+  const int kSrcHeight = 4;
+  const int kDstWidth = 8;
+  const int kDstHeight = 2;
+  align_buffer_page_end(src, kSrcWidth * kSrcHeight * 4);
+  align_buffer_page_end(dst, kDstWidth * kDstHeight * 4);
+  MemRandomize(src, kSrcWidth * kSrcHeight * 4);
+
+  for (int sign : {1, -1}) {
+    memset(dst, 0xcd, kDstWidth * kDstHeight * 4);
+    EXPECT_EQ(0,
+              ARGBScale(src, kSrcWidth * 4, kSrcWidth, sign * kSrcHeight, dst,
+                        kDstWidth * 4, kDstWidth, kDstHeight, kFilterLinear));
+    for (int y = 0; y < kDstHeight; ++y) {
+      int sy = (sign > 0) ? (y * 2 + 1) : (kSrcHeight - 1 - (y * 2 + 1));
+      const uint8_t* srow = src + sy * kSrcWidth * 4;
+      const uint8_t* drow = dst + y * kDstWidth * 4;
+      for (int x = 0; x < kDstWidth; ++x) {
+        for (int c = 0; c < 4; ++c) {
+          int expected =
+              (srow[(x * 2) * 4 + c] + srow[(x * 2 + 1) * 4 + c] + 1) >> 1;
+          ASSERT_EQ(expected, drow[x * 4 + c])
+              << "sign=" << sign << " y=" << y << " x=" << x << " c=" << c;
+        }
+      }
+    }
+  }
+
+  free_aligned_buffer_page_end(src);
+  free_aligned_buffer_page_end(dst);
+}
+
+TEST_F(LibYUVScaleTest, ARGBScaleClip_BoundsAndValidation) {
+  // 1. clip_x > 0 with positive and negative src_width (bilinear downscale).
+  {
+    const int kSrcW = 10, kSrcH = 4, kDstW = 9, kDstH = 3;
+    const int kClipX = 5, kClipW = 4;
+    align_buffer_page_end(src, kSrcW * kSrcH * 4);
+    align_buffer_page_end(dst_full, kDstW * kDstH * 4);
+    align_buffer_page_end(dst_clip, kDstW * kDstH * 4);
+    MemRandomize(src, kSrcW * kSrcH * 4);
+    for (int sign : {1, -1}) {
+      memset(dst_full, 1, kDstW * kDstH * 4);
+      memset(dst_clip, 1, kDstW * kDstH * 4);
+      EXPECT_EQ(0, ARGBScale(src, kSrcW * 4, sign * kSrcW, kSrcH, dst_full,
+                             kDstW * 4, kDstW, kDstH, kFilterBilinear));
+      EXPECT_EQ(0, ARGBScaleClip(src, kSrcW * 4, sign * kSrcW, kSrcH, dst_clip,
+                                 kDstW * 4, kDstW, kDstH, kClipX, 0, kClipW,
+                                 kDstH, kFilterBilinear));
+      for (int y = 0; y < kDstH; ++y) {
+        for (int x = kClipX; x < kClipX + kClipW; ++x) {
+          for (int c = 0; c < 4; ++c) {
+            ASSERT_EQ(dst_full[(y * kDstW + x) * 4 + c],
+                      dst_clip[(y * kDstW + x) * 4 + c])
+                << "sign=" << sign << " y=" << y << " x=" << x << " c=" << c;
+          }
+        }
+      }
+    }
+    free_aligned_buffer_page_end(src);
+    free_aligned_buffer_page_end(dst_full);
+    free_aligned_buffer_page_end(dst_clip);
+  }
+
+  // 2. clip_y > 0 touching bottom rows with kFilterLinear vertical upscale.
+  {
+    const int kSrcW = 8, kSrcH = 4, kDstW = 16, kDstH = 8;
+    const int kClipY = 6, kClipH = 2;
+    align_buffer_page_end(src, kSrcW * kSrcH * 4);
+    align_buffer_page_end(dst_full, kDstW * kDstH * 4);
+    align_buffer_page_end(dst_clip, kDstW * kDstH * 4);
+    MemRandomize(src, kSrcW * kSrcH * 4);
+    memset(dst_full, 1, kDstW * kDstH * 4);
+    memset(dst_clip, 1, kDstW * kDstH * 4);
+    EXPECT_EQ(0, ARGBScale(src, kSrcW * 4, kSrcW, kSrcH, dst_full, kDstW * 4,
+                           kDstW, kDstH, kFilterLinear));
+    EXPECT_EQ(0, ARGBScaleClip(src, kSrcW * 4, kSrcW, kSrcH, dst_clip,
+                               kDstW * 4, kDstW, kDstH, 0, kClipY, kDstW,
+                               kClipH, kFilterLinear));
+    for (int y = kClipY; y < kClipY + kClipH; ++y) {
+      for (int i = 0; i < kDstW * 4; ++i) {
+        ASSERT_EQ(dst_full[y * kDstW * 4 + i], dst_clip[y * kDstW * 4 + i]);
+      }
+    }
+    free_aligned_buffer_page_end(src);
+    free_aligned_buffer_page_end(dst_full);
+    free_aligned_buffer_page_end(dst_clip);
+  }
+
+  // 3. Invalid clip dimensions and signed overflow rejection.
+  {
+    uint8_t src[8 * 4 * 4] = {0};
+    uint8_t dst[16 * 4 * 4];
+    memset(dst, 0x5a, sizeof(dst));
+    EXPECT_EQ(-1, ARGBScaleClip(src, 32, 8, 4, dst, 64, 16, 4, 0, 0, 0, 4,
+                                kFilterNone));
+    EXPECT_EQ(-1, ARGBScaleClip(src, 32, 8, 4, dst, 64, 16, 4, 0, 0, 4, 0,
+                                kFilterNone));
+    EXPECT_EQ(-1, ARGBScaleClip(src, 32, 8, 4, dst, 64, 16, 4, 0, 0, -4, 4,
+                                kFilterBilinear));
+    EXPECT_EQ(-1, ARGBScaleClip(src, 32, 8, 4, dst, 64, 16, 4, 0x7fffffff, 0, 1,
+                                4, kFilterNone));
+    EXPECT_EQ(-1, ARGBScaleClip(src, 32, 8, 4, dst, 64, 16, 4, 0, 0x7fffffff, 4,
+                                1, kFilterNone));
+    for (size_t i = 0; i < sizeof(dst); ++i) {
+      ASSERT_EQ(0x5a, dst[i]);
+    }
+  }
+}
+
 }  // namespace libyuv

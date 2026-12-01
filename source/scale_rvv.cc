@@ -108,6 +108,10 @@ void ScaleARGBFilterCols_RVV(uint8_t* dst_argb,
                              int dst_width,
                              int x,
                              int dx) {
+  if ((uintptr_t)src_argb & 3) {
+    ScaleARGBFilterCols_C(dst_argb, src_argb, dst_width, x, dx);
+    return;
+  }
   int vl, vl_dx;
   asm volatile(
       "vsetvli     %[vl], %[w], e32, m2, ta, ma   \n"
@@ -326,6 +330,10 @@ void ScaleARGBRowDown2_RVV(const uint8_t* src_argb,
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19");
 #else
+  if (((uintptr_t)src_argb | (uintptr_t)dst_argb) & 3) {
+    ScaleARGBRowDown2_C(src_argb, src_stride, dst_argb, dst_width);
+    return;
+  }
   asm volatile(
       "1:          \n"
       "vsetvli     %[vl], %[w], e32, m4, ta, ma   \n"
@@ -388,6 +396,10 @@ void ScaleARGBRowDown2Linear_RVV(const uint8_t* src_argb,
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 #else
+  if ((uintptr_t)src_argb & 3) {
+    ScaleARGBRowDown2Linear_C(src_argb, src_stride, dst_argb, dst_width);
+    return;
+  }
   asm volatile(
       "csrwi       vxrm, 0                        \n"
 
@@ -461,6 +473,10 @@ void ScaleARGBRowDown2Box_RVV(const uint8_t* src_argb,
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 #else
+  if (((uintptr_t)src_argb | (uintptr_t)src_stride) & 3) {
+    ScaleARGBRowDown2Box_C(src_argb, src_stride, dst_argb, dst_width);
+    return;
+  }
   asm volatile(
       "add         %[src1], %[src0], %[src1]      \n"
 
@@ -500,6 +516,11 @@ void ScaleARGBRowDownEven_RVV(const uint8_t* src_argb,
                               int src_stepx,
                               uint8_t* dst_argb,
                               int dst_width) {
+  if (((uintptr_t)src_argb | (uintptr_t)dst_argb) & 3) {
+    ScaleARGBRowDownEven_C(src_argb, src_stride, src_stepx, dst_argb,
+                           dst_width);
+    return;
+  }
   (void)src_stride;
   int vl;
   ptrdiff_t src_step;
@@ -530,6 +551,11 @@ void ScaleARGBRowDownEvenBox_RVV(const uint8_t* src_argb,
                                  int src_stepx,
                                  uint8_t* dst_argb,
                                  int dst_width) {
+  if (((uintptr_t)src_argb | (uintptr_t)src_stride) & 3) {
+    ScaleARGBRowDownEvenBox_C(src_argb, src_stride, src_stepx, dst_argb,
+                              dst_width);
+    return;
+  }
   int vl;
   ptrdiff_t src_step;
   asm volatile(
@@ -1795,6 +1821,10 @@ void ScaleUVRowDownEven_RVV(const uint8_t* src_uv,
                             int src_stepx,
                             uint8_t* dst_uv,
                             int dst_width) {
+  if (((uintptr_t)src_uv | (uintptr_t)dst_uv) & 1) {
+    ScaleUVRowDownEven_C(src_uv, src_stride, src_stepx, dst_uv, dst_width);
+    return;
+  }
   (void)src_stride;
   int vl;
   ptrdiff_t src_step;

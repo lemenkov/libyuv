@@ -990,4 +990,23 @@ TEST_F(LibYUVCompareTest, Ssim) {
   free_aligned_buffer_page_end(src_b);
 }
 
+TEST_F(LibYUVCompareTest, HammingDistance_EdgeCounts) {
+  const int kMaxCount = 96;
+  align_buffer_page_end(src_a, kMaxCount);
+  align_buffer_page_end(src_b, kMaxCount);
+  MemRandomize(src_a, kMaxCount);
+  MemRandomize(src_b, kMaxCount);
+  const int kCounts[] = {0,  1,  2,  3,  4,  7,  8,  9,
+                         15, 16, 31, 32, 33, 63, 64, 65};
+  for (int count : kCounts) {
+    MaskCpuFlags(disable_cpu_flags_);
+    uint64_t expected = ComputeHammingDistance(src_a, src_b, count);
+    MaskCpuFlags(benchmark_cpu_info_);
+    uint64_t actual = ComputeHammingDistance(src_a, src_b, count);
+    ASSERT_EQ(expected, actual) << "count=" << count;
+  }
+  free_aligned_buffer_page_end(src_a);
+  free_aligned_buffer_page_end(src_b);
+}
+
 }  // namespace libyuv

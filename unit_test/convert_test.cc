@@ -2349,6 +2349,97 @@ TEST_F(LibYUVConvertTest, TestMJPGInfo) {
   ASSERT_TRUE(ShowJPegInfo(kTest4Jpg,
                            kTest4JpgLen));  // Valid but unsupported.
 }
+
+TEST_F(LibYUVConvertTest, TestMJPG_OddCropAndNegativeHeight) {
+  int width = 0;
+  int height = 0;
+  ASSERT_EQ(0, MJPGSize(kTest3Jpg, kTest3JpgLen, &width, &height));
+  ASSERT_GT(height, 10);
+
+  // Odd vertical crop skip ((height - crop_h) / 2 == 5) on YUV422 must not
+  // write past the chroma plane.
+  const int crop_h = height - 10;
+  const int half_w = (width + 1) / 2;
+  const int half_crop_h = (crop_h + 1) / 2;
+  align_buffer_page_end(dst_y, width * crop_h);
+  align_buffer_page_end(dst_u, half_w * half_crop_h);
+  align_buffer_page_end(dst_v, half_w * half_crop_h);
+  align_buffer_page_end(dst_uv, half_w * half_crop_h * 2);
+  align_buffer_page_end(dst_argb, width * crop_h * 4);
+
+  EXPECT_EQ(0, MJPGToI420(kTest3Jpg, kTest3JpgLen, dst_y, width, dst_u, half_w,
+                          dst_v, half_w, width, height, width, crop_h));
+  EXPECT_EQ(0, MJPGToNV12(kTest3Jpg, kTest3JpgLen, dst_y, width, dst_uv,
+                          half_w * 2, width, height, width, crop_h));
+  EXPECT_EQ(0, MJPGToNV21(kTest3Jpg, kTest3JpgLen, dst_y, width, dst_uv,
+                          half_w * 2, width, height, width, crop_h));
+
+  // Negative dst_height vertically flips without OOB reads.
+  align_buffer_page_end(dst_y_inv, width * crop_h);
+  align_buffer_page_end(dst_u_inv, half_w * half_crop_h);
+  align_buffer_page_end(dst_v_inv, half_w * half_crop_h);
+  align_buffer_page_end(dst_argb_inv, width * crop_h * 4);
+
+  EXPECT_EQ(0, MJPGToI420(kTest3Jpg, kTest3JpgLen, dst_y, width, dst_u, half_w,
+                          dst_v, half_w, width, height, width, crop_h));
+  EXPECT_EQ(
+      0, MJPGToI420(kTest3Jpg, kTest3JpgLen, dst_y_inv, width, dst_u_inv,
+                    half_w, dst_v_inv, half_w, width, height, width, -crop_h));
+  for (int y = 0; y < crop_h; ++y) {
+    ASSERT_EQ(0, memcmp(dst_y + y * width, dst_y_inv + (crop_h - 1 - y) * width,
+                        width))
+        << "y=" << y;
+  }
+  EXPECT_EQ(0, MJPGToARGB(kTest3Jpg, kTest3JpgLen, dst_argb, width * 4, width,
+                          height, width, crop_h));
+  EXPECT_EQ(0, MJPGToARGB(kTest3Jpg, kTest3JpgLen, dst_argb_inv, width * 4,
+                          width, height, width, -crop_h));
+  for (int y = 0; y < crop_h; ++y) {
+    ASSERT_EQ(0, memcmp(dst_argb + y * width * 4,
+                        dst_argb_inv + (crop_h - 1 - y) * width * 4, width * 4))
+        << "argb y=" << y;
+  }
+
+  // Height 1 and -1 are supported cleanly.
+  EXPECT_EQ(0, MJPGToI420(kTest3Jpg, kTest3JpgLen, dst_y, width, dst_u, half_w,
+                          dst_v, half_w, width, height, width, 1));
+  EXPECT_EQ(0, MJPGToI420(kTest3Jpg, kTest3JpgLen, dst_y_inv, width, dst_u_inv,
+                          half_w, dst_v_inv, half_w, width, height, width, -1));
+  EXPECT_EQ(0, memcmp(dst_y, dst_y_inv, width));
+  EXPECT_EQ(0, MJPGToARGB(kTest3Jpg, kTest3JpgLen, dst_argb, width * 4, width,
+                          height, width, 1));
+  EXPECT_EQ(0, MJPGToARGB(kTest3Jpg, kTest3JpgLen, dst_argb_inv, width * 4,
+                          width, height, width, -1));
+  EXPECT_EQ(0, memcmp(dst_argb, dst_argb_inv, width * 4));
+
+  // Zero and INT_MIN heights are rejected.
+  EXPECT_EQ(-1, MJPGToI420(kTest3Jpg, kTest3JpgLen, dst_y, width, dst_u, half_w,
+                           dst_v, half_w, width, height, width, 0));
+  EXPECT_EQ(-1,
+            MJPGToI420(kTest3Jpg, kTest3JpgLen, dst_y, width, dst_u, half_w,
+                       dst_v, half_w, width, height, width, -2147483647 - 1));
+  EXPECT_EQ(-1, MJPGToARGB(kTest3Jpg, kTest3JpgLen, dst_argb, width * 4, width,
+                           height, width, 0));
+
+  // Direct MJpegDecoder rejects dst_height <= 0.
+  MJpegDecoder decoder;
+  ASSERT_TRUE(decoder.LoadFrame(kTest3Jpg, kTest3JpgLen));
+  EXPECT_FALSE(decoder.DecodeToBuffers(nullptr, width, 0));
+  EXPECT_FALSE(decoder.DecodeToBuffers(nullptr, width, -4));
+  EXPECT_FALSE(decoder.DecodeToCallback(nullptr, nullptr, width, 0));
+  EXPECT_FALSE(decoder.DecodeToCallback(nullptr, nullptr, width, -4));
+  decoder.UnloadFrame();
+
+  free_aligned_buffer_page_end(dst_argb_inv);
+  free_aligned_buffer_page_end(dst_v_inv);
+  free_aligned_buffer_page_end(dst_u_inv);
+  free_aligned_buffer_page_end(dst_y_inv);
+  free_aligned_buffer_page_end(dst_argb);
+  free_aligned_buffer_page_end(dst_uv);
+  free_aligned_buffer_page_end(dst_v);
+  free_aligned_buffer_page_end(dst_u);
+  free_aligned_buffer_page_end(dst_y);
+}
 #endif  // HAVE_JPEG
 
 TEST_F(LibYUVConvertTest, NV12Crop) {

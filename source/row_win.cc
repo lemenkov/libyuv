@@ -7450,7 +7450,7 @@ void ARGBLumaColorTableRow_AVX2(const uint8_t* src_argb,
       __m256i y = _mm256_add_epi32(
           _mm256_madd_epi16(_mm256_and_si256(v0, m_00ff), c_br),
           _mm256_madd_epi16(_mm256_srli_epi16(v0, 8), c_ga));
-      _mm256_store_si256((__m256i*)y_buf, _mm256_and_si256(y, m_7f00));
+      _mm256_storeu_si256((__m256i*)y_buf, _mm256_and_si256(y, m_7f00));
       for (int k = 0; k < 8; ++k) {
         const uint8_t* luma_row = luma + y_buf[k];
         uint32_t p;

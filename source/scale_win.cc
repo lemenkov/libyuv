@@ -2158,7 +2158,7 @@ void ScaleFilterCols_AVX2(uint8_t* dst_ptr,
     const __m128i mask_ff = _mm_set1_epi16(0x00ff);
     const __m128i round_40 = _mm_set1_epi16(0x0040);
     for (int i = 0; i < n; i += 8) {
-      _mm256_store_si256((__m256i*)xi_buf, _mm256_srai_epi32(vx, 16));
+      _mm256_storeu_si256((__m256i*)xi_buf, _mm256_srai_epi32(vx, 16));
       __m256i f256 = _mm256_permute4x64_epi64(
           _mm256_shuffle_epi8(_mm256_srli_epi16(vx, 9), shuf_frac), 0xd8);
       vx = _mm256_add_epi32(vx, vdx8);
@@ -2472,7 +2472,7 @@ void ScaleUVFilterCols_AVX2(uint8_t* dst_uv,
             _mm256_loadu_si256((const __m256i*)kStep0_7_UVFilter)));
     const __m256i vdx8 = _mm256_slli_epi32(_mm256_set1_epi32(dx), 3);
     for (int i = 0; i < n; i += 8) {
-      _mm256_store_si256((__m256i*)xi_buf, _mm256_srai_epi32(vx, 16));
+      _mm256_storeu_si256((__m256i*)xi_buf, _mm256_srai_epi32(vx, 16));
       __m256i weights = _mm256_xor_si256(
           _mm256_shuffle_epi8(_mm256_srli_epi16(vx, 9), shuf_frac), mask_7f);
       vx = _mm256_add_epi32(vx, vdx8);
@@ -2485,7 +2485,7 @@ void ScaleUVFilterCols_AVX2(uint8_t* dst_uv,
       pix_buf[6] = LoadU32(src_uv + (ptrdiff_t)xi_buf[6] * 2);
       pix_buf[7] = LoadU32(src_uv + (ptrdiff_t)xi_buf[7] * 2);
       __m256i pix = _mm256_shuffle_epi8(
-          _mm256_load_si256((const __m256i*)pix_buf), shuf_uv);
+          _mm256_loadu_si256((const __m256i*)pix_buf), shuf_uv);
       __m256i a = _mm256_and_si256(pix, mask_ff);
       __m256i res = _mm256_srli_epi16(
           _mm256_add_epi16(_mm256_add_epi16(_mm256_maddubs_epi16(pix, weights),
@@ -2848,7 +2848,7 @@ void ScaleARGBRowDownEven_AVX2(const uint8_t* src_argb,
     pix_buf[7] = LoadU32(src_argb + step * 7);
     src_argb += step * 8;
     _mm256_storeu_si256((__m256i*)dst_argb,
-                        _mm256_load_si256((const __m256i*)pix_buf));
+                        _mm256_loadu_si256((const __m256i*)pix_buf));
     dst_argb += 32;
     dst_width -= 8;
   }
@@ -2886,10 +2886,10 @@ void ScaleARGBRowDownEvenBox_AVX2(const uint8_t* src_argb,
     src_argb += step * 8;
     row1 += step * 8;
     const __m256i zero = _mm256_setzero_si256();
-    __m256 s0 = _mm256_load_ps((const float*)r0_lo);
-    __m256 s1 = _mm256_load_ps((const float*)r0_hi);
-    __m256 t0 = _mm256_load_ps((const float*)r1_lo);
-    __m256 t1 = _mm256_load_ps((const float*)r1_hi);
+    __m256 s0 = _mm256_loadu_ps((const float*)r0_lo);
+    __m256 s1 = _mm256_loadu_ps((const float*)r0_hi);
+    __m256 t0 = _mm256_loadu_ps((const float*)r1_lo);
+    __m256 t1 = _mm256_loadu_ps((const float*)r1_hi);
     __m256i se = _mm256_castps_si256(_mm256_shuffle_ps(s0, s1, 0x88));
     __m256i so = _mm256_castps_si256(_mm256_shuffle_ps(s0, s1, 0xdd));
     __m256i te = _mm256_castps_si256(_mm256_shuffle_ps(t0, t1, 0x88));
@@ -2936,7 +2936,7 @@ void ScaleARGBCols_AVX2(uint8_t* dst_argb,
             _mm256_loadu_si256((const __m256i*)kStep0_7_Cols)));
     const __m256i vdx8 = _mm256_slli_epi32(_mm256_set1_epi32(dx), 3);
     for (int i = 0; i < n; i += 8) {
-      _mm256_store_si256((__m256i*)xi_buf, _mm256_srai_epi32(vx, 16));
+      _mm256_storeu_si256((__m256i*)xi_buf, _mm256_srai_epi32(vx, 16));
       vx = _mm256_add_epi32(vx, vdx8);
       pix_buf[0] = LoadU32(src_argb + (ptrdiff_t)xi_buf[0] * 4);
       pix_buf[1] = LoadU32(src_argb + (ptrdiff_t)xi_buf[1] * 4);
@@ -2947,7 +2947,7 @@ void ScaleARGBCols_AVX2(uint8_t* dst_argb,
       pix_buf[6] = LoadU32(src_argb + (ptrdiff_t)xi_buf[6] * 4);
       pix_buf[7] = LoadU32(src_argb + (ptrdiff_t)xi_buf[7] * 4);
       _mm256_storeu_si256((__m256i*)dst_argb,
-                          _mm256_load_si256((const __m256i*)pix_buf));
+                          _mm256_loadu_si256((const __m256i*)pix_buf));
       dst_argb += 32;
     }
     x = (int)((uint32_t)x + (uint32_t)n * (uint32_t)dx);
@@ -3096,7 +3096,7 @@ void ScaleARGBFilterCols_AVX2(uint8_t* dst_argb,
       pix_buf[2] = LoadU64(src_argb + (ptrdiff_t)xi_buf[2] * 4);
       pix_buf[3] = LoadU64(src_argb + (ptrdiff_t)xi_buf[3] * 4);
       __m256i pix = _mm256_shuffle_epi8(
-          _mm256_load_si256((const __m256i*)pix_buf), shuf_argb);
+          _mm256_loadu_si256((const __m256i*)pix_buf), shuf_argb);
       __m256i weights = _mm256_xor_si256(
           _mm256_shuffle_epi8(
               _mm256_inserti128_si256(_mm256_zextsi128_si256(f128), f128, 1),

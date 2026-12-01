@@ -9089,4 +9089,27 @@ TEST_F(LibYUVPlanarTest, BitExactCrossPlatformChecksums) {
   free_aligned_buffer_page_end(src_argb);
 }
 
+TEST_F(LibYUVPlanarTest, ARGBRect_InvertOffset) {
+  const int kWidth = 10;
+  const int kHeight = 10;
+  const int kStride = kWidth * 4;
+  const uint32_t kFill = 0x11223344u;
+  align_buffer_page_end(buf, kStride * kHeight);
+  memset(buf, 0xaa, kStride * kHeight);
+
+  EXPECT_EQ(0, ARGBRect(buf, kStride, 2, 5, 4, -3, kFill));
+  EXPECT_EQ(0, ARGBRect(buf, kStride, 0, 1, 1, -1, kFill));
+
+  for (int y = 0; y < kHeight; ++y) {
+    for (int x = 0; x < kWidth; ++x) {
+      uint32_t px;
+      memcpy(&px, buf + y * kStride + x * 4, 4);
+      bool inside = (y >= 5 && y < 8 && x >= 2 && x < 6) || (y == 1 && x == 0);
+      ASSERT_EQ(inside ? kFill : 0xaaaaaaaau, px) << "y=" << y << " x=" << x;
+    }
+  }
+
+  free_aligned_buffer_page_end(buf);
+}
+
 }  // namespace libyuv

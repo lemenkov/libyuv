@@ -1279,4 +1279,25 @@ TEST_F(LibYUVRotateTest, TransposeWxH_32_ACEV1_Test) {
 
 #endif  // ENABLE_ROW_TESTS
 
+TEST_F(LibYUVRotateTest, RotatePlane180_Width32) {
+  const int kWidths[] = {32, 96, 160};
+  const int kHeight = 4;
+  for (int w : kWidths) {
+    align_buffer_page_end(src, w * kHeight);
+    align_buffer_page_end(dst_c, w * kHeight);
+    align_buffer_page_end(dst_opt, w * kHeight);
+    MemRandomize(src, w * kHeight);
+    memset(dst_c, 1, w * kHeight);
+    memset(dst_opt, 2, w * kHeight);
+    MaskCpuFlags(disable_cpu_flags_);
+    RotatePlane180(src, w, dst_c, w, w, kHeight);
+    MaskCpuFlags(benchmark_cpu_info_);
+    RotatePlane180(src, w, dst_opt, w, w, kHeight);
+    EXPECT_EQ(0, memcmp(dst_c, dst_opt, w * kHeight)) << "w=" << w;
+    free_aligned_buffer_page_end(src);
+    free_aligned_buffer_page_end(dst_c);
+    free_aligned_buffer_page_end(dst_opt);
+  }
+}
+
 }  // namespace libyuv

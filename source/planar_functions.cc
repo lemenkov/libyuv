@@ -5585,12 +5585,12 @@ int ARGBRect(uint8_t* dst_argb,
       dst_x < 0 || dst_y < 0) {
     return -1;
   }
+  dst_argb += (ptrdiff_t)dst_y * dst_stride_argb + (ptrdiff_t)dst_x * 4;
   if (height < 0) {
     height = -height;
     dst_argb = dst_argb + (ptrdiff_t)(height - 1) * dst_stride_argb;
     dst_stride_argb = -dst_stride_argb;
   }
-  dst_argb += dst_y * dst_stride_argb + dst_x * 4;
   // Coalesce rows.
   if (dst_stride_argb == width * 4 && (ptrdiff_t)width * height <= INT_MAX) {
     width *= height;

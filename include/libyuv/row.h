@@ -1443,7 +1443,6 @@ extern "C" {
 #define HAS_CONVERT8TO16ROW_RVV
 #define HAS_COPYROW_RVV
 #define HAS_COMPUTECUMULATIVESUMROW_RVV
-#define HAS_CUMULATIVESUMTOAVERAGEROW_RVV
 #define HAS_HALFROW_RVV
 #define HAS_HALFROW_16_RVV
 #define HAS_HALFWIDTHROW_RVV
@@ -1537,6 +1536,7 @@ extern "C" {
 #define HAS_I422TOUYVYROW_RVV
 #define HAS_INTERPOLATEROW_16_RVV
 #if defined(__riscv_f) || defined(__riscv_zve32f)
+#define HAS_CUMULATIVESUMTOAVERAGEROW_RVV
 #define HAS_HALFFLOATROW_RVV
 #define HAS_BYTETOFLOATROW_RVV
 #endif
@@ -1854,7 +1854,8 @@ typedef __declspec(align(32)) uint32_t ulvec32[8];
 typedef __declspec(align(32)) uint8_t ulvec8[32];
 #elif !defined(__pnacl__) && (defined(__GNUC__) || defined(__clang__))
 // Caveat GCC 4.2 to 4.7 have a known issue using vectors with const.
-#if defined(CLANG_HAS_AVX2) || defined(GCC_HAS_AVX2)
+#if defined(CLANG_HAS_AVX2) || defined(GCC_HAS_AVX2) || \
+    defined(VISUALC_HAS_AVX2)
 #define SIMD_ALIGNED(var) var __attribute__((aligned(32)))
 #else
 #define SIMD_ALIGNED(var) var __attribute__((aligned(16)))

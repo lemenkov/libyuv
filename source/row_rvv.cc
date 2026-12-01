@@ -90,10 +90,7 @@ extern "C" {
   "li          %[k0101], 0x0101      \n"
 
 // Fill 10, 12 and 16 bit YUV -> RGB conversion constants into registers
-// NOTE: vxrm is set to round-down mode(2) so vnclipu truncates, to match the
-// C code.
 #define YUVTORGB_SETUP_16                \
-  "csrwi       vxrm, 2               \n" \
   "lbu         %[ub], 0(%[yuvconst]) \n" \
   "lbu         %[vr], 1(%[yuvconst]) \n" \
   "lbu         %[ug], 2(%[yuvconst]) \n" \
@@ -341,11 +338,14 @@ static void ShuffleRow_RVV(const uint8_t* src,
                            size_t dst_bpp,
                            uint32_t shuffler,
                            uint32_t alpha) {
+  if (width <= 0) {
+    return;
+  }
   size_t w = (size_t)width;
   size_t t, n, n4, src_n, dst_n;
   asm volatile(
       // v1 = index of each dst byte in src, v2 = alpha.
-      "vsetvli     %[t], zero, e32, mf2, ta, ma  \n"
+      "vsetvli     %[t], zero, e32, m1, ta, ma   \n"
       "vmv.v.x     v3, %[shuffler]               \n"
       "vmv.v.x     v2, %[alpha]                  \n"
       "vsetvli     %[t], zero, e8, mf2, ta, ma   \n"
@@ -1201,11 +1201,13 @@ void I210ToAR30Row_RVV(const uint16_t* src_y,
                        uint8_t* dst_ar30,
                        const struct YuvConstants* yuvconstants,
                        int width) {
-  size_t vl, t;
+  size_t vl, t, vxrm;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
-  asm volatile(          //
-      YUVTORGB_SETUP_16  //
+  asm volatile(
+      "csrr        %[vxrm], vxrm                 \n"
+      "csrwi       vxrm, 2                       \n"  //
+      YUVTORGB_SETUP_16                               //
 
       "1:          \n"                                //
       READYUV16_422                                   //
@@ -1217,6 +1219,7 @@ void I210ToAR30Row_RVV(const uint16_t* src_y,
       "add         %[src_u], %[src_u], %[vl]     \n"
       "add         %[src_v], %[src_v], %[vl]     \n"
       "bgtz        %[w], 1b                      \n"
+      "csrw        vxrm, %[vxrm]                 \n"
       : [src_y] "+r"(src_y),           // %[src_y]
         [src_u] "+r"(src_u),           // %[src_u]
         [src_v] "+r"(src_v),           // %[src_v]
@@ -1224,6 +1227,7 @@ void I210ToAR30Row_RVV(const uint16_t* src_y,
         [w] "+r"(width),               // %[w]
         [vl] "=&r"(vl),                // %[vl]
         [t] "=&r"(t),                  // %[t]
+        [vxrm] "=&r"(vxrm),            // %[vxrm]
         [ub] "=&r"(ub),                // %[ub]
         [vr] "=&r"(vr),                // %[vr]
         [ug] "=&r"(ug),                // %[ug]
@@ -1252,11 +1256,13 @@ void I212ToAR30Row_RVV(const uint16_t* src_y,
                        uint8_t* dst_ar30,
                        const struct YuvConstants* yuvconstants,
                        int width) {
-  size_t vl, t;
+  size_t vl, t, vxrm;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
-  asm volatile(          //
-      YUVTORGB_SETUP_16  //
+  asm volatile(
+      "csrr        %[vxrm], vxrm                 \n"
+      "csrwi       vxrm, 2                       \n"  //
+      YUVTORGB_SETUP_16                               //
 
       "1:          \n"                                //
       READYUV16_422                                   //
@@ -1268,6 +1274,7 @@ void I212ToAR30Row_RVV(const uint16_t* src_y,
       "add         %[src_u], %[src_u], %[vl]     \n"
       "add         %[src_v], %[src_v], %[vl]     \n"
       "bgtz        %[w], 1b                      \n"
+      "csrw        vxrm, %[vxrm]                 \n"
       : [src_y] "+r"(src_y),           // %[src_y]
         [src_u] "+r"(src_u),           // %[src_u]
         [src_v] "+r"(src_v),           // %[src_v]
@@ -1275,6 +1282,7 @@ void I212ToAR30Row_RVV(const uint16_t* src_y,
         [w] "+r"(width),               // %[w]
         [vl] "=&r"(vl),                // %[vl]
         [t] "=&r"(t),                  // %[t]
+        [vxrm] "=&r"(vxrm),            // %[vxrm]
         [ub] "=&r"(ub),                // %[ub]
         [vr] "=&r"(vr),                // %[vr]
         [ug] "=&r"(ug),                // %[ug]
@@ -1302,11 +1310,13 @@ void I410ToAR30Row_RVV(const uint16_t* src_y,
                        uint8_t* dst_ar30,
                        const struct YuvConstants* yuvconstants,
                        int width) {
-  size_t vl, t;
+  size_t vl, t, vxrm;
   size_t ub, vr, ug, vg;
   size_t yg, bb, bg, br;
-  asm volatile(          //
-      YUVTORGB_SETUP_16  //
+  asm volatile(
+      "csrr        %[vxrm], vxrm                 \n"
+      "csrwi       vxrm, 2                       \n"  //
+      YUVTORGB_SETUP_16                               //
 
       "1:          \n"                                //
       READYUV16_444                                   //
@@ -1318,6 +1328,7 @@ void I410ToAR30Row_RVV(const uint16_t* src_y,
       "add         %[src_u], %[src_u], %[t]      \n"
       "add         %[src_v], %[src_v], %[t]      \n"
       "bgtz        %[w], 1b                      \n"
+      "csrw        vxrm, %[vxrm]                 \n"
       : [src_y] "+r"(src_y),           // %[src_y]
         [src_u] "+r"(src_u),           // %[src_u]
         [src_v] "+r"(src_v),           // %[src_v]
@@ -1325,6 +1336,7 @@ void I410ToAR30Row_RVV(const uint16_t* src_y,
         [w] "+r"(width),               // %[w]
         [vl] "=&r"(vl),                // %[vl]
         [t] "=&r"(t),                  // %[t]
+        [vxrm] "=&r"(vxrm),            // %[vxrm]
         [ub] "=&r"(ub),                // %[ub]
         [vr] "=&r"(vr),                // %[vr]
         [ug] "=&r"(ug),                // %[ug]
@@ -2311,6 +2323,10 @@ void MergeXR30Row_RVV(const uint16_t* src_r,
   //   low  = b | g << 10
   //   high = g >> 6 | r << 4 | 0xc000
 #if defined(LIBYUV_USE_VLSEG)
+  if ((uintptr_t)dst_ar30 & 1) {
+    MergeXR30Row_C(src_r, src_g, src_b, dst_ar30, depth, width);
+    return;
+  }
   asm volatile(
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n"
@@ -5355,20 +5371,24 @@ uint32_t SumSquareError_RVV(const uint8_t* src_a,
 #endif  // HAS_SUMSQUAREERROR_RVV
 
 #ifdef HAS_HAMMINGDISTANCE_RVV
-// Count the bits of each byte with shifts and masks, then sum the 8 bytes of
-// each 64 bit element with a multiply. SiFive X280 is slow with vrgather.vv
+// Count the bits of each byte with shifts and masks, then sum the 4 bytes of
+// each 32 bit element with a multiply. SiFive X280 is slow with vrgather.vv
 // table lookups and with a reduction per loop.
 uint32_t HammingDistance_RVV(const uint8_t* src_a,
                              const uint8_t* src_b,
                              int count) {
-  size_t w = (size_t)count >> 3;  // 64 bit elements
+  if (count <= 0) {
+    return 0;
+  }
+  size_t w = (size_t)count >> 2;  // 32 bit elements
   size_t vl, n, diff;
   asm volatile(
-      "vsetvli     %[vl], zero, e64, m8, ta, ma  \n"
+      "vsetvli     %[vl], zero, e32, m8, ta, ma  \n"
       "vmv.v.i     v24, 0                        \n"
+      "beqz        %[w], 2f                      \n"
       "1:                                        \n"
-      "vsetvli     %[vl], %[w], e64, m8, tu, ma  \n"
-      "slli        %[n], %[vl], 3                \n"
+      "vsetvli     %[vl], %[w], e32, m8, tu, ma  \n"
+      "slli        %[n], %[vl], 2                \n"
       "vsetvli     zero, %[n], e8, m8, ta, ma    \n"
       "vle8.v      v8, (%[src_a])                \n"
       "vle8.v      v16, (%[src_b])               \n"
@@ -5383,32 +5403,32 @@ uint32_t HammingDistance_RVV(const uint8_t* src_a,
       "vsrl.vi     v16, v8, 4                    \n"
       "vadd.vv     v8, v8, v16                   \n"
       "vand.vi     v8, v8, 15                    \n"
-      "vsetvli     zero, %[vl], e64, m8, tu, ma  \n"
+      "vsetvli     zero, %[vl], e32, m8, tu, ma  \n"
       "vmul.vx     v8, v8, %[k01]                \n"
-      "vsrl.vx     v8, v8, %[k56]                \n"
+      "vsrl.vi     v8, v8, 24                    \n"
       "vadd.vv     v24, v24, v8                  \n"
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[src_a], %[src_a], %[n]      \n"
       "add         %[src_b], %[src_b], %[n]      \n"
       "bnez        %[w], 1b                      \n"
-      "vsetvli     %[vl], zero, e64, m8, ta, ma  \n"
+      "2:                                        \n"
+      "vsetvli     %[vl], zero, e32, m8, ta, ma  \n"
       "vmv.s.x     v8, zero                      \n"
       "vredsum.vs  v8, v24, v8                   \n"
       "vmv.x.s     %[diff], v8                   \n"
-      : [src_a] "+r"(src_a),               // %[src_a]
-        [src_b] "+r"(src_b),               // %[src_b]
-        [w] "+r"(w),                       // %[w]
-        [vl] "=&r"(vl),                    // %[vl]
-        [n] "=&r"(n),                      // %[n]
-        [diff] "=&r"(diff)                 // %[diff]
-      : [k55] "r"(0x55),                   // %[k55]
-        [k33] "r"(0x33),                   // %[k33]
-        [k01] "r"(0x0101010101010101ULL),  // %[k01]
-        [k56] "r"(56)                      // %[k56]
+      : [src_a] "+r"(src_a),    // %[src_a]
+        [src_b] "+r"(src_b),    // %[src_b]
+        [w] "+r"(w),            // %[w]
+        [vl] "=&r"(vl),         // %[vl]
+        [n] "=&r"(n),           // %[n]
+        [diff] "=&r"(diff)      // %[diff]
+      : [k55] "r"(0x55),        // %[k55]
+        [k33] "r"(0x33),        // %[k33]
+        [k01] "r"(0x01010101u)  // %[k01]
       : "memory", RVV_VL_CLOBBER "vtype", "v8", "v9", "v10", "v11", "v12",
         "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
         "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31");
-  return (uint32_t)diff + HammingDistance_C(src_a, src_b, count & 7);
+  return (uint32_t)diff + HammingDistance_C(src_a, src_b, count & 3);
 }
 #endif  // HAS_HAMMINGDISTANCE_RVV
 

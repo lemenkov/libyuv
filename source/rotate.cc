@@ -388,7 +388,7 @@ void RotatePlane180(const uint8_t* src,
 #endif
 #if defined(HAS_COPYROW_WASMSIMD)
   if (TestCpuFlag(kCpuHasWASMSIMD)) {
-    CopyRow = IS_ALIGNED(width, 32) ? CopyRow_WASMSIMD : CopyRow_Any_WASMSIMD;
+    CopyRow = IS_ALIGNED(width, 64) ? CopyRow_WASMSIMD : CopyRow_Any_WASMSIMD;
   }
 #endif
 

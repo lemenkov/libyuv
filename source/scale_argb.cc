@@ -61,10 +61,10 @@ static void ScaleARGBDown2(int src_width,
   assert(dx == 65536 * 2);      // Test scale factor of 2.
   assert((dy & 0x1ffff) == 0);  // Test vertical scale is multiple of 2.
   // Advance to odd row, even column.
-  if (filtering == kFilterBilinear) {
-    src_argb += (y >> 16) * src_stride + (x >> 16) * 4;
+  if (filtering) {
+    src_argb += (ptrdiff_t)(y >> 16) * src_stride + (x >> 16) * 4;
   } else {
-    src_argb += (y >> 16) * src_stride + ((x >> 16) - 1) * 4;
+    src_argb += (ptrdiff_t)(y >> 16) * src_stride + ((x >> 16) - 1) * 4;
   }
 
 #if defined(HAS_SCALEARGBROWDOWN2_AVX2)
@@ -950,15 +950,23 @@ static int ScaleARGB(const uint8_t* src,
   src_width = Abs(src_width);
   if (clip_x) {
     int64_t clipf = (int64_t)(clip_x)*dx;
-    x += (clipf & 0xffff);
-    src += (clipf >> 16) * 4;
-    dst += clip_x * 4;
+    if (dx >= 0) {
+      int s = (int)(clipf >> 16);
+      x += (int)(clipf & 0xffff);
+      src += (ptrdiff_t)s * 4;
+      src_width -= s;
+    } else {
+      x = (int)((int64_t)x + clipf);
+    }
+    dst += (ptrdiff_t)clip_x * 4;
   }
   if (clip_y) {
     int64_t clipf = (int64_t)(clip_y)*dy;
-    y += (clipf & 0xffff);
-    src += (clipf >> 16) * (ptrdiff_t)src_stride;
-    dst += clip_y * (ptrdiff_t)dst_stride;
+    int s = (int)(clipf >> 16);
+    y += (int)(clipf & 0xffff);
+    src += (ptrdiff_t)s * src_stride;
+    src_height -= s;
+    dst += (ptrdiff_t)clip_y * dst_stride;
   }
 
   // Special case for integer step values.
@@ -1036,9 +1044,9 @@ int ARGBScaleClip(const uint8_t* src_argb,
   if (!src_argb || src_width == 0 || src_width > 32768 || src_width < -32768 ||
       src_height == 0 || src_height > 32768 || src_height < -32768 ||
       !dst_argb || dst_width <= 0 || dst_height <= 0 || clip_x < 0 ||
-      clip_y < 0 || clip_width > 32768 || clip_height > 32768 ||
-      (clip_x + clip_width) > dst_width ||
-      (clip_y + clip_height) > dst_height) {
+      clip_y < 0 || clip_width <= 0 || clip_height <= 0 || clip_width > 32768 ||
+      clip_height > 32768 || clip_x > dst_width - clip_width ||
+      clip_y > dst_height - clip_height) {
     return -1;
   }
   return ScaleARGB(src_argb, src_stride_argb, src_width, src_height, dst_argb,
