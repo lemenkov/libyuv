@@ -101,6 +101,10 @@ extern "C" {
   "lh          %[br], 22(%[yuvconst])\n"
 
 // Read [2*VLEN/8] Y, [VLEN/8] U and [VLEN/8] V from 422
+// Every strip but the last must hold whole chroma pairs, so the luma count is
+// taken from the chroma count instead of from a second vsetvli: when
+// AVL < 2 * VLMAX, vsetvli may return any vl >= ceil(AVL / 2), which can be
+// odd, and two vsetvli calls need not agree.
 #define READYUV422                               \
   "addi        %[vl], %[w], 1                \n" \
   "srli        %[vl], %[vl], 1               \n" \
@@ -112,7 +116,11 @@ extern "C" {
   "vsetvli     zero, zero, e16, m2, ta, ma   \n" \
   "vmul.vx     v2, v2, %[k0101]              \n" \
   "vmul.vx     v4, v4, %[k0101]              \n" \
-  "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n" \
+  "slli        %[vl], %[vl], 1               \n" \
+  "bltu        %[vl], %[w], 3f               \n" \
+  "mv          %[vl], %[w]                   \n" \
+  "3:                                        \n" \
+  "vsetvli     zero, %[vl], e8, m2, ta, ma   \n" \
   "vle8.v      v0, (%[src_y])                \n" \
   "vwcvtu.x.x.v v8, v0                       \n"
 
@@ -135,7 +143,11 @@ extern "C" {
   "vsetvli     zero, zero, e16, m2, ta, ma   \n" \
   "vmul.vx     v2, v2, %[k0101]              \n" \
   "vmul.vx     v4, v4, %[k0101]              \n" \
-  "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n" \
+  "slli        %[vl], %[vl], 1               \n" \
+  "bltu        %[vl], %[w], 3f               \n" \
+  "mv          %[vl], %[w]                   \n" \
+  "3:                                        \n" \
+  "vsetvli     zero, %[vl], e8, m2, ta, ma   \n" \
   "vle8.v      v0, (%[src_y])                \n" \
   "vwcvtu.x.x.v v8, v0                       \n"
 
@@ -150,7 +162,11 @@ extern "C" {
   "vsetvli     zero, zero, e16, m2, ta, ma   \n" \
   "vmul.vx     v2, v2, %[k0101]              \n" \
   "vmul.vx     v4, v4, %[k0101]              \n" \
-  "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n" \
+  "slli        %[vl], %[vl], 1               \n" \
+  "bltu        %[vl], %[w], 3f               \n" \
+  "mv          %[vl], %[w]                   \n" \
+  "3:                                        \n" \
+  "vsetvli     zero, %[vl], e8, m2, ta, ma   \n" \
   "vle8.v      v0, (%[src_y])                \n" \
   "vwcvtu.x.x.v v8, v0                       \n"
 
@@ -163,6 +179,10 @@ extern "C" {
 // %[kff] must hold -1.
 #define READYUV16_422                            \
   "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n" \
+  "bgeu        %[vl], %[w], 3f               \n" \
+  "andi        %[vl], %[vl], -2              \n" \
+  "vsetvli     zero, %[vl], e16, m4, ta, ma  \n" \
+  "3:                                        \n" \
   "vle16.v     v12, (%[src_y])               \n" \
   "vsll.vi     v8, v12, %[yshl]              \n" \
   "vsrl.vi     v12, v12, %[yshr]             \n" \
@@ -200,6 +220,10 @@ extern "C" {
 // bytes, then split U and V with 2 more narrowing shifts.
 #define READP210                                 \
   "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n" \
+  "bgeu        %[vl], %[w], 3f               \n" \
+  "andi        %[vl], %[vl], -2              \n" \
+  "vsetvli     zero, %[vl], e16, m4, ta, ma  \n" \
+  "3:                                        \n" \
   "vle16.v     v8, (%[src_y])                \n" \
   "addi        %[t], %[vl], 1                \n" \
   "andi        %[t], %[t], -2                \n" \
@@ -589,7 +613,11 @@ void AB64ToARGBRow_RVV(const uint16_t* src_ab64, uint8_t* dst_argb, int width) {
       "2:                                        \n"
       "beqz        %[w], 4f                      \n"
       "3:                                        \n"
-      "vsetvli     %[vl], %[w], e8, mf2, ta, ma  \n"
+      "mv          %[vl], %[w]                   \n"  // min(w, n): whole pixels,
+      "bleu        %[vl], %[n], 5f               \n"  // within the index table
+      "mv          %[vl], %[n]                   \n"
+      "5:                                        \n"
+      "vsetvli     zero, %[vl], e8, mf2, ta, ma  \n"
       "vle16.v     v8, (%[src_ab64])             \n"
       "vnsrl.wi    v4, v8, 8                     \n"
       "vrgather.vv v6, v4, v1                    \n"
@@ -989,7 +1017,7 @@ void I422ToARGBRow_RVV(const uint8_t* src_y,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"                                //
@@ -1524,7 +1552,7 @@ void I210ToARGBRow_RVV(const uint16_t* src_y,
       "csrr        %[vxrm], vxrm                 \n"
       "csrwi       vxrm, 2                       \n"  //
       YUVTORGB_SETUP_16                               //
-      "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"                                //
@@ -1581,7 +1609,7 @@ void I212ToARGBRow_RVV(const uint16_t* src_y,
       "csrr        %[vxrm], vxrm                 \n"
       "csrwi       vxrm, 2                       \n"  //
       YUVTORGB_SETUP_16                               //
-      "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"                                //
@@ -1813,7 +1841,7 @@ void P210ToARGBRow_RVV(const uint16_t* src_y,
       "csrr        %[vxrm], vxrm                 \n"
       "csrwi       vxrm, 2                       \n"  //
       YUVTORGB_SETUP_16                               //
-      "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"                                //
@@ -2051,7 +2079,7 @@ void NV12ToARGBRow_RVV(const uint8_t* src_y,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"                                //
@@ -2153,7 +2181,7 @@ void NV21ToARGBRow_RVV(const uint8_t* src_y,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:          \n"                                //
@@ -5257,6 +5285,8 @@ void ARGBOrRow_RVV(const uint8_t* src_argb,
       "vmv.v.x     v16, %[val]                      \n"
       "1:                                           \n"
       "vsetvli     %[vl], %[w], e8, m8, ta, ma      \n"
+      "andi        %[vl], %[vl], -4                 \n"  // whole pixels
+      "vsetvli     zero, %[vl], e8, m8, ta, ma      \n"
       "vle8.v      v8, (%[src])                     \n"
       "vor.vv      v8, v8, v16                      \n"
       "vse8.v      v8, (%[dst])                     \n"
@@ -5945,17 +5975,19 @@ void ARGBShuffleRow_RVV(const uint8_t* src_argb,
                      ((uint32_t)shuffler[3] << 24);
   asm volatile(
       // v16..v23 (e16, m8): index = (i & ~3) + shuffler[i & 3].
-      "vsetvli     %[vl], %[w], e16, m8, ta, ma  \n"
+      "vsetvli     %[vl], zero, e16, m8, ta, ma  \n"
       "vid.v       v16                           \n"
       "vand.vi     v16, v16, -4                  \n"
       "srli        %[vl], %[vl], 2               \n"
       "vsetvli     zero, %[vl], e32, m4, ta, ma  \n"
       "vmv.v.x     v8, %[pattern]                \n"  // s0 s1 s2 s3 ...
-      "vsetvli     %[vl], %[w], e16, m8, ta, ma  \n"
+      "vsetvli     %[vl], zero, e16, m8, ta, ma  \n"
       "vzext.vf2   v24, v8                       \n"  // bytes -> e16
       "vadd.vv     v16, v16, v24                 \n"
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e8, m4, ta, ma   \n"
+      "andi        %[vl], %[vl], -4              \n"  // whole pixels
+      "vsetvli     zero, %[vl], e8, m4, ta, ma   \n"
       "vle8.v      v8, (%[src])                  \n"
       "vrgatherei16.vv v0, v8, v16               \n"
       "vse8.v      v0, (%[dst])                  \n"
@@ -6023,7 +6055,11 @@ void AR64ShuffleRow_RVV(const uint8_t* src_ar64,
       "2:                                        \n"
       "beqz        %[w], 4f                      \n"
       "3:                                        \n"
-      "vsetvli     %[vl], %[w], e8, mf2, ta, ma  \n"
+      "mv          %[vl], %[w]                   \n"  // min(w, n): whole pixels,
+      "bleu        %[vl], %[n], 5f               \n"  // within the index table
+      "mv          %[vl], %[n]                   \n"
+      "5:                                        \n"
+      "vsetvli     zero, %[vl], e8, mf2, ta, ma  \n"
       "vle8.v      v8, (%[src])                  \n"
       "vrgather.vv v12, v8, v1                   \n"
       "vse8.v      v12, (%[dst])                 \n"
@@ -8557,11 +8593,14 @@ void YUY2ToARGBRow_RVV(const uint8_t* src_yuy2,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "bgeu        %[vl], %[w], 2f               \n"  // not the last strip:
+      "andi        %[vl], %[vl], -2              \n"  // whole chroma pairs
+      "2:                                        \n"
       "addi        %[t], %[vl], 1                \n"
       "andi        %[t], %[t], -2                \n"
       "slli        %[k0101], %[t], 1             \n"
@@ -8625,11 +8664,14 @@ void UYVYToARGBRow_RVV(const uint8_t* src_uyvy,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
 
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "bgeu        %[vl], %[w], 2f               \n"  // not the last strip:
+      "andi        %[vl], %[vl], -2              \n"  // whole chroma pairs
+      "2:                                        \n"
       "addi        %[t], %[vl], 1                \n"
       "andi        %[t], %[t], -2                \n"
       "slli        %[k0101], %[t], 1             \n"
@@ -8751,10 +8793,13 @@ void I422ToARGB2Row_RVV(const uint8_t* src_y0,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "bgeu        %[vl], %[w], 2f               \n"  // not the last strip:
+      "andi        %[vl], %[vl], -2              \n"  // whole chroma pairs
+      "2:                                        \n"
       "addi        %[t], %[vl], 1                \n"
       "srli        %[t], %[t], 1                 \n"
       "vsetvli     zero, %[t], e8, m1, ta, ma    \n"
@@ -8819,10 +8864,13 @@ void NV12ToARGB2Row_RVV(const uint8_t* src_y0,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "bgeu        %[vl], %[w], 2f               \n"  // not the last strip:
+      "andi        %[vl], %[vl], -2              \n"  // whole chroma pairs
+      "2:                                        \n"
       "addi        %[t], %[vl], 1                \n"
       "andi        %[t], %[t], -2                \n"
       "vsetvli     zero, %[t], e8, m2, ta, ma    \n"
@@ -8887,10 +8935,13 @@ void NV21ToARGB2Row_RVV(const uint8_t* src_y0,
   size_t k0101;
   asm volatile(       //
       YUVTORGB_SETUP  //
-      "vsetvli     zero, %[w], e8, m2, ta, ma    \n"
+      "vsetvli     %[vl], zero, e8, m2, ta, ma   \n"  // alpha for VLMAX
       "vmv.v.i     v30, -1                       \n"
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "bgeu        %[vl], %[w], 2f               \n"  // not the last strip:
+      "andi        %[vl], %[vl], -2              \n"  // whole chroma pairs
+      "2:                                        \n"
       "addi        %[t], %[vl], 1                \n"
       "andi        %[t], %[t], -2                \n"
       "vsetvli     zero, %[t], e8, m2, ta, ma    \n"

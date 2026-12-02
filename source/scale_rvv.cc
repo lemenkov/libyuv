@@ -1869,6 +1869,8 @@ void ScaleUVRowUp2_Linear_RVV(const uint8_t* src_ptr,
     asm volatile(
         "1:                                         \n"
         "vsetvli     %[vl], %[w_bytes], e8, m2, ta, ma\n"
+        "andi        %[vl], %[vl], -2               \n"  // whole UV pairs
+        "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
         "addi        %[work_src_next], %[src_ptr], 2\n"
         "vle8.v      v16, (%[work_src_next])        \n"
         "vle8.v      v20, (%[src_ptr])              \n"
@@ -1928,6 +1930,8 @@ void ScaleUVRowUp2_Bilinear_RVV(const uint8_t* src_ptr,
     asm volatile(
         "1:                                         \n"
         "vsetvli     %[vl], %[w_bytes], e8, m2, ta, ma\n"
+        "andi        %[vl], %[vl], -2               \n"  // whole UV pairs
+        "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
         "vle8.v      v0, (%[work_s])                \n"
         "addi        %[tmp_ptr], %[work_s], 2       \n"
         "vle8.v      v2, (%[tmp_ptr])               \n"
