@@ -2382,6 +2382,12 @@ void MirrorUVRow_AVX2(const uint8_t* src_uv, uint8_t* dst_uv, int width) {
 }
 #endif  // HAS_MIRRORUVROW_AVX2
 
+#ifdef HAS_MIRRORROW_16_AVX2
+void MirrorRow_16_AVX2(const uint16_t* src, uint16_t* dst, int width) {
+  MirrorUVRow_AVX2((const uint8_t*)src, (uint8_t*)dst, width);
+}
+#endif  // HAS_MIRRORROW_16_AVX2
+
 #ifdef HAS_MIRRORROW_AVX512BW
 LIBYUV_TARGET_AVX512BW
 void MirrorRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
@@ -2391,7 +2397,20 @@ void MirrorRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
       21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
   const uint8_t* s = src + width;
-  while (width >= 64) {
+  while (width >= 128) {
+    s -= 128;
+    __m512i v0 = _mm512_loadu_si512((const __m512i*)(s + 64));
+    __m512i v1 = _mm512_loadu_si512((const __m512i*)s);
+    v0 = _mm512_shuffle_epi8(v0, zmm_shuf);
+    v1 = _mm512_shuffle_epi8(v1, zmm_shuf);
+    v0 = _mm512_shuffle_i64x2(v0, v0, 0x1b);
+    v1 = _mm512_shuffle_i64x2(v1, v1, 0x1b);
+    _mm512_storeu_si512((__m512i*)dst, v0);
+    _mm512_storeu_si512((__m512i*)(dst + 64), v1);
+    dst += 128;
+    width -= 128;
+  }
+  if (width >= 64) {
     s -= 64;
     __m512i v = _mm512_loadu_si512((const __m512i*)s);
     v = _mm512_shuffle_epi8(v, zmm_shuf);
@@ -2416,6 +2435,48 @@ void MirrorRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
   _mm256_zeroupper();
 }
 #endif  // HAS_MIRRORROW_AVX512BW
+
+#ifdef HAS_MIRRORROW_AVX512VBMI
+static const uint8_t kMirrorPermute_AVX512VBMI[64] = {
+    63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50, 49, 48,
+    47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32,
+    31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16,
+    15, 14, 13, 12, 11, 10, 9,  8,  7,  6,  5,  4,  3,  2,  1,  0};
+
+LIBYUV_TARGET_AVX512VBMI
+void MirrorRow_AVX512VBMI(const uint8_t* src, uint8_t* dst, int width) {
+  const __m512i zmm_rev =
+      _mm512_loadu_si512((const __m512i*)kMirrorPermute_AVX512VBMI);
+  const uint8_t* s = src + width;
+  while (width >= 128) {
+    s -= 128;
+    __m512i v0 = _mm512_loadu_si512((const __m512i*)(s + 64));
+    __m512i v1 = _mm512_loadu_si512((const __m512i*)s);
+    v0 = PermutexvarEpi8(zmm_rev, v0);
+    v1 = PermutexvarEpi8(zmm_rev, v1);
+    _mm512_storeu_si512((__m512i*)dst, v0);
+    _mm512_storeu_si512((__m512i*)(dst + 64), v1);
+    dst += 128;
+    width -= 128;
+  }
+  if (width >= 64) {
+    s -= 64;
+    __m512i v = _mm512_loadu_si512((const __m512i*)s);
+    v = PermutexvarEpi8(zmm_rev, v);
+    _mm512_storeu_si512((__m512i*)dst, v);
+    dst += 64;
+    width -= 64;
+  }
+  if (width > 0) {
+    __mmask64 k = (1ULL << width) - 1ULL;
+    __m512i v = _mm512_maskz_loadu_epi8(k, src);
+    __m512i idx = _mm512_sub_epi8(zmm_rev, _mm512_set1_epi8((char)(64 - width)));
+    v = PermutexvarEpi8(idx, v);
+    _mm512_mask_storeu_epi8(dst, k, v);
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_MIRRORROW_AVX512VBMI
 
 #ifdef HAS_MIRRORSPLITUVROW_AVX512BW
 LIBYUV_TARGET_AVX512BW
@@ -2455,6 +2516,59 @@ void MirrorSplitUVRow_AVX512BW(const uint8_t* src_uv,
 }
 #endif  // HAS_MIRRORSPLITUVROW_AVX512BW
 
+#ifdef HAS_MIRRORSPLITUVROW_AVX512VBMI
+static const uint8_t kMirrorSplitUVPermute_AVX512VBMI[64] = {
+    62, 60, 58, 56, 54, 52, 50, 48, 46, 44, 42, 40, 38, 36, 34, 32,
+    30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8,  6,  4,  2,  0,
+    63, 61, 59, 57, 55, 53, 51, 49, 47, 45, 43, 41, 39, 37, 35, 33,
+    31, 29, 27, 25, 23, 21, 19, 17, 15, 13, 11, 9,  7,  5,  3,  1};
+
+LIBYUV_TARGET_AVX512VBMI
+void MirrorSplitUVRow_AVX512VBMI(const uint8_t* src_uv,
+                                 uint8_t* dst_u,
+                                 uint8_t* dst_v,
+                                 int width) {
+  const __m512i zmm_perm =
+      _mm512_loadu_si512((const __m512i*)kMirrorSplitUVPermute_AVX512VBMI);
+  const uint8_t* s = src_uv + (ptrdiff_t)width * 2;
+  while (width >= 64) {
+    s -= 128;
+    __m512i v0 = _mm512_loadu_si512((const __m512i*)(s + 64));
+    __m512i v1 = _mm512_loadu_si512((const __m512i*)s);
+    v0 = PermutexvarEpi8(zmm_perm, v0);
+    v1 = PermutexvarEpi8(zmm_perm, v1);
+    _mm256_storeu_si256((__m256i*)dst_u, _mm512_castsi512_si256(v0));
+    _mm256_storeu_si256((__m256i*)(dst_u + 32), _mm512_castsi512_si256(v1));
+    _mm256_storeu_si256((__m256i*)dst_v, _mm512_extracti64x4_epi64(v0, 1));
+    _mm256_storeu_si256((__m256i*)(dst_v + 32),
+                        _mm512_extracti64x4_epi64(v1, 1));
+    dst_u += 64;
+    dst_v += 64;
+    width -= 64;
+  }
+  if (width >= 32) {
+    s -= 64;
+    __m512i v = _mm512_loadu_si512((const __m512i*)s);
+    v = PermutexvarEpi8(zmm_perm, v);
+    _mm256_storeu_si256((__m256i*)dst_u, _mm512_castsi512_si256(v));
+    _mm256_storeu_si256((__m256i*)dst_v, _mm512_extracti64x4_epi64(v, 1));
+    dst_u += 32;
+    dst_v += 32;
+    width -= 32;
+  }
+  if (width > 0) {
+    __mmask32 k = (__mmask32)((1u << width) - 1u);
+    __m512i v = _mm512_maskz_loadu_epi16(k, src_uv);
+    __m512i idx =
+        _mm512_sub_epi8(zmm_perm, _mm512_set1_epi8((char)((32 - width) * 2)));
+    v = PermutexvarEpi8(idx, v);
+    _mm256_mask_storeu_epi8(dst_u, k, _mm512_castsi512_si256(v));
+    _mm256_mask_storeu_epi8(dst_v, k, _mm512_extracti64x4_epi64(v, 1));
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_MIRRORSPLITUVROW_AVX512VBMI
+
 #ifdef HAS_MIRRORUVROW_AVX512BW
 LIBYUV_TARGET_AVX512BW
 void MirrorUVRow_AVX512BW(const uint8_t* src_uv, uint8_t* dst_uv, int width) {
@@ -2462,7 +2576,18 @@ void MirrorUVRow_AVX512BW(const uint8_t* src_uv, uint8_t* dst_uv, int width) {
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
       21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
   const uint8_t* s = src_uv + (ptrdiff_t)width * 2;
-  while (width >= 32) {
+  while (width >= 64) {
+    s -= 128;
+    __m512i zmm0 = _mm512_loadu_si512((const __m512i*)(s + 64));
+    __m512i zmm1 = _mm512_loadu_si512((const __m512i*)s);
+    zmm0 = PermutexvarEpi16(zmm_idx, zmm0);
+    zmm1 = PermutexvarEpi16(zmm_idx, zmm1);
+    _mm512_storeu_si512((__m512i*)dst_uv, zmm0);
+    _mm512_storeu_si512((__m512i*)(dst_uv + 64), zmm1);
+    dst_uv += 128;
+    width -= 64;
+  }
+  if (width >= 32) {
     s -= 64;
     __m512i zmm0 = _mm512_loadu_si512((const __m512i*)s);
     zmm0 = PermutexvarEpi16(zmm_idx, zmm0);
@@ -4460,7 +4585,17 @@ void ARGBMirrorRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
   const __m512i rev =
       _mm512_set_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
   const uint8_t* s = src + (ptrdiff_t)width * 4;
-  while (width >= 16) {
+  while (width >= 32) {
+    s -= 128;
+    __m512i v0 =
+        PermutexvarEpi32(rev, _mm512_loadu_si512((const __m512i*)(s + 64)));
+    __m512i v1 = PermutexvarEpi32(rev, _mm512_loadu_si512((const __m512i*)s));
+    _mm512_storeu_si512((__m512i*)dst, v0);
+    _mm512_storeu_si512((__m512i*)(dst + 64), v1);
+    dst += 128;
+    width -= 32;
+  }
+  if (width >= 16) {
     s -= 64;
     _mm512_storeu_si512(
         (__m512i*)dst,
@@ -5717,27 +5852,8 @@ void SwapUVRow_AVX512BW(const uint8_t* src_uv, uint8_t* dst_vu, int width) {
 #endif  // HAS_SWAPUVROW_AVX512BW
 
 #ifdef HAS_MIRRORROW_16_AVX512BW
-LIBYUV_TARGET_AVX512BW
 void MirrorRow_16_AVX512BW(const uint16_t* src, uint16_t* dst, int width) {
-  static const uint16_t kMirror16Idx[32] = {
-      31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16,
-      15, 14, 13, 12, 11, 10, 9,  8,  7,  6,  5,  4,  3,  2,  1,  0};
-  const __m512i rev = _mm512_loadu_si512((const __m512i*)kMirror16Idx);
-  src += width;
-  while (width >= 32) {
-    src -= 32;
-    __m512i v = _mm512_loadu_si512((const __m512i*)src);
-    _mm512_storeu_si512((__m512i*)dst, PermutexvarEpi16(rev, v));
-    dst += 32;
-    width -= 32;
-  }
-  if (width > 0) {
-    __mmask32 k = (__mmask32)((1u << width) - 1u);
-    __m512i idx = _mm512_sub_epi16(rev, _mm512_set1_epi16((short)(32 - width)));
-    __m512i v = _mm512_maskz_loadu_epi16(k, src - width);
-    _mm512_mask_storeu_epi16(dst, k, PermutexvarEpi16(idx, v));
-  }
-  _mm256_zeroupper();
+  MirrorUVRow_AVX512BW((const uint8_t*)src, (uint8_t*)dst, width);
 }
 #endif  // HAS_MIRRORROW_16_AVX512BW
 
@@ -5752,7 +5868,47 @@ void HalfMergeUVRow_AVX512BW(const uint8_t* src_u,
   const __m512i c0101 = _mm512_set1_epi16(0x0101);
   const __m512i czero = _mm512_setzero_si512();
   const __m512i c00ff = _mm512_set1_epi16(0x00ff);
-  while (width >= 64) {
+  while (width >= 128) {
+    __m512i u0 = _mm512_loadu_si512((const __m512i*)src_u);
+    __m512i u1 = _mm512_loadu_si512((const __m512i*)(src_u + src_stride_u));
+    __m512i v0 = _mm512_loadu_si512((const __m512i*)src_v);
+    __m512i v1 = _mm512_loadu_si512((const __m512i*)(src_v + src_stride_v));
+    __m512i u2 = _mm512_loadu_si512((const __m512i*)(src_u + 64));
+    __m512i u3 =
+        _mm512_loadu_si512((const __m512i*)(src_u + src_stride_u + 64));
+    __m512i v2 = _mm512_loadu_si512((const __m512i*)(src_v + 64));
+    __m512i v3 =
+        _mm512_loadu_si512((const __m512i*)(src_v + src_stride_v + 64));
+    src_u += 128;
+    src_v += 128;
+    u0 = _mm512_avg_epu16(
+        _mm512_srli_epi16(_mm512_add_epi16(_mm512_maddubs_epi16(u0, c0101),
+                                           _mm512_maddubs_epi16(u1, c0101)),
+                          1),
+        czero);
+    v0 = _mm512_avg_epu16(
+        _mm512_srli_epi16(_mm512_add_epi16(_mm512_maddubs_epi16(v0, c0101),
+                                           _mm512_maddubs_epi16(v1, c0101)),
+                          1),
+        czero);
+    u2 = _mm512_avg_epu16(
+        _mm512_srli_epi16(_mm512_add_epi16(_mm512_maddubs_epi16(u2, c0101),
+                                           _mm512_maddubs_epi16(u3, c0101)),
+                          1),
+        czero);
+    v2 = _mm512_avg_epu16(
+        _mm512_srli_epi16(_mm512_add_epi16(_mm512_maddubs_epi16(v2, c0101),
+                                           _mm512_maddubs_epi16(v3, c0101)),
+                          1),
+        czero);
+    _mm512_storeu_si512((__m512i*)dst_uv,
+                        _mm512_or_si512(u0, _mm512_slli_epi16(v0, 8)));
+    _mm512_storeu_si512((__m512i*)(dst_uv + 64),
+                        _mm512_or_si512(u2, _mm512_slli_epi16(v2, 8)));
+    dst_uv += 128;
+    width -= 128;
+  }
+  if (width >= 64) {
     __m512i u0 = _mm512_loadu_si512((const __m512i*)src_u);
     __m512i u1 = _mm512_loadu_si512((const __m512i*)(src_u + src_stride_u));
     __m512i v0 = _mm512_loadu_si512((const __m512i*)src_v);
@@ -5821,9 +5977,16 @@ void InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
   int i;
 
   if (y1 == 0) {
-    for (i = 0; i <= width - 32; i += 32) {
+    for (i = 0; i <= width - 64; i += 64) {
+      __m512i r0 = _mm512_loadu_si512((const __m512i*)(src_ptr + i));
+      __m512i r1 = _mm512_loadu_si512((const __m512i*)(src_ptr + i + 32));
+      _mm512_storeu_si512((__m512i*)(dst_ptr + i), r0);
+      _mm512_storeu_si512((__m512i*)(dst_ptr + i + 32), r1);
+    }
+    if (i <= width - 32) {
       _mm512_storeu_si512((__m512i*)(dst_ptr + i),
                           _mm512_loadu_si512((const __m512i*)(src_ptr + i)));
+      i += 32;
     }
     if (i < width) {
       __mmask32 mask = (__mmask32)((1u << (width - i)) - 1u);
@@ -5831,11 +5994,22 @@ void InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
                                _mm512_maskz_loadu_epi16(mask, src_ptr + i));
     }
   } else if (y1 == 128) {
-    for (i = 0; i <= width - 32; i += 32) {
+    for (i = 0; i <= width - 64; i += 64) {
+      __m512i row0 = _mm512_loadu_si512((const __m512i*)(src_ptr + i));
+      __m512i row1 = _mm512_loadu_si512((const __m512i*)(src_ptr1 + i));
+      __m512i row2 = _mm512_loadu_si512((const __m512i*)(src_ptr + i + 32));
+      __m512i row3 = _mm512_loadu_si512((const __m512i*)(src_ptr1 + i + 32));
+      _mm512_storeu_si512((__m512i*)(dst_ptr + i),
+                          _mm512_avg_epu16(row0, row1));
+      _mm512_storeu_si512((__m512i*)(dst_ptr + i + 32),
+                          _mm512_avg_epu16(row2, row3));
+    }
+    if (i <= width - 32) {
       __m512i row0 = _mm512_loadu_si512((const __m512i*)(src_ptr + i));
       __m512i row1 = _mm512_loadu_si512((const __m512i*)(src_ptr1 + i));
       _mm512_storeu_si512((__m512i*)(dst_ptr + i),
                           _mm512_avg_epu16(row0, row1));
+      i += 32;
     }
     if (i < width) {
       __mmask32 mask = (__mmask32)((1u << (width - i)) - 1u);
@@ -5844,36 +6018,51 @@ void InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
       _mm512_mask_storeu_epi16(dst_ptr + i, mask, _mm512_avg_epu16(row0, row1));
     }
   } else {
-    for (i = 0; i <= width - 32; i += 32) {
+    for (i = 0; i <= width - 64; i += 64) {
       __m512i row0 = _mm512_loadu_si512((const __m512i*)(src_ptr + i));
       __m512i row1 = _mm512_loadu_si512((const __m512i*)(src_ptr1 + i));
-      __m512i row0l = _mm512_unpacklo_epi16(row0, row1);
-      __m512i row0h = _mm512_unpackhi_epi16(row0, row1);
-      row0l = _mm512_sub_epi16(row0l, zmm_8000);
-      row0h = _mm512_sub_epi16(row0h, zmm_8000);
-      __m512i resl = _mm512_madd_epi16(row0l, zmm_y);
-      __m512i resh = _mm512_madd_epi16(row0h, zmm_y);
-      resl = _mm512_add_epi32(resl, zmm_round);
-      resh = _mm512_add_epi32(resh, zmm_round);
-      resl = _mm512_srai_epi32(resl, 8);
-      resh = _mm512_srai_epi32(resh, 8);
+      __m512i row2 = _mm512_loadu_si512((const __m512i*)(src_ptr + i + 32));
+      __m512i row3 = _mm512_loadu_si512((const __m512i*)(src_ptr1 + i + 32));
+      __m512i row0l = _mm512_sub_epi16(_mm512_unpacklo_epi16(row0, row1), zmm_8000);
+      __m512i row0h = _mm512_sub_epi16(_mm512_unpackhi_epi16(row0, row1), zmm_8000);
+      __m512i row2l = _mm512_sub_epi16(_mm512_unpacklo_epi16(row2, row3), zmm_8000);
+      __m512i row2h = _mm512_sub_epi16(_mm512_unpackhi_epi16(row2, row3), zmm_8000);
+      __m512i res0l = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row0l, zmm_y), zmm_round), 8);
+      __m512i res0h = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row0h, zmm_y), zmm_round), 8);
+      __m512i res2l = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row2l, zmm_y), zmm_round), 8);
+      __m512i res2h = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row2h, zmm_y), zmm_round), 8);
+      _mm512_storeu_si512((__m512i*)(dst_ptr + i),
+                          _mm512_packus_epi32(res0l, res0h));
+      _mm512_storeu_si512((__m512i*)(dst_ptr + i + 32),
+                          _mm512_packus_epi32(res2l, res2h));
+    }
+    if (i <= width - 32) {
+      __m512i row0 = _mm512_loadu_si512((const __m512i*)(src_ptr + i));
+      __m512i row1 = _mm512_loadu_si512((const __m512i*)(src_ptr1 + i));
+      __m512i row0l = _mm512_sub_epi16(_mm512_unpacklo_epi16(row0, row1), zmm_8000);
+      __m512i row0h = _mm512_sub_epi16(_mm512_unpackhi_epi16(row0, row1), zmm_8000);
+      __m512i resl = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row0l, zmm_y), zmm_round), 8);
+      __m512i resh = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row0h, zmm_y), zmm_round), 8);
       _mm512_storeu_si512((__m512i*)(dst_ptr + i),
                           _mm512_packus_epi32(resl, resh));
+      i += 32;
     }
     if (i < width) {
       __mmask32 mask = (__mmask32)((1u << (width - i)) - 1u);
       __m512i row0 = _mm512_maskz_loadu_epi16(mask, src_ptr + i);
       __m512i row1 = _mm512_maskz_loadu_epi16(mask, src_ptr1 + i);
-      __m512i row0l = _mm512_unpacklo_epi16(row0, row1);
-      __m512i row0h = _mm512_unpackhi_epi16(row0, row1);
-      row0l = _mm512_sub_epi16(row0l, zmm_8000);
-      row0h = _mm512_sub_epi16(row0h, zmm_8000);
-      __m512i resl = _mm512_madd_epi16(row0l, zmm_y);
-      __m512i resh = _mm512_madd_epi16(row0h, zmm_y);
-      resl = _mm512_add_epi32(resl, zmm_round);
-      resh = _mm512_add_epi32(resh, zmm_round);
-      resl = _mm512_srai_epi32(resl, 8);
-      resh = _mm512_srai_epi32(resh, 8);
+      __m512i row0l = _mm512_sub_epi16(_mm512_unpacklo_epi16(row0, row1), zmm_8000);
+      __m512i row0h = _mm512_sub_epi16(_mm512_unpackhi_epi16(row0, row1), zmm_8000);
+      __m512i resl = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row0l, zmm_y), zmm_round), 8);
+      __m512i resh = _mm512_srai_epi32(
+          _mm512_add_epi32(_mm512_madd_epi16(row0h, zmm_y), zmm_round), 8);
       _mm512_mask_storeu_epi16(dst_ptr + i, mask,
                                _mm512_packus_epi32(resl, resh));
     }
@@ -6570,7 +6759,28 @@ void ARGBGrayRow_AVX512BW(const uint8_t* src_argb,
   const __m512i c_shuf =
       _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i*)kShufGrayDword));
   const __m512i c_alpha = _mm512_set1_epi32((int)0xff000000u);
-  while (width >= 16) {
+  while (width >= 32) {
+    __m512i s0 = _mm512_loadu_si512((const __m512i*)src_argb);
+    __m512i s1 = _mm512_loadu_si512((const __m512i*)(src_argb + 64));
+    src_argb += 128;
+    __m512i y16_0 =
+        _mm512_maddubs_epi16(c_coeff, _mm512_sub_epi8(s0, c_sub128));
+    __m512i y16_1 =
+        _mm512_maddubs_epi16(c_coeff, _mm512_sub_epi8(s1, c_sub128));
+    __m512i y32_0 = _mm512_srli_epi32(
+        _mm512_add_epi32(_mm512_madd_epi16(y16_0, c_one16), c_bias), 8);
+    __m512i y32_1 = _mm512_srli_epi32(
+        _mm512_add_epi32(_mm512_madd_epi16(y16_1, c_one16), c_bias), 8);
+    __m512i out0 = _mm512_or_si512(_mm512_and_si512(s0, c_alpha),
+                                   _mm512_shuffle_epi8(y32_0, c_shuf));
+    __m512i out1 = _mm512_or_si512(_mm512_and_si512(s1, c_alpha),
+                                   _mm512_shuffle_epi8(y32_1, c_shuf));
+    _mm512_storeu_si512((__m512i*)dst_argb, out0);
+    _mm512_storeu_si512((__m512i*)(dst_argb + 64), out1);
+    dst_argb += 128;
+    width -= 32;
+  }
+  if (width >= 16) {
     __m512i s = _mm512_loadu_si512((const __m512i*)src_argb);
     src_argb += 64;
     __m512i y16 = _mm512_maddubs_epi16(c_coeff, _mm512_sub_epi8(s, c_sub128));
@@ -6611,7 +6821,26 @@ void ARGBGrayRow_AVX512VNNI(const uint8_t* src_argb,
   const __m512i c_alpha = _mm512_set1_epi32((int)0xff000000u);
   // Avoid _mm512_ternarylogic_epi32 (unmodeled by LLVM MSan on RGBX inputs;
   // see GEMINI.md).
-  while (width >= 16) {
+  while (width >= 32) {
+    __m512i s0 = _mm512_loadu_si512((const __m512i*)src_argb);
+    __m512i s1 = _mm512_loadu_si512((const __m512i*)(src_argb + 64));
+    src_argb += 128;
+    __m512i y32_0 = _mm512_srli_epi32(
+        _mm512_dpbusd_epi32(c_bias, c_coeff, _mm512_xor_si512(s0, c_sub128)),
+        8);
+    __m512i y32_1 = _mm512_srli_epi32(
+        _mm512_dpbusd_epi32(c_bias, c_coeff, _mm512_xor_si512(s1, c_sub128)),
+        8);
+    __m512i out0 = _mm512_or_si512(_mm512_shuffle_epi8(y32_0, c_shuf),
+                                   _mm512_and_si512(s0, c_alpha));
+    __m512i out1 = _mm512_or_si512(_mm512_shuffle_epi8(y32_1, c_shuf),
+                                   _mm512_and_si512(s1, c_alpha));
+    _mm512_storeu_si512((__m512i*)dst_argb, out0);
+    _mm512_storeu_si512((__m512i*)(dst_argb + 64), out1);
+    dst_argb += 128;
+    width -= 32;
+  }
+  if (width >= 16) {
     __m512i s = _mm512_loadu_si512((const __m512i*)src_argb);
     src_argb += 64;
     __m512i y32 = _mm512_srli_epi32(
@@ -8181,7 +8410,34 @@ void ARGBSepiaRow_AVX512VNNI(uint8_t* dst_argb, int width) {
   const __m512i c_r = _mm512_set1_epi32(0x00326218);
   const __m512i max255 = _mm512_set1_epi32(255);
   const __m512i a_mask = _mm512_set1_epi32((int)0xff000000u);
-  while (width >= 16) {
+  // Avoid _mm512_ternarylogic_epi32 (unmodeled by LLVM MSan; see GEMINI.md).
+  while (width >= 32) {
+    __m512i v0 = _mm512_loadu_si512((const __m512i*)dst_argb);
+    __m512i v1 = _mm512_loadu_si512((const __m512i*)(dst_argb + 64));
+    __m512i b0 = _mm512_srli_epi32(_mm512_dpbusd_epi32(zero, v0, c_b), 7);
+    __m512i g0 = _mm512_min_epu32(
+        _mm512_srli_epi32(_mm512_dpbusd_epi32(zero, v0, c_g), 7), max255);
+    __m512i r0 = _mm512_min_epu32(
+        _mm512_srli_epi32(_mm512_dpbusd_epi32(zero, v0, c_r), 7), max255);
+    __m512i b1 = _mm512_srli_epi32(_mm512_dpbusd_epi32(zero, v1, c_b), 7);
+    __m512i g1 = _mm512_min_epu32(
+        _mm512_srli_epi32(_mm512_dpbusd_epi32(zero, v1, c_g), 7), max255);
+    __m512i r1 = _mm512_min_epu32(
+        _mm512_srli_epi32(_mm512_dpbusd_epi32(zero, v1, c_r), 7), max255);
+    __m512i a0 = _mm512_and_si512(v0, a_mask);
+    __m512i a1 = _mm512_and_si512(v1, a_mask);
+    __m512i out0 =
+        _mm512_or_si512(_mm512_or_si512(b0, _mm512_slli_epi32(g0, 8)),
+                        _mm512_or_si512(_mm512_slli_epi32(r0, 16), a0));
+    __m512i out1 =
+        _mm512_or_si512(_mm512_or_si512(b1, _mm512_slli_epi32(g1, 8)),
+                        _mm512_or_si512(_mm512_slli_epi32(r1, 16), a1));
+    _mm512_storeu_si512((__m512i*)dst_argb, out0);
+    _mm512_storeu_si512((__m512i*)(dst_argb + 64), out1);
+    dst_argb += 128;
+    width -= 32;
+  }
+  if (width >= 16) {
     __m512i v0 = _mm512_loadu_si512((const __m512i*)dst_argb);
     __m512i b = _mm512_srli_epi32(_mm512_dpbusd_epi32(zero, v0, c_b), 7);
     __m512i g = _mm512_min_epu32(

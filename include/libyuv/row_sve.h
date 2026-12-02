@@ -3755,52 +3755,75 @@ static inline void HalfMergeUVRow_SVE_SC(const uint8_t* src_u,
     return;
   }
   int vl;
+  int vl2;
   asm volatile(
       "cntb     %x[vl]                                  \n"
-      "subs     %w[width], %w[width], %w[vl]            \n"
+      "lsl      %w[vl2], %w[vl], #1                     \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
       "b.lt     2f                                      \n"
 
       "ptrue    p0.b                                    \n"
       "1:                                               \n"
-      "ld1b     {z1.b}, p0/z, [%[src_u]]                \n"
-      "ld1b     {z2.b}, p0/z, [%[src_u1]]               \n"
-      "ld1b     {z3.b}, p0/z, [%[src_v]]                \n"
-      "ld1b     {z4.b}, p0/z, [%[src_v1]]               \n"
+      "ld1b     {z0.b}, p0/z, [%[src_u], #0, mul vl]    \n"
+      "ld1b     {z1.b}, p0/z, [%[src_u1], #0, mul vl]   \n"
+      "ld1b     {z2.b}, p0/z, [%[src_v], #0, mul vl]    \n"
+      "ld1b     {z3.b}, p0/z, [%[src_v1], #0, mul vl]   \n"
+      "ld1b     {z16.b}, p0/z, [%[src_u], #1, mul vl]   \n"
+      "ld1b     {z17.b}, p0/z, [%[src_u1], #1, mul vl]  \n"
+      "ld1b     {z18.b}, p0/z, [%[src_v], #1, mul vl]   \n"
+      "ld1b     {z19.b}, p0/z, [%[src_v1], #1, mul vl]  \n"
+      "incb     %[src_u], all, mul #2                   \n"
+      "incb     %[src_u1], all, mul #2                  \n"
+      "incb     %[src_v], all, mul #2                   \n"
+      "incb     %[src_v1], all, mul #2                  \n"
+      "uaddlb   z4.h, z0.b, z1.b                        \n"
+      "uaddlb   z5.h, z2.b, z3.b                        \n"
+      "uaddlt   z0.h, z0.b, z1.b                        \n"
+      "uaddlt   z2.h, z2.b, z3.b                        \n"
+      "uaddlb   z20.h, z16.b, z17.b                     \n"
+      "uaddlb   z21.h, z18.b, z19.b                     \n"
+      "uaddlt   z16.h, z16.b, z17.b                     \n"
+      "uaddlt   z18.h, z18.b, z19.b                     \n"
+      "add      z0.h, z0.h, z4.h                        \n"
+      "add      z2.h, z2.h, z5.h                        \n"
+      "add      z16.h, z16.h, z20.h                     \n"
+      "add      z18.h, z18.h, z21.h                     \n"
+      "rshrnb   z0.b, z0.h, #2                          \n"
+      "rshrnt   z0.b, z2.h, #2                          \n"
+      "rshrnb   z16.b, z16.h, #2                        \n"
+      "rshrnt   z16.b, z18.h, #2                        \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "st1b     {z0.b}, p0, [%[dst_uv], #0, mul vl]     \n"
+      "st1b     {z16.b}, p0, [%[dst_uv], #1, mul vl]    \n"
+      "incb     %[dst_uv], all, mul #2                  \n"
+      "b.ge     1b                                      \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl2]           \n"
+      "b.le     99f                                     \n"
+
+      "3:                                               \n"
+      "whilelt  p0.b, wzr, %w[width]                    \n"
+      "ld1b     {z0.b}, p0/z, [%[src_u]]                \n"
+      "ld1b     {z1.b}, p0/z, [%[src_u1]]               \n"
+      "ld1b     {z2.b}, p0/z, [%[src_v]]                \n"
+      "ld1b     {z3.b}, p0/z, [%[src_v1]]               \n"
       "incb     %[src_u]                                \n"
       "incb     %[src_u1]                               \n"
       "incb     %[src_v]                                \n"
       "incb     %[src_v1]                               \n"
-      "uaddlb   z5.h, z1.b, z2.b                        \n"
-      "uaddlb   z6.h, z3.b, z4.b                        \n"
-      "uaddlt   z1.h, z1.b, z2.b                        \n"
-      "uaddlt   z3.h, z3.b, z4.b                        \n"
-      "add      z1.h, z1.h, z5.h                        \n"
-      "add      z3.h, z3.h, z6.h                        \n"
-      "rshrnb   z1.b, z1.h, #2                          \n"
-      "rshrnt   z1.b, z3.h, #2                          \n"
+      "uaddlb   z4.h, z0.b, z1.b                        \n"
+      "uaddlb   z5.h, z2.b, z3.b                        \n"
+      "uaddlt   z0.h, z0.b, z1.b                        \n"
+      "uaddlt   z2.h, z2.b, z3.b                        \n"
+      "add      z0.h, z0.h, z4.h                        \n"
+      "add      z2.h, z2.h, z5.h                        \n"
+      "rshrnb   z0.b, z0.h, #2                          \n"
+      "rshrnt   z0.b, z2.h, #2                          \n"
       "subs     %w[width], %w[width], %w[vl]            \n"
-      "st1b     {z1.b}, p0, [%[dst_uv]]                 \n"
+      "st1b     {z0.b}, p0, [%[dst_uv]]                 \n"
       "incb     %[dst_uv]                               \n"
-      "b.ge     1b                                      \n"
-
-      "2:                                               \n"
-      "adds     %w[width], %w[width], %w[vl]            \n"
-      "b.eq     99f                                     \n"
-
-      "whilelt  p0.b, wzr, %w[width]                    \n"
-      "ld1b     {z1.b}, p0/z, [%[src_u]]                \n"
-      "ld1b     {z2.b}, p0/z, [%[src_u1]]               \n"
-      "ld1b     {z3.b}, p0/z, [%[src_v]]                \n"
-      "ld1b     {z4.b}, p0/z, [%[src_v1]]               \n"
-      "uaddlb   z5.h, z1.b, z2.b                        \n"
-      "uaddlb   z6.h, z3.b, z4.b                        \n"
-      "uaddlt   z1.h, z1.b, z2.b                        \n"
-      "uaddlt   z3.h, z3.b, z4.b                        \n"
-      "add      z1.h, z1.h, z5.h                        \n"
-      "add      z3.h, z3.h, z6.h                        \n"
-      "rshrnb   z1.b, z1.h, #2                          \n"
-      "rshrnt   z1.b, z3.h, #2                          \n"
-      "st1b     {z1.b}, p0, [%[dst_uv]]                 \n"
+      "b.gt     3b                                      \n"
 
       "99:                                              \n"
       : [src_u] "+r"(src_u),    // %[src_u]
@@ -3809,9 +3832,11 @@ static inline void HalfMergeUVRow_SVE_SC(const uint8_t* src_u,
         [src_v1] "+r"(src_v1),  // %[src_v1]
         [dst_uv] "+r"(dst_uv),  // %[dst_uv]
         [width] "+r"(width),    // %[width]
-        [vl] "=&r"(vl)          // %[vl]
+        [vl] "=&r"(vl),         // %[vl]
+        [vl2] "=&r"(vl2)        // %[vl2]
       :
-      : "memory", "cc", "z1", "z2", "z3", "z4", "z5", "z6", "p0");
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z4", "z5", "z16", "z17",
+        "z18", "z19", "z20", "z21", "p0");
 }
 
 static inline void HalfUVRow_SVE_SC(const uint8_t* src_u,
@@ -4056,15 +4081,47 @@ static inline void InterpolateRow_16_SVE_SC(uint16_t* dst_ptr,
   }
 
   int vl;
+  int vl2;
   asm volatile(
       "cnth     %x[vl]                                  \n"
-      "subs     %w[width], %w[width], %w[vl]            \n"
+      "lsl      %w[vl2], %w[vl], #1                     \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
       "dup      z0.h, %w[y0_fraction]                   \n"
       "dup      z1.h, %w[y1_fraction]                   \n"
       "b.lt     2f                                      \n"
 
       "ptrue    p0.h                                    \n"
       "1:                                               \n"
+      "ld1h     {z2.h}, p0/z, [%[src_ptr], #0, mul vl]  \n"
+      "ld1h     {z3.h}, p0/z, [%[src_ptr1], #0, mul vl] \n"
+      "ld1h     {z5.h}, p0/z, [%[src_ptr], #1, mul vl]  \n"
+      "ld1h     {z6.h}, p0/z, [%[src_ptr1], #1, mul vl] \n"
+      "incb     %[src_ptr], all, mul #2                 \n"
+      "incb     %[src_ptr1], all, mul #2                \n"
+      "umullb   z4.s, z2.h, z0.h                        \n"
+      "umullt   z2.s, z2.h, z0.h                        \n"
+      "umullb   z7.s, z5.h, z0.h                        \n"
+      "umullt   z5.s, z5.h, z0.h                        \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "umlalb   z4.s, z3.h, z1.h                        \n"
+      "umlalt   z2.s, z3.h, z1.h                        \n"
+      "umlalb   z7.s, z6.h, z1.h                        \n"
+      "umlalt   z5.s, z6.h, z1.h                        \n"
+      "rshrnb   z3.h, z4.s, #8                          \n"
+      "rshrnt   z3.h, z2.s, #8                          \n"
+      "rshrnb   z6.h, z7.s, #8                          \n"
+      "rshrnt   z6.h, z5.s, #8                          \n"
+      "st1h     {z3.h}, p0, [%[dst_ptr], #0, mul vl]    \n"
+      "st1h     {z6.h}, p0, [%[dst_ptr], #1, mul vl]    \n"
+      "incb     %[dst_ptr], all, mul #2                 \n"
+      "b.ge     1b                                      \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl2]           \n"
+      "b.le     99f                                     \n"
+
+      "3:                                               \n"
+      "whilelt  p0.h, wzr, %w[width]                    \n"
       "ld1h     {z2.h}, p0/z, [%[src_ptr]]              \n"
       "ld1h     {z3.h}, p0/z, [%[src_ptr1]]             \n"
       "incb     %[src_ptr]                              \n"
@@ -4078,32 +4135,18 @@ static inline void InterpolateRow_16_SVE_SC(uint16_t* dst_ptr,
       "rshrnt   z3.h, z2.s, #8                          \n"
       "st1h     {z3.h}, p0, [%[dst_ptr]]                \n"
       "incb     %[dst_ptr]                              \n"
-      "b.ge     1b                                      \n"
-
-      "2:                                               \n"
-      "adds     %w[width], %w[width], %w[vl]            \n"
-      "b.eq     99f                                     \n"
-
-      "whilelt  p0.h, wzr, %w[width]                    \n"
-      "ld1h     {z2.h}, p0/z, [%[src_ptr]]              \n"
-      "ld1h     {z3.h}, p0/z, [%[src_ptr1]]             \n"
-      "umullb   z4.s, z2.h, z0.h                        \n"
-      "umullt   z2.s, z2.h, z0.h                        \n"
-      "umlalb   z4.s, z3.h, z1.h                        \n"
-      "umlalt   z2.s, z3.h, z1.h                        \n"
-      "rshrnb   z3.h, z4.s, #8                          \n"
-      "rshrnt   z3.h, z2.s, #8                          \n"
-      "st1h     {z3.h}, p0, [%[dst_ptr]]                \n"
+      "b.gt     3b                                      \n"
 
       "99:                                              \n"
       : [src_ptr] "+r"(src_ptr),         // %[src_ptr]
         [src_ptr1] "+r"(src_ptr1),       // %[src_ptr1]
         [dst_ptr] "+r"(dst_ptr),         // %[dst_ptr]
         [width] "+r"(width),             // %[width]
-        [vl] "=&r"(vl)                   // %[vl]
+        [vl] "=&r"(vl),                  // %[vl]
+        [vl2] "=&r"(vl2)                 // %[vl2]
       : [y0_fraction] "r"(y0_fraction),  // %[y0_fraction]
         [y1_fraction] "r"(y1_fraction)   // %[y1_fraction]
-      : "memory", "cc", "z0", "z1", "z2", "z3", "z4", "p0");
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "p0");
 }
 
 static inline void YUY2ToYRow_SVE_SC(const uint8_t* src_yuy2,
@@ -5000,32 +5043,52 @@ static inline void MirrorSplitUVRow_SVE_SC(const uint8_t* src_uv,
                                            uint8_t* dst_v,
                                            int width) STREAMING_COMPATIBLE {
   int vl;
+  int vl2;
   int w_m1;
   src_uv += (ptrdiff_t)width * 2;
   asm volatile(
       "cntb     %x[vl]                                  \n"
+      "lsl      %w[vl2], %w[vl], #1                     \n"
       "ptrue    p0.b                                    \n"
-      "subs     %w[width], %w[width], %w[vl]            \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
       "b.lt     2f                                      \n"
 
-      "sub      %[src_uv], %[src_uv], %x[vl], lsl #1    \n"
+      "sub      %[src_uv], %[src_uv], %x[vl2], lsl #1   \n"
       "1:                                               \n"
       "ld2b     {z0.b, z1.b}, p0/z, [%[src_uv]]         \n"
+      "ld2b     {z2.b, z3.b}, p0/z, [%[src_uv], #2, mul vl] \n"
+      "sub      %[src_uv], %[src_uv], %x[vl2], lsl #1   \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "rev      z0.b, z0.b                              \n"
+      "rev      z1.b, z1.b                              \n"
+      "rev      z2.b, z2.b                              \n"
+      "rev      z3.b, z3.b                              \n"
+      "st1b     {z2.b}, p0, [%[dst_u], #0, mul vl]      \n"
+      "st1b     {z0.b}, p0, [%[dst_u], #1, mul vl]      \n"
+      "st1b     {z3.b}, p0, [%[dst_v], #0, mul vl]      \n"
+      "st1b     {z1.b}, p0, [%[dst_v], #1, mul vl]      \n"
+      "incb     %[dst_u], all, mul #2                   \n"
+      "incb     %[dst_v], all, mul #2                   \n"
+      "b.ge     1b                                      \n"
+      "add      %[src_uv], %[src_uv], %x[vl2], lsl #1   \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl2]           \n"
+      "b.le     99f                                     \n"
+      "cmp      %w[width], %w[vl]                       \n"
+      "b.lt     3f                                      \n"
       "sub      %[src_uv], %[src_uv], %x[vl], lsl #1    \n"
       "subs     %w[width], %w[width], %w[vl]            \n"
+      "ld2b     {z0.b, z1.b}, p0/z, [%[src_uv]]         \n"
       "rev      z0.b, z0.b                              \n"
       "rev      z1.b, z1.b                              \n"
       "st1b     {z0.b}, p0, [%[dst_u]]                  \n"
       "st1b     {z1.b}, p0, [%[dst_v]]                  \n"
       "incb     %[dst_u]                                \n"
       "incb     %[dst_v]                                \n"
-      "b.ge     1b                                      \n"
-      "add      %[src_uv], %[src_uv], %x[vl], lsl #1    \n"
+      "b.eq     99f                                     \n"
 
-      "2:                                               \n"
-      "adds     %w[width], %w[width], %w[vl]            \n"
-      "b.le     99f                                     \n"
-
+      "3:                                               \n"
       "sub      %[src_uv], %[src_uv], %w[width], sxtw #1 \n"
       "whilelt  p0.b, wzr, %w[width]                    \n"
       "sub      %w[w_m1], %w[width], #1                 \n"
@@ -5042,9 +5105,10 @@ static inline void MirrorSplitUVRow_SVE_SC(const uint8_t* src_uv,
         [dst_v] "+r"(dst_v),    // %[dst_v]
         [width] "+r"(width),    // %[width]
         [vl] "=&r"(vl),         // %[vl]
+        [vl2] "=&r"(vl2),       // %[vl2]
         [w_m1] "=&r"(w_m1)      // %[w_m1]
       :
-      : "memory", "cc", "z0", "z1", "z2", "p0");
+      : "memory", "cc", "z0", "z1", "z2", "z3", "p0");
 }
 
 static inline void ARGBMirrorRow_SVE_SC(const uint8_t* src_argb,
@@ -5112,33 +5176,52 @@ static inline void RGB24MirrorRow_SVE_SC(const uint8_t* src_rgb24,
                                          uint8_t* dst_rgb24,
                                          int width) STREAMING_COMPATIBLE {
   int vl;
+  int vl2;
   int vl3;
   int w_m1;
   src_rgb24 += (ptrdiff_t)width * 3;
   asm volatile(
       "cntb     %x[vl]                                  \n"
+      "lsl      %w[vl2], %w[vl], #1                     \n"
       "add      %x[vl3], %x[vl], %x[vl], lsl #1         \n"
       "ptrue    p0.b                                    \n"
-      "subs     %w[width], %w[width], %w[vl]            \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
       "b.lt     2f                                      \n"
 
-      "sub      %[src_rgb24], %[src_rgb24], %x[vl3]     \n"
+      "sub      %[src_rgb24], %[src_rgb24], %x[vl3], lsl #1 \n"
       "1:                                               \n"
       "ld3b     {z0.b, z1.b, z2.b}, p0/z, [%[src_rgb24]] \n"
+      "ld3b     {z3.b, z4.b, z5.b}, p0/z, [%[src_rgb24], #3, mul vl] \n"
+      "sub      %[src_rgb24], %[src_rgb24], %x[vl3], lsl #1 \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "rev      z0.b, z0.b                              \n"
+      "rev      z1.b, z1.b                              \n"
+      "rev      z2.b, z2.b                              \n"
+      "rev      z3.b, z3.b                              \n"
+      "rev      z4.b, z4.b                              \n"
+      "rev      z5.b, z5.b                              \n"
+      "st3b     {z3.b, z4.b, z5.b}, p0, [%[dst_rgb24]]  \n"
+      "st3b     {z0.b, z1.b, z2.b}, p0, [%[dst_rgb24], #3, mul vl] \n"
+      "add      %[dst_rgb24], %[dst_rgb24], %x[vl3], lsl #1 \n"
+      "b.ge     1b                                      \n"
+      "add      %[src_rgb24], %[src_rgb24], %x[vl3], lsl #1 \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl2]           \n"
+      "b.le     99f                                     \n"
+      "cmp      %w[width], %w[vl]                       \n"
+      "b.lt     3f                                      \n"
       "sub      %[src_rgb24], %[src_rgb24], %x[vl3]     \n"
       "subs     %w[width], %w[width], %w[vl]            \n"
+      "ld3b     {z0.b, z1.b, z2.b}, p0/z, [%[src_rgb24]] \n"
       "rev      z0.b, z0.b                              \n"
       "rev      z1.b, z1.b                              \n"
       "rev      z2.b, z2.b                              \n"
       "st3b     {z0.b, z1.b, z2.b}, p0, [%[dst_rgb24]]  \n"
       "add      %[dst_rgb24], %[dst_rgb24], %x[vl3]     \n"
-      "b.ge     1b                                      \n"
-      "add      %[src_rgb24], %[src_rgb24], %x[vl3]     \n"
+      "b.eq     99f                                     \n"
 
-      "2:                                               \n"
-      "adds     %w[width], %w[width], %w[vl]            \n"
-      "b.le     99f                                     \n"
-
+      "3:                                               \n"
       "add      %w[vl3], %w[width], %w[width], lsl #1   \n"
       "sub      %[src_rgb24], %[src_rgb24], %w[vl3], sxtw \n"
       "whilelt  p0.b, wzr, %w[width]                    \n"
@@ -5155,10 +5238,236 @@ static inline void RGB24MirrorRow_SVE_SC(const uint8_t* src_rgb24,
         [dst_rgb24] "+r"(dst_rgb24),  // %[dst_rgb24]
         [width] "+r"(width),          // %[width]
         [vl] "=&r"(vl),               // %[vl]
+        [vl2] "=&r"(vl2),             // %[vl2]
         [vl3] "=&r"(vl3),             // %[vl3]
         [w_m1] "=&r"(w_m1)            // %[w_m1]
       :
-      : "memory", "cc", "z0", "z1", "z2", "z3", "p0");
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z4", "z5", "p0");
+}
+
+static inline void ARGBCopyAlphaRow_SVE_SC(const uint8_t* src,
+                                           uint8_t* dst,
+                                           int width) STREAMING_COMPATIBLE {
+  uint32_t alpha_mask = 0xff000000u;
+  int vl;
+  int vl2;
+  asm volatile(
+      "cntw     %x[vl]                                  \n"
+      "lsl      %w[vl2], %w[vl], #1                     \n"
+      "dup      z4.s, %w[alpha_mask]                    \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "b.lt     2f                                      \n"
+
+      "ptrue    p0.s                                    \n"
+      "1:                                               \n"
+      "ld1w     {z0.s}, p0/z, [%[src], #0, mul vl]      \n"
+      "ld1w     {z1.s}, p0/z, [%[src], #1, mul vl]      \n"
+      "ld1w     {z2.s}, p0/z, [%[dst], #0, mul vl]      \n"
+      "ld1w     {z3.s}, p0/z, [%[dst], #1, mul vl]      \n"
+      "incb     %[src], all, mul #2                     \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "bsl      z0.d, z0.d, z2.d, z4.d                  \n"
+      "bsl      z1.d, z1.d, z3.d, z4.d                  \n"
+      "st1w     {z0.s}, p0, [%[dst], #0, mul vl]        \n"
+      "st1w     {z1.s}, p0, [%[dst], #1, mul vl]        \n"
+      "incb     %[dst], all, mul #2                     \n"
+      "b.ge     1b                                      \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl2]           \n"
+      "b.le     99f                                     \n"
+
+      "3:                                               \n"
+      "whilelt  p0.s, wzr, %w[width]                    \n"
+      "ld1w     {z0.s}, p0/z, [%[src]]                  \n"
+      "ld1w     {z2.s}, p0/z, [%[dst]]                  \n"
+      "incb     %[src]                                  \n"
+      "subs     %w[width], %w[width], %w[vl]            \n"
+      "bsl      z0.d, z0.d, z2.d, z4.d                  \n"
+      "st1w     {z0.s}, p0, [%[dst]]                    \n"
+      "incb     %[dst]                                  \n"
+      "b.gt     3b                                      \n"
+
+      "99:                                              \n"
+      : [src] "+r"(src),                // %[src]
+        [dst] "+r"(dst),                // %[dst]
+        [width] "+r"(width),            // %[width]
+        [vl] "=&r"(vl),                 // %[vl]
+        [vl2] "=&r"(vl2)                // %[vl2]
+      : [alpha_mask] "r"(alpha_mask)    // %[alpha_mask]
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z4", "p0");
+}
+
+static inline void ARGBGrayRow_SVE_SC(const uint8_t* src_argb,
+                                      uint8_t* dst_argb,
+                                      int width) STREAMING_COMPATIBLE {
+  uint32_t coeffs = 29u | (150u << 8) | (77u << 16);
+  uint32_t round_const = 128u;
+  uint32_t rep_const = 0x00010101u;
+  uint32_t alpha_mask = 0xff000000u;
+  int vl;
+  int vl2;
+  asm volatile(
+      "cntw     %x[vl]                                  \n"
+      "lsl      %w[vl2], %w[vl], #1                     \n"
+      "dup      z4.s, %w[coeffs]                        \n"
+      "dup      z5.s, %w[round_const]                   \n"
+      "dup      z6.s, %w[rep_const]                     \n"
+      "dup      z7.s, %w[alpha_mask]                    \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "b.lt     2f                                      \n"
+
+      "ptrue    p0.s                                    \n"
+      "1:                                               \n"
+      "ld1w     {z0.s}, p0/z, [%[src_argb], #0, mul vl] \n"
+      "ld1w     {z1.s}, p0/z, [%[src_argb], #1, mul vl] \n"
+      "incb     %[src_argb], all, mul #2                \n"
+      "mov      z2.d, z5.d                              \n"
+      "mov      z3.d, z5.d                              \n"
+      "udot     z2.s, z0.b, z4.b                        \n"
+      "udot     z3.s, z1.b, z4.b                        \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "lsr      z2.s, z2.s, #8                          \n"
+      "lsr      z3.s, z3.s, #8                          \n"
+      "mul      z2.s, p0/m, z2.s, z6.s                  \n"
+      "mul      z3.s, p0/m, z3.s, z6.s                  \n"
+      "bsl      z0.d, z0.d, z2.d, z7.d                  \n"
+      "bsl      z1.d, z1.d, z3.d, z7.d                  \n"
+      "st1w     {z0.s}, p0, [%[dst_argb], #0, mul vl]   \n"
+      "st1w     {z1.s}, p0, [%[dst_argb], #1, mul vl]   \n"
+      "incb     %[dst_argb], all, mul #2                \n"
+      "b.ge     1b                                      \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl2]           \n"
+      "b.le     99f                                     \n"
+
+      "3:                                               \n"
+      "whilelt  p0.s, wzr, %w[width]                    \n"
+      "ld1w     {z0.s}, p0/z, [%[src_argb]]             \n"
+      "incb     %[src_argb]                             \n"
+      "mov      z2.d, z5.d                              \n"
+      "udot     z2.s, z0.b, z4.b                        \n"
+      "subs     %w[width], %w[width], %w[vl]            \n"
+      "lsr      z2.s, z2.s, #8                          \n"
+      "mul      z2.s, p0/m, z2.s, z6.s                  \n"
+      "bsl      z0.d, z0.d, z2.d, z7.d                  \n"
+      "st1w     {z0.s}, p0, [%[dst_argb]]               \n"
+      "incb     %[dst_argb]                             \n"
+      "b.gt     3b                                      \n"
+
+      "99:                                              \n"
+      : [src_argb] "+r"(src_argb),      // %[src_argb]
+        [dst_argb] "+r"(dst_argb),      // %[dst_argb]
+        [width] "+r"(width),            // %[width]
+        [vl] "=&r"(vl),                 // %[vl]
+        [vl2] "=&r"(vl2)                // %[vl2]
+      : [coeffs] "r"(coeffs),           // %[coeffs]
+        [round_const] "r"(round_const), // %[round_const]
+        [rep_const] "r"(rep_const),     // %[rep_const]
+        [alpha_mask] "r"(alpha_mask)    // %[alpha_mask]
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "p0");
+}
+
+static inline void ARGBSepiaRow_SVE_SC(uint8_t* dst_argb,
+                                       int width) STREAMING_COMPATIBLE {
+  uint32_t coeff_b = 17u | (68u << 8) | (35u << 16);
+  uint32_t coeff_g = 22u | (88u << 8) | (45u << 16);
+  uint32_t coeff_r = 24u | (98u << 8) | (50u << 16);
+  uint32_t alpha_mask = 0xff000000u;
+  int vl;
+  int vl2;
+  asm volatile(
+      "cntw     %x[vl]                                  \n"
+      "lsl      %w[vl2], %w[vl], #1                     \n"
+      "dup      z16.s, %w[coeff_b]                      \n"
+      "dup      z17.s, %w[coeff_g]                      \n"
+      "dup      z18.s, %w[coeff_r]                      \n"
+      "dup      z19.s, %w[alpha_mask]                   \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "b.lt     2f                                      \n"
+
+      "ptrue    p0.s                                    \n"
+      "1:                                               \n"
+      "ld1w     {z0.s}, p0/z, [%[dst_argb], #0, mul vl] \n"
+      "ld1w     {z1.s}, p0/z, [%[dst_argb], #1, mul vl] \n"
+      "mov      z2.s, #0                                \n"
+      "mov      z3.s, #0                                \n"
+      "mov      z4.s, #0                                \n"
+      "mov      z5.s, #0                                \n"
+      "mov      z6.s, #0                                \n"
+      "mov      z7.s, #0                                \n"
+      "udot     z2.s, z0.b, z16.b                       \n"
+      "udot     z3.s, z0.b, z17.b                       \n"
+      "udot     z4.s, z0.b, z18.b                       \n"
+      "udot     z5.s, z1.b, z16.b                       \n"
+      "udot     z6.s, z1.b, z17.b                       \n"
+      "udot     z7.s, z1.b, z18.b                       \n"
+      "subs     %w[width], %w[width], %w[vl2]           \n"
+      "lsr      z2.s, z2.s, #7                          \n"
+      "lsr      z3.s, z3.s, #7                          \n"
+      "lsr      z4.s, z4.s, #7                          \n"
+      "lsr      z5.s, z5.s, #7                          \n"
+      "lsr      z6.s, z6.s, #7                          \n"
+      "lsr      z7.s, z7.s, #7                          \n"
+      "umin     z3.s, z3.s, #255                        \n"
+      "umin     z4.s, z4.s, #255                        \n"
+      "umin     z6.s, z6.s, #255                        \n"
+      "umin     z7.s, z7.s, #255                        \n"
+      "lsl      z3.s, z3.s, #8                          \n"
+      "lsl      z4.s, z4.s, #16                         \n"
+      "lsl      z6.s, z6.s, #8                          \n"
+      "lsl      z7.s, z7.s, #16                         \n"
+      "orr      z2.d, z2.d, z3.d                        \n"
+      "orr      z5.d, z5.d, z6.d                        \n"
+      "orr      z2.d, z2.d, z4.d                        \n"
+      "orr      z5.d, z5.d, z7.d                        \n"
+      "bsl      z0.d, z0.d, z2.d, z19.d                 \n"
+      "bsl      z1.d, z1.d, z5.d, z19.d                 \n"
+      "st1w     {z0.s}, p0, [%[dst_argb], #0, mul vl]   \n"
+      "st1w     {z1.s}, p0, [%[dst_argb], #1, mul vl]   \n"
+      "incb     %[dst_argb], all, mul #2                \n"
+      "b.ge     1b                                      \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl2]           \n"
+      "b.le     99f                                     \n"
+
+      "3:                                               \n"
+      "whilelt  p0.s, wzr, %w[width]                    \n"
+      "ld1w     {z0.s}, p0/z, [%[dst_argb]]             \n"
+      "mov      z2.s, #0                                \n"
+      "mov      z3.s, #0                                \n"
+      "mov      z4.s, #0                                \n"
+      "udot     z2.s, z0.b, z16.b                       \n"
+      "udot     z3.s, z0.b, z17.b                       \n"
+      "udot     z4.s, z0.b, z18.b                       \n"
+      "subs     %w[width], %w[width], %w[vl]            \n"
+      "lsr      z2.s, z2.s, #7                          \n"
+      "lsr      z3.s, z3.s, #7                          \n"
+      "lsr      z4.s, z4.s, #7                          \n"
+      "umin     z3.s, z3.s, #255                        \n"
+      "umin     z4.s, z4.s, #255                        \n"
+      "lsl      z3.s, z3.s, #8                          \n"
+      "lsl      z4.s, z4.s, #16                         \n"
+      "orr      z2.d, z2.d, z3.d                        \n"
+      "orr      z2.d, z2.d, z4.d                        \n"
+      "bsl      z0.d, z0.d, z2.d, z19.d                 \n"
+      "st1w     {z0.s}, p0, [%[dst_argb]]               \n"
+      "incb     %[dst_argb]                             \n"
+      "b.gt     3b                                      \n"
+
+      "99:                                              \n"
+      : [dst_argb] "+r"(dst_argb),     // %[dst_argb]
+        [width] "+r"(width),           // %[width]
+        [vl] "=&r"(vl),                // %[vl]
+        [vl2] "=&r"(vl2)               // %[vl2]
+      : [coeff_b] "r"(coeff_b),        // %[coeff_b]
+        [coeff_g] "r"(coeff_g),        // %[coeff_g]
+        [coeff_r] "r"(coeff_r),        // %[coeff_r]
+        [alpha_mask] "r"(alpha_mask)   // %[alpha_mask]
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z16",
+        "z17", "z18", "z19", "p0");
 }
 
 #endif  // (!defined(LIBYUV_DISABLE_SVE) || (!defined(LIBYUV_DISABLE_SME) &&

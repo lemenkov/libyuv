@@ -1281,6 +1281,36 @@ __arm_locally_streaming void RGB24MirrorRow_SME(const uint8_t* src_rgb24,
 }
 #endif  // HAS_RGB24MIRRORROW_SME
 
+#ifdef HAS_MIRRORROW_16_SME
+__arm_locally_streaming void MirrorRow_16_SME(const uint16_t* src,
+                                              uint16_t* dst,
+                                              int width) {
+  MirrorUVRow_SVE_SC((const uint8_t*)src, (uint8_t*)dst, width);
+}
+#endif  // HAS_MIRRORROW_16_SME
+
+#ifdef HAS_ARGBCOPYALPHAROW_SME
+__arm_locally_streaming void ARGBCopyAlphaRow_SME(const uint8_t* src,
+                                                  uint8_t* dst,
+                                                  int width) {
+  ARGBCopyAlphaRow_SVE_SC(src, dst, width);
+}
+#endif  // HAS_ARGBCOPYALPHAROW_SME
+
+#ifdef HAS_ARGBGRAYROW_SME
+__arm_locally_streaming void ARGBGrayRow_SME(const uint8_t* src_argb,
+                                             uint8_t* dst_argb,
+                                             int width) {
+  ARGBGrayRow_SVE_SC(src_argb, dst_argb, width);
+}
+#endif  // HAS_ARGBGRAYROW_SME
+
+#ifdef HAS_ARGBSEPIAROW_SME
+__arm_locally_streaming void ARGBSepiaRow_SME(uint8_t* dst_argb, int width) {
+  ARGBSepiaRow_SVE_SC(dst_argb, width);
+}
+#endif  // HAS_ARGBSEPIAROW_SME
+
 #if defined(__clang__)
 #pragma clang attribute pop
 #elif defined(__GNUC__)

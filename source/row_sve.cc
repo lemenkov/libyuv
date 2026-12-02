@@ -813,6 +813,30 @@ void RGB24MirrorRow_SVE2(const uint8_t* src_rgb24,
 }
 #endif  // HAS_RGB24MIRRORROW_SVE2
 
+#ifdef HAS_MIRRORROW_16_SVE2
+void MirrorRow_16_SVE2(const uint16_t* src, uint16_t* dst, int width) {
+  MirrorUVRow_SVE_SC((const uint8_t*)src, (uint8_t*)dst, width);
+}
+#endif  // HAS_MIRRORROW_16_SVE2
+
+#ifdef HAS_ARGBCOPYALPHAROW_SVE2
+void ARGBCopyAlphaRow_SVE2(const uint8_t* src, uint8_t* dst, int width) {
+  ARGBCopyAlphaRow_SVE_SC(src, dst, width);
+}
+#endif  // HAS_ARGBCOPYALPHAROW_SVE2
+
+#ifdef HAS_ARGBGRAYROW_SVE2
+void ARGBGrayRow_SVE2(const uint8_t* src_argb, uint8_t* dst_argb, int width) {
+  ARGBGrayRow_SVE_SC(src_argb, dst_argb, width);
+}
+#endif  // HAS_ARGBGRAYROW_SVE2
+
+#ifdef HAS_ARGBSEPIAROW_SVE2
+void ARGBSepiaRow_SVE2(uint8_t* dst_argb, int width) {
+  ARGBSepiaRow_SVE_SC(dst_argb, width);
+}
+#endif  // HAS_ARGBSEPIAROW_SVE2
+
 #if defined(__clang__)
 #pragma clang attribute pop
 #elif defined(__GNUC__)

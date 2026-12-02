@@ -2516,6 +2516,181 @@ static __inline void StoreARGB_HVX(uint8_t* dst_argb,
   }
 }
 
+// Loads up to 128 uint16_t elements (256 bytes) into two HVX vectors,
+// zero-filling any lanes past count.
+static __inline void LoadU16x2_HVX(const uint16_t* src,
+                                   int count,
+                                   HVX_Vector* v0,
+                                   HVX_Vector* v1) {
+  int bytes = count * 2;
+  *v0 = vloadu_partial_zero(src, bytes > 128 ? 128 : bytes);
+  *v1 = bytes > 128
+            ? vloadu_partial_zero((const uint8_t*)src + 128, bytes - 128)
+            : Q6_V_vzero();
+}
+
+// Computes 16 bit B, G and R (8.6 fixed point, before the final shift) for
+// 128 pixels from 16 bit Y (y0 = pixels 0..63, y1 = pixels 64..127) and
+// 8 bit U, V.  _lo holds the even pixels and _hi the odd pixels.
+static __inline void Yuv16ToRgb16_HVX(HVX_Vector y0,
+                                      HVX_Vector y1,
+                                      HVX_Vector u,
+                                      HVX_Vector v,
+                                      HVX_Vector* b_lo,
+                                      HVX_Vector* b_hi,
+                                      HVX_Vector* g_lo,
+                                      HVX_Vector* g_hi,
+                                      HVX_Vector* r_lo,
+                                      HVX_Vector* r_hi,
+                                      const struct YuvConstants* yuvconstants) {
+  uint8_t ub = yuvconstants->kUVToB[0];
+  uint8_t ug = yuvconstants->kUVToG[0];
+  uint8_t vg = yuvconstants->kUVToG[1];
+  uint8_t vr = yuvconstants->kUVToR[1];
+  uint16_t yg = (uint16_t)yuvconstants->kYToRgb[0];
+  int16_t yb = yuvconstants->kYBiasToRgb[0];
+
+  uint32_t yg32 = ((uint32_t)yg << 16) | yg;
+  HVX_Vector v_yb = Q6_Vh_vsplat_R(yb);
+  HVX_Vector v_ub = Q6_Vb_vsplat_R(ub);
+  HVX_Vector v_ug = Q6_Vb_vsplat_R(ug);
+  HVX_Vector v_vg = Q6_Vb_vsplat_R(vg);
+  HVX_Vector v_vr = Q6_Vb_vsplat_R(vr);
+  HVX_Vector v80 = Q6_Vb_vsplat_R(0x80);
+
+  HVX_Vector ui = Q6_Vb_vsub_VbVb(u, v80);
+  HVX_Vector vi = Q6_Vb_vsub_VbVb(v, v80);
+
+  HVX_VectorPair y_eo = Q6_W_vdeal_VVR(y1, y0, -2);
+  HVX_VectorPair p_even = Q6_Wuw_vmpy_VuhRuh(Q6_V_lo_W(y_eo), yg32);
+  HVX_VectorPair p_odd = Q6_Wuw_vmpy_VuhRuh(Q6_V_hi_W(y_eo), yg32);
+  HVX_Vector y1_lo = Q6_Vh_vadd_VhVh(
+      Q6_Vh_vshuffo_VhVh(Q6_V_hi_W(p_even), Q6_V_lo_W(p_even)), v_yb);
+  HVX_Vector y1_hi = Q6_Vh_vadd_VhVh(
+      Q6_Vh_vshuffo_VhVh(Q6_V_hi_W(p_odd), Q6_V_lo_W(p_odd)), v_yb);
+
+  HVX_VectorPair b_uv = Q6_Wh_vmpy_VubVb(v_ub, ui);
+  *b_lo = Q6_Vh_vadd_VhVh_sat(y1_lo, Q6_V_lo_W(b_uv));
+  *b_hi = Q6_Vh_vadd_VhVh_sat(y1_hi, Q6_V_hi_W(b_uv));
+
+  HVX_VectorPair g_uv =
+      Q6_Wh_vmpyacc_WhVubVb(Q6_Wh_vmpy_VubVb(v_ug, ui), v_vg, vi);
+  *g_lo = Q6_Vh_vsub_VhVh_sat(y1_lo, Q6_V_lo_W(g_uv));
+  *g_hi = Q6_Vh_vsub_VhVh_sat(y1_hi, Q6_V_hi_W(g_uv));
+
+  HVX_VectorPair r_uv = Q6_Wh_vmpy_VubVb(v_vr, vi);
+  *r_lo = Q6_Vh_vadd_VhVh_sat(y1_lo, Q6_V_lo_W(r_uv));
+  *r_hi = Q6_Vh_vadd_VhVh_sat(y1_hi, Q6_V_hi_W(r_uv));
+}
+
+static __inline void Yuv16ToRgb_HVX(HVX_Vector y0,
+                                    HVX_Vector y1,
+                                    HVX_Vector u,
+                                    HVX_Vector v,
+                                    HVX_Vector* b_out,
+                                    HVX_Vector* g_out,
+                                    HVX_Vector* r_out,
+                                    const struct YuvConstants* yuvconstants) {
+  HVX_Vector b_lo, b_hi, g_lo, g_hi, r_lo, r_hi;
+  Yuv16ToRgb16_HVX(y0, y1, u, v, &b_lo, &b_hi, &g_lo, &g_hi, &r_lo, &r_hi,
+                   yuvconstants);
+  *b_out = Q6_Vub_vsat_VhVh(Q6_Vh_vasr_VhR(b_hi, 6), Q6_Vh_vasr_VhR(b_lo, 6));
+  *g_out = Q6_Vub_vsat_VhVh(Q6_Vh_vasr_VhR(g_hi, 6), Q6_Vh_vasr_VhR(g_lo, 6));
+  *r_out = Q6_Vub_vsat_VhVh(Q6_Vh_vasr_VhR(r_hi, 6), Q6_Vh_vasr_VhR(r_lo, 6));
+}
+
+// vrdelta control vectors to pack 32 4-byte lanes into 32 RGB24 pixels
+// (96 bytes) starting at output byte 0, 96, 64 or 32, wrapping at 128
+// (out[(start + 3*i + c) & 127] = in[4*i + c] for c = 0..2).
+static const uint8_t kARGBToRGB24Ctrl0[128] __attribute__((aligned(128))) = {
+    0x00, 0x00, 0x00, 0x04, 0x01, 0x03, 0x08, 0x0b, 0x02, 0x04, 0x06, 0x06,
+    0x11, 0x11, 0x16, 0x15, 0x04, 0x04, 0x08, 0x08, 0x0d, 0x0f, 0x0c, 0x0b,
+    0x22, 0x20, 0x22, 0x22, 0x2d, 0x29, 0x2a, 0x29, 0x08, 0x08, 0x08, 0x0c,
+    0x11, 0x13, 0x10, 0x13, 0x1a, 0x1c, 0x1e, 0x1e, 0x19, 0x19, 0x16, 0x15,
+    0x44, 0x44, 0x40, 0x40, 0x45, 0x47, 0x44, 0x43, 0x5a, 0x58, 0x52, 0x52,
+    0x55, 0x51, 0x52, 0x51, 0x10, 0x10, 0x10, 0x14, 0x11, 0x13, 0x18, 0x1b,
+    0x22, 0x24, 0x26, 0x26, 0x21, 0x21, 0x26, 0x25, 0x34, 0x34, 0x38, 0x38,
+    0x3d, 0x3f, 0x3c, 0x3b, 0x32, 0x30, 0x32, 0x32, 0x2d, 0x29, 0x2a, 0x29,
+    0x08, 0x08, 0x08, 0x0c, 0x01, 0x03, 0x00, 0x03, 0x0a, 0x0c, 0x0e, 0x0e,
+    0x09, 0x09, 0x06, 0x05, 0x34, 0x34, 0x30, 0x30, 0x25, 0x27, 0x24, 0x23,
+    0x2a, 0x28, 0x22, 0x22, 0x25, 0x21, 0x22, 0x21,
+};
+static const uint8_t kARGBToRGB24Ctrl96[128] __attribute__((aligned(128))) = {
+    0x20, 0x20, 0x20, 0x24, 0x21, 0x23, 0x28, 0x2b, 0x22, 0x24, 0x26, 0x26,
+    0x31, 0x31, 0x36, 0x35, 0x44, 0x44, 0x48, 0x48, 0x4d, 0x4f, 0x4c, 0x4b,
+    0x42, 0x40, 0x42, 0x42, 0x4d, 0x49, 0x4a, 0x49, 0x68, 0x68, 0x68, 0x6c,
+    0x71, 0x73, 0x70, 0x73, 0x7a, 0x7c, 0x7e, 0x7e, 0x79, 0x79, 0x76, 0x75,
+    0x64, 0x64, 0x60, 0x60, 0x65, 0x67, 0x64, 0x63, 0x5a, 0x58, 0x52, 0x52,
+    0x55, 0x51, 0x52, 0x51, 0x10, 0x10, 0x10, 0x14, 0x11, 0x13, 0x18, 0x1b,
+    0x02, 0x04, 0x06, 0x06, 0x01, 0x01, 0x06, 0x05, 0x14, 0x14, 0x18, 0x18,
+    0x1d, 0x1f, 0x1c, 0x1b, 0x12, 0x10, 0x12, 0x12, 0x0d, 0x09, 0x0a, 0x09,
+    0x68, 0x68, 0x68, 0x6c, 0x61, 0x63, 0x60, 0x63, 0x4a, 0x4c, 0x4e, 0x4e,
+    0x49, 0x49, 0x46, 0x45, 0x54, 0x54, 0x50, 0x50, 0x45, 0x47, 0x44, 0x43,
+    0x4a, 0x48, 0x42, 0x42, 0x45, 0x41, 0x42, 0x41,
+};
+static const uint8_t kARGBToRGB24Ctrl64[128] __attribute__((aligned(128))) = {
+    0x40, 0x40, 0x40, 0x44, 0x41, 0x43, 0x48, 0x4b, 0x42, 0x44, 0x46, 0x46,
+    0x51, 0x51, 0x56, 0x55, 0x44, 0x44, 0x48, 0x48, 0x4d, 0x4f, 0x4c, 0x4b,
+    0x62, 0x60, 0x62, 0x62, 0x6d, 0x69, 0x6a, 0x69, 0x08, 0x08, 0x08, 0x0c,
+    0x11, 0x13, 0x10, 0x13, 0x1a, 0x1c, 0x1e, 0x1e, 0x19, 0x19, 0x16, 0x15,
+    0x04, 0x04, 0x00, 0x00, 0x05, 0x07, 0x04, 0x03, 0x1a, 0x18, 0x12, 0x12,
+    0x15, 0x11, 0x12, 0x11, 0x50, 0x50, 0x50, 0x54, 0x51, 0x53, 0x58, 0x5b,
+    0x62, 0x64, 0x66, 0x66, 0x61, 0x61, 0x66, 0x65, 0x74, 0x74, 0x78, 0x78,
+    0x7d, 0x7f, 0x7c, 0x7b, 0x72, 0x70, 0x72, 0x72, 0x6d, 0x69, 0x6a, 0x69,
+    0x48, 0x48, 0x48, 0x4c, 0x41, 0x43, 0x40, 0x43, 0x4a, 0x4c, 0x4e, 0x4e,
+    0x49, 0x49, 0x46, 0x45, 0x34, 0x34, 0x30, 0x30, 0x25, 0x27, 0x24, 0x23,
+    0x2a, 0x28, 0x22, 0x22, 0x25, 0x21, 0x22, 0x21,
+};
+static const uint8_t kARGBToRGB24Ctrl32[128] __attribute__((aligned(128))) = {
+    0x20, 0x20, 0x20, 0x24, 0x21, 0x23, 0x28, 0x2b, 0x22, 0x24, 0x26, 0x26,
+    0x31, 0x31, 0x36, 0x35, 0x04, 0x04, 0x08, 0x08, 0x0d, 0x0f, 0x0c, 0x0b,
+    0x02, 0x00, 0x02, 0x02, 0x0d, 0x09, 0x0a, 0x09, 0x28, 0x28, 0x28, 0x2c,
+    0x31, 0x33, 0x30, 0x33, 0x3a, 0x3c, 0x3e, 0x3e, 0x39, 0x39, 0x36, 0x35,
+    0x24, 0x24, 0x20, 0x20, 0x25, 0x27, 0x24, 0x23, 0x1a, 0x18, 0x12, 0x12,
+    0x15, 0x11, 0x12, 0x11, 0x50, 0x50, 0x50, 0x54, 0x51, 0x53, 0x58, 0x5b,
+    0x42, 0x44, 0x46, 0x46, 0x41, 0x41, 0x46, 0x45, 0x14, 0x14, 0x18, 0x18,
+    0x1d, 0x1f, 0x1c, 0x1b, 0x12, 0x10, 0x12, 0x12, 0x0d, 0x09, 0x0a, 0x09,
+    0x28, 0x28, 0x28, 0x2c, 0x21, 0x23, 0x20, 0x23, 0x0a, 0x0c, 0x0e, 0x0e,
+    0x09, 0x09, 0x06, 0x05, 0x14, 0x14, 0x10, 0x10, 0x05, 0x07, 0x04, 0x03,
+    0x0a, 0x08, 0x02, 0x02, 0x05, 0x01, 0x02, 0x01,
+};
+
+// Stores up to 128 3-byte pixels in memory order [b, g, r].
+static __inline void StoreRGB24_HVX(uint8_t* dst_rgb24,
+                                    HVX_Vector b,
+                                    HVX_Vector g,
+                                    HVX_Vector r,
+                                    int w) {
+  HVX_Vector v_ctrl0 = vloada(kARGBToRGB24Ctrl0);
+  HVX_Vector v_ctrl1 = vloada(kARGBToRGB24Ctrl96);
+  HVX_Vector v_ctrl2 = vloada(kARGBToRGB24Ctrl64);
+  HVX_Vector v_ctrl3 = vloada(kARGBToRGB24Ctrl32);
+  HVX_VectorPred q96 = Q6_Q_vsetq_R(96);
+  HVX_VectorPred q64 = Q6_Q_vsetq_R(64);
+  HVX_VectorPred q32 = Q6_Q_vsetq_R(32);
+  HVX_VectorPair br = Q6_W_vshuff_VVR(r, b, -1);
+  HVX_VectorPair gx = Q6_W_vshuff_VVR(g, g, -1);
+  HVX_VectorPair p01 = Q6_W_vshuff_VVR(Q6_V_lo_W(gx), Q6_V_lo_W(br), -1);
+  HVX_VectorPair p23 = Q6_W_vshuff_VVR(Q6_V_hi_W(gx), Q6_V_hi_W(br), -1);
+  // Pack each 32 pixels of BGRX to 96 bytes of BGR, rotated so that
+  // consecutive vectors can be combined with a mux.
+  HVX_Vector p0 = Q6_V_vrdelta_VV(Q6_V_lo_W(p01), v_ctrl0);
+  HVX_Vector p1 = Q6_V_vrdelta_VV(Q6_V_hi_W(p01), v_ctrl1);
+  HVX_Vector p2 = Q6_V_vrdelta_VV(Q6_V_lo_W(p23), v_ctrl2);
+  HVX_Vector p3 = Q6_V_vrdelta_VV(Q6_V_hi_W(p23), v_ctrl3);
+  int dst_bytes = w * 3;
+  vstoreu_partial(dst_rgb24, Q6_V_vmux_QVV(q96, p0, p1),
+                  dst_bytes > 128 ? 128 : dst_bytes);
+  if (dst_bytes > 128) {
+    vstoreu_partial(dst_rgb24 + 128, Q6_V_vmux_QVV(q64, p1, p2),
+                    dst_bytes > 256 ? 128 : dst_bytes - 128);
+  }
+  if (dst_bytes > 256) {
+    vstoreu_partial(dst_rgb24 + 256, Q6_V_vmux_QVV(q32, p2, p3),
+                    dst_bytes - 256);
+  }
+}
+
 void I444ToARGBRow_HVX(const uint8_t* src_y,
                        const uint8_t* src_u,
                        const uint8_t* src_v,
@@ -2721,6 +2896,504 @@ void NV21ToARGBRow_HVX(const uint8_t* src_y,
     width -= 128;
   }
 }
+
+#ifdef HAS_I444TORGB24ROW_HVX
+void I444ToRGB24Row_HVX(const uint8_t* src_y,
+                        const uint8_t* src_u,
+                        const uint8_t* src_v,
+                        uint8_t* dst_rgb24,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    HVX_Vector y = vloadu_partial_zero(src_y, w);
+    HVX_Vector u = vloadu_partial_zero(src_u, w);
+    HVX_Vector v = vloadu_partial_zero(src_v, w);
+    HVX_Vector b, g, r;
+    YuvToRgb_HVX(y, u, v, &b, &g, &r, yuvconstants);
+    StoreRGB24_HVX(dst_rgb24, b, g, r, w);
+    src_y += 128;
+    src_u += 128;
+    src_v += 128;
+    dst_rgb24 += 384;
+    width -= 128;
+  }
+}
+#endif  // HAS_I444TORGB24ROW_HVX
+
+#ifdef HAS_I422TORGB24ROW_HVX
+void I422ToRGB24Row_HVX(const uint8_t* src_y,
+                        const uint8_t* src_u,
+                        const uint8_t* src_v,
+                        uint8_t* dst_rgb24,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_w = (w + 1) >> 1;
+    HVX_Vector y = vloadu_partial_zero(src_y, w);
+    HVX_Vector u_sub = vloadu_partial_zero(src_u, uv_w);
+    HVX_Vector v_sub = vloadu_partial_zero(src_v, uv_w);
+    HVX_Vector u = Q6_V_lo_W(Q6_W_vshuff_VVR(u_sub, u_sub, -1));
+    HVX_Vector v = Q6_V_lo_W(Q6_W_vshuff_VVR(v_sub, v_sub, -1));
+    HVX_Vector b, g, r;
+    YuvToRgb_HVX(y, u, v, &b, &g, &r, yuvconstants);
+    StoreRGB24_HVX(dst_rgb24, b, g, r, w);
+    src_y += 128;
+    src_u += 64;
+    src_v += 64;
+    dst_rgb24 += 384;
+    width -= 128;
+  }
+}
+#endif  // HAS_I422TORGB24ROW_HVX
+
+#ifdef HAS_NV12TORGB24ROW_HVX
+void NV12ToRGB24Row_HVX(const uint8_t* src_y,
+                        const uint8_t* src_uv,
+                        uint8_t* dst_rgb24,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y = vloadu_partial_zero(src_y, w);
+    HVX_Vector uv = vloadu_partial_zero(src_uv, uv_bytes);
+    HVX_Vector u = Q6_Vb_vshuffe_VbVb(uv, uv);
+    HVX_Vector v = Q6_Vb_vshuffo_VbVb(uv, uv);
+    HVX_Vector b, g, r;
+    YuvToRgb_HVX(y, u, v, &b, &g, &r, yuvconstants);
+    StoreRGB24_HVX(dst_rgb24, b, g, r, w);
+    src_y += 128;
+    src_uv += 128;
+    dst_rgb24 += 384;
+    width -= 128;
+  }
+}
+#endif  // HAS_NV12TORGB24ROW_HVX
+
+#ifdef HAS_NV21TORGB24ROW_HVX
+void NV21ToRGB24Row_HVX(const uint8_t* src_y,
+                        const uint8_t* src_vu,
+                        uint8_t* dst_rgb24,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y = vloadu_partial_zero(src_y, w);
+    HVX_Vector vu = vloadu_partial_zero(src_vu, uv_bytes);
+    HVX_Vector v = Q6_Vb_vshuffe_VbVb(vu, vu);
+    HVX_Vector u = Q6_Vb_vshuffo_VbVb(vu, vu);
+    HVX_Vector b, g, r;
+    YuvToRgb_HVX(y, u, v, &b, &g, &r, yuvconstants);
+    StoreRGB24_HVX(dst_rgb24, b, g, r, w);
+    src_y += 128;
+    src_vu += 128;
+    dst_rgb24 += 384;
+    width -= 128;
+  }
+}
+#endif  // HAS_NV21TORGB24ROW_HVX
+
+#ifdef HAS_I210TOARGBROW_HVX
+void I210ToARGBRow_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_argb,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector a = Q6_Vb_vsplat_R(0xff);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 6), Q6_Vuh_vlsr_VuhR(y0, 4));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 6), Q6_Vuh_vlsr_VuhR(y1, 4));
+    HVX_Vector u16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_u, uv_bytes), 2);
+    HVX_Vector v16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_v, uv_bytes), 2);
+    HVX_Vector u = Q6_Vub_vsat_VhVh(u16, u16);
+    HVX_Vector v = Q6_Vub_vsat_VhVh(v16, v16);
+    HVX_Vector b, g, r;
+    Yuv16ToRgb_HVX(y0, y1, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_y += 128;
+    src_u += 64;
+    src_v += 64;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I210TOARGBROW_HVX
+
+#ifdef HAS_I210TOAR30ROW_HVX
+void I210ToAR30Row_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 6), Q6_Vuh_vlsr_VuhR(y0, 4));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 6), Q6_Vuh_vlsr_VuhR(y1, 4));
+    HVX_Vector u16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_u, uv_bytes), 2);
+    HVX_Vector v16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_v, uv_bytes), 2);
+    HVX_Vector u = Q6_Vub_vsat_VhVh(u16, u16);
+    HVX_Vector v = Q6_Vub_vsat_VhVh(v16, v16);
+    HVX_Vector b_lo, b_hi, g_lo, g_hi, r_lo, r_hi;
+    Yuv16ToRgb16_HVX(y0, y1, u, v, &b_lo, &b_hi, &g_lo, &g_hi, &r_lo, &r_hi,
+                     yuvconstants);
+    StoreAR30_HVX(dst_ar30, b_lo, b_hi, g_lo, g_hi, r_lo, r_hi, w);
+    src_y += 128;
+    src_u += 64;
+    src_v += 64;
+    dst_ar30 += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I210TOAR30ROW_HVX
+
+#ifdef HAS_I210ALPHATOARGBROW_HVX
+void I210AlphaToARGBRow_HVX(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            const uint16_t* src_a,
+                            uint8_t* dst_argb,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1, a0, a1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    LoadU16x2_HVX(src_a, w, &a0, &a1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 6), Q6_Vuh_vlsr_VuhR(y0, 4));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 6), Q6_Vuh_vlsr_VuhR(y1, 4));
+    HVX_Vector u16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_u, uv_bytes), 2);
+    HVX_Vector v16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_v, uv_bytes), 2);
+    HVX_Vector u = Q6_Vub_vsat_VhVh(u16, u16);
+    HVX_Vector v = Q6_Vub_vsat_VhVh(v16, v16);
+    HVX_Vector a = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(a1, 2),
+                                         Q6_Vuh_vlsr_VuhR(a0, 2));
+    HVX_Vector b, g, r;
+    Yuv16ToRgb_HVX(y0, y1, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_y += 128;
+    src_u += 64;
+    src_v += 64;
+    src_a += 128;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I210ALPHATOARGBROW_HVX
+
+#ifdef HAS_I410TOARGBROW_HVX
+void I410ToARGBRow_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_argb,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector a = Q6_Vb_vsplat_R(0xff);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    HVX_Vector y0, y1, u0, u1, v0, v1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    LoadU16x2_HVX(src_u, w, &u0, &u1);
+    LoadU16x2_HVX(src_v, w, &v0, &v1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 6), Q6_Vuh_vlsr_VuhR(y0, 4));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 6), Q6_Vuh_vlsr_VuhR(y1, 4));
+    HVX_Vector u = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(u1, 2),
+                                         Q6_Vuh_vlsr_VuhR(u0, 2));
+    HVX_Vector v = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v1, 2),
+                                         Q6_Vuh_vlsr_VuhR(v0, 2));
+    HVX_Vector b, g, r;
+    Yuv16ToRgb_HVX(y0, y1, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_y += 128;
+    src_u += 128;
+    src_v += 128;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I410TOARGBROW_HVX
+
+#ifdef HAS_I410TOAR30ROW_HVX
+void I410ToAR30Row_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    HVX_Vector y0, y1, u0, u1, v0, v1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    LoadU16x2_HVX(src_u, w, &u0, &u1);
+    LoadU16x2_HVX(src_v, w, &v0, &v1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 6), Q6_Vuh_vlsr_VuhR(y0, 4));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 6), Q6_Vuh_vlsr_VuhR(y1, 4));
+    HVX_Vector u = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(u1, 2),
+                                         Q6_Vuh_vlsr_VuhR(u0, 2));
+    HVX_Vector v = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v1, 2),
+                                         Q6_Vuh_vlsr_VuhR(v0, 2));
+    HVX_Vector b_lo, b_hi, g_lo, g_hi, r_lo, r_hi;
+    Yuv16ToRgb16_HVX(y0, y1, u, v, &b_lo, &b_hi, &g_lo, &g_hi, &r_lo, &r_hi,
+                     yuvconstants);
+    StoreAR30_HVX(dst_ar30, b_lo, b_hi, g_lo, g_hi, r_lo, r_hi, w);
+    src_y += 128;
+    src_u += 128;
+    src_v += 128;
+    dst_ar30 += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I410TOAR30ROW_HVX
+
+#ifdef HAS_I410ALPHATOARGBROW_HVX
+void I410AlphaToARGBRow_HVX(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            const uint16_t* src_a,
+                            uint8_t* dst_argb,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    HVX_Vector y0, y1, u0, u1, v0, v1, a0, a1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    LoadU16x2_HVX(src_u, w, &u0, &u1);
+    LoadU16x2_HVX(src_v, w, &v0, &v1);
+    LoadU16x2_HVX(src_a, w, &a0, &a1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 6), Q6_Vuh_vlsr_VuhR(y0, 4));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 6), Q6_Vuh_vlsr_VuhR(y1, 4));
+    HVX_Vector u = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(u1, 2),
+                                         Q6_Vuh_vlsr_VuhR(u0, 2));
+    HVX_Vector v = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v1, 2),
+                                         Q6_Vuh_vlsr_VuhR(v0, 2));
+    HVX_Vector a = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(a1, 2),
+                                         Q6_Vuh_vlsr_VuhR(a0, 2));
+    HVX_Vector b, g, r;
+    Yuv16ToRgb_HVX(y0, y1, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_y += 128;
+    src_u += 128;
+    src_v += 128;
+    src_a += 128;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I410ALPHATOARGBROW_HVX
+
+#ifdef HAS_I212TOARGBROW_HVX
+void I212ToARGBRow_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_argb,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector a = Q6_Vb_vsplat_R(0xff);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 4), Q6_Vuh_vlsr_VuhR(y0, 8));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 4), Q6_Vuh_vlsr_VuhR(y1, 8));
+    HVX_Vector u16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_u, uv_bytes), 4);
+    HVX_Vector v16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_v, uv_bytes), 4);
+    HVX_Vector u = Q6_Vub_vsat_VhVh(u16, u16);
+    HVX_Vector v = Q6_Vub_vsat_VhVh(v16, v16);
+    HVX_Vector b, g, r;
+    Yuv16ToRgb_HVX(y0, y1, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_y += 128;
+    src_u += 64;
+    src_v += 64;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I212TOARGBROW_HVX
+
+#ifdef HAS_I212TOAR30ROW_HVX
+void I212ToAR30Row_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 4), Q6_Vuh_vlsr_VuhR(y0, 8));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 4), Q6_Vuh_vlsr_VuhR(y1, 8));
+    HVX_Vector u16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_u, uv_bytes), 4);
+    HVX_Vector v16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_v, uv_bytes), 4);
+    HVX_Vector u = Q6_Vub_vsat_VhVh(u16, u16);
+    HVX_Vector v = Q6_Vub_vsat_VhVh(v16, v16);
+    HVX_Vector b_lo, b_hi, g_lo, g_hi, r_lo, r_hi;
+    Yuv16ToRgb16_HVX(y0, y1, u, v, &b_lo, &b_hi, &g_lo, &g_hi, &r_lo, &r_hi,
+                     yuvconstants);
+    StoreAR30_HVX(dst_ar30, b_lo, b_hi, g_lo, g_hi, r_lo, r_hi, w);
+    src_y += 128;
+    src_u += 64;
+    src_v += 64;
+    dst_ar30 += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_I212TOAR30ROW_HVX
+
+#ifdef HAS_P210TOARGBROW_HVX
+void P210ToARGBRow_HVX(const uint16_t* src_y,
+                       const uint16_t* src_uv,
+                       uint8_t* dst_argb,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector a = Q6_Vb_vsplat_R(0xff);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_count = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1, uv0, uv1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    LoadU16x2_HVX(src_uv, uv_count, &uv0, &uv1);
+    HVX_Vector uv = Q6_Vb_vpacko_VhVh(uv1, uv0);
+    HVX_Vector u = Q6_Vb_vshuffe_VbVb(uv, uv);
+    HVX_Vector v = Q6_Vb_vshuffo_VbVb(uv, uv);
+    HVX_Vector b, g, r;
+    Yuv16ToRgb_HVX(y0, y1, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_y += 128;
+    src_uv += 128;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_P210TOARGBROW_HVX
+
+#ifdef HAS_P210TOAR30ROW_HVX
+void P210ToAR30Row_HVX(const uint16_t* src_y,
+                       const uint16_t* src_uv,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_count = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1, uv0, uv1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    LoadU16x2_HVX(src_uv, uv_count, &uv0, &uv1);
+    HVX_Vector uv = Q6_Vb_vpacko_VhVh(uv1, uv0);
+    HVX_Vector u = Q6_Vb_vshuffe_VbVb(uv, uv);
+    HVX_Vector v = Q6_Vb_vshuffo_VbVb(uv, uv);
+    HVX_Vector b_lo, b_hi, g_lo, g_hi, r_lo, r_hi;
+    Yuv16ToRgb16_HVX(y0, y1, u, v, &b_lo, &b_hi, &g_lo, &g_hi, &r_lo, &r_hi,
+                     yuvconstants);
+    StoreAR30_HVX(dst_ar30, b_lo, b_hi, g_lo, g_hi, r_lo, r_hi, w);
+    src_y += 128;
+    src_uv += 128;
+    dst_ar30 += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_P210TOAR30ROW_HVX
+
+#ifdef HAS_P410TOARGBROW_HVX
+void P410ToARGBRow_HVX(const uint16_t* src_y,
+                       const uint16_t* src_uv,
+                       uint8_t* dst_argb,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector a = Q6_Vb_vsplat_R(0xff);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = w * 4;
+    HVX_Vector y0, y1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    HVX_Vector uv0 = vloadu_partial_zero(src_uv, uv_bytes > 128 ? 128 : uv_bytes);
+    HVX_Vector uv1 =
+        uv_bytes > 128
+            ? vloadu_partial_zero((const uint8_t*)src_uv + 128,
+                                  uv_bytes > 256 ? 128 : uv_bytes - 128)
+            : Q6_V_vzero();
+    HVX_Vector uv2 =
+        uv_bytes > 256
+            ? vloadu_partial_zero((const uint8_t*)src_uv + 256,
+                                  uv_bytes > 384 ? 128 : uv_bytes - 256)
+            : Q6_V_vzero();
+    HVX_Vector uv3 = uv_bytes > 384
+                         ? vloadu_partial_zero((const uint8_t*)src_uv + 384,
+                                               uv_bytes - 384)
+                         : Q6_V_vzero();
+    HVX_Vector uv01 = Q6_Vb_vpacko_VhVh(uv1, uv0);
+    HVX_Vector uv23 = Q6_Vb_vpacko_VhVh(uv3, uv2);
+    HVX_VectorPair uv_de = Q6_W_vdeal_VVR(uv23, uv01, -1);
+    HVX_Vector u = Q6_V_lo_W(uv_de);
+    HVX_Vector v = Q6_V_hi_W(uv_de);
+    HVX_Vector b, g, r;
+    Yuv16ToRgb_HVX(y0, y1, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_y += 128;
+    src_uv += 256;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_P410TOARGBROW_HVX
+
+#ifdef HAS_P410TOAR30ROW_HVX
+void P410ToAR30Row_HVX(const uint16_t* src_y,
+                       const uint16_t* src_uv,
+                       uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = w * 4;
+    HVX_Vector y0, y1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    HVX_Vector uv0 = vloadu_partial_zero(src_uv, uv_bytes > 128 ? 128 : uv_bytes);
+    HVX_Vector uv1 =
+        uv_bytes > 128
+            ? vloadu_partial_zero((const uint8_t*)src_uv + 128,
+                                  uv_bytes > 256 ? 128 : uv_bytes - 128)
+            : Q6_V_vzero();
+    HVX_Vector uv2 =
+        uv_bytes > 256
+            ? vloadu_partial_zero((const uint8_t*)src_uv + 256,
+                                  uv_bytes > 384 ? 128 : uv_bytes - 256)
+            : Q6_V_vzero();
+    HVX_Vector uv3 = uv_bytes > 384
+                         ? vloadu_partial_zero((const uint8_t*)src_uv + 384,
+                                               uv_bytes - 384)
+                         : Q6_V_vzero();
+    HVX_Vector uv01 = Q6_Vb_vpacko_VhVh(uv1, uv0);
+    HVX_Vector uv23 = Q6_Vb_vpacko_VhVh(uv3, uv2);
+    HVX_VectorPair uv_de = Q6_W_vdeal_VVR(uv23, uv01, -1);
+    HVX_Vector u = Q6_V_lo_W(uv_de);
+    HVX_Vector v = Q6_V_hi_W(uv_de);
+    HVX_Vector b_lo, b_hi, g_lo, g_hi, r_lo, r_hi;
+    Yuv16ToRgb16_HVX(y0, y1, u, v, &b_lo, &b_hi, &g_lo, &g_hi, &r_lo, &r_hi,
+                     yuvconstants);
+    StoreAR30_HVX(dst_ar30, b_lo, b_hi, g_lo, g_hi, r_lo, r_hi, w);
+    src_y += 128;
+    src_uv += 256;
+    dst_ar30 += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_P410TOAR30ROW_HVX
 
 void ARGBToYMatrixRow_HVX(const uint8_t* src_argb,
                           uint8_t* dst_y,
@@ -3146,100 +3819,17 @@ void SplitRGBRow_HVX(const uint8_t* src_rgb,
   }
 }
 
-// vrdelta control vectors to pack 32 4-byte lanes into 32 RGB24 pixels
-// (96 bytes) starting at output byte 0, 96, 64 or 32, wrapping at 128
-// (out[(start + 3*i + c) & 127] = in[4*i + c] for c = 0..2).
-static const uint8_t kARGBToRGB24Ctrl0[128] __attribute__((aligned(128))) = {
-    0x00, 0x00, 0x00, 0x04, 0x01, 0x03, 0x08, 0x0b, 0x02, 0x04, 0x06, 0x06,
-    0x11, 0x11, 0x16, 0x15, 0x04, 0x04, 0x08, 0x08, 0x0d, 0x0f, 0x0c, 0x0b,
-    0x22, 0x20, 0x22, 0x22, 0x2d, 0x29, 0x2a, 0x29, 0x08, 0x08, 0x08, 0x0c,
-    0x11, 0x13, 0x10, 0x13, 0x1a, 0x1c, 0x1e, 0x1e, 0x19, 0x19, 0x16, 0x15,
-    0x44, 0x44, 0x40, 0x40, 0x45, 0x47, 0x44, 0x43, 0x5a, 0x58, 0x52, 0x52,
-    0x55, 0x51, 0x52, 0x51, 0x10, 0x10, 0x10, 0x14, 0x11, 0x13, 0x18, 0x1b,
-    0x22, 0x24, 0x26, 0x26, 0x21, 0x21, 0x26, 0x25, 0x34, 0x34, 0x38, 0x38,
-    0x3d, 0x3f, 0x3c, 0x3b, 0x32, 0x30, 0x32, 0x32, 0x2d, 0x29, 0x2a, 0x29,
-    0x08, 0x08, 0x08, 0x0c, 0x01, 0x03, 0x00, 0x03, 0x0a, 0x0c, 0x0e, 0x0e,
-    0x09, 0x09, 0x06, 0x05, 0x34, 0x34, 0x30, 0x30, 0x25, 0x27, 0x24, 0x23,
-    0x2a, 0x28, 0x22, 0x22, 0x25, 0x21, 0x22, 0x21,
-};
-static const uint8_t kARGBToRGB24Ctrl96[128] __attribute__((aligned(128))) = {
-    0x20, 0x20, 0x20, 0x24, 0x21, 0x23, 0x28, 0x2b, 0x22, 0x24, 0x26, 0x26,
-    0x31, 0x31, 0x36, 0x35, 0x44, 0x44, 0x48, 0x48, 0x4d, 0x4f, 0x4c, 0x4b,
-    0x42, 0x40, 0x42, 0x42, 0x4d, 0x49, 0x4a, 0x49, 0x68, 0x68, 0x68, 0x6c,
-    0x71, 0x73, 0x70, 0x73, 0x7a, 0x7c, 0x7e, 0x7e, 0x79, 0x79, 0x76, 0x75,
-    0x64, 0x64, 0x60, 0x60, 0x65, 0x67, 0x64, 0x63, 0x5a, 0x58, 0x52, 0x52,
-    0x55, 0x51, 0x52, 0x51, 0x10, 0x10, 0x10, 0x14, 0x11, 0x13, 0x18, 0x1b,
-    0x02, 0x04, 0x06, 0x06, 0x01, 0x01, 0x06, 0x05, 0x14, 0x14, 0x18, 0x18,
-    0x1d, 0x1f, 0x1c, 0x1b, 0x12, 0x10, 0x12, 0x12, 0x0d, 0x09, 0x0a, 0x09,
-    0x68, 0x68, 0x68, 0x6c, 0x61, 0x63, 0x60, 0x63, 0x4a, 0x4c, 0x4e, 0x4e,
-    0x49, 0x49, 0x46, 0x45, 0x54, 0x54, 0x50, 0x50, 0x45, 0x47, 0x44, 0x43,
-    0x4a, 0x48, 0x42, 0x42, 0x45, 0x41, 0x42, 0x41,
-};
-static const uint8_t kARGBToRGB24Ctrl64[128] __attribute__((aligned(128))) = {
-    0x40, 0x40, 0x40, 0x44, 0x41, 0x43, 0x48, 0x4b, 0x42, 0x44, 0x46, 0x46,
-    0x51, 0x51, 0x56, 0x55, 0x44, 0x44, 0x48, 0x48, 0x4d, 0x4f, 0x4c, 0x4b,
-    0x62, 0x60, 0x62, 0x62, 0x6d, 0x69, 0x6a, 0x69, 0x08, 0x08, 0x08, 0x0c,
-    0x11, 0x13, 0x10, 0x13, 0x1a, 0x1c, 0x1e, 0x1e, 0x19, 0x19, 0x16, 0x15,
-    0x04, 0x04, 0x00, 0x00, 0x05, 0x07, 0x04, 0x03, 0x1a, 0x18, 0x12, 0x12,
-    0x15, 0x11, 0x12, 0x11, 0x50, 0x50, 0x50, 0x54, 0x51, 0x53, 0x58, 0x5b,
-    0x62, 0x64, 0x66, 0x66, 0x61, 0x61, 0x66, 0x65, 0x74, 0x74, 0x78, 0x78,
-    0x7d, 0x7f, 0x7c, 0x7b, 0x72, 0x70, 0x72, 0x72, 0x6d, 0x69, 0x6a, 0x69,
-    0x48, 0x48, 0x48, 0x4c, 0x41, 0x43, 0x40, 0x43, 0x4a, 0x4c, 0x4e, 0x4e,
-    0x49, 0x49, 0x46, 0x45, 0x34, 0x34, 0x30, 0x30, 0x25, 0x27, 0x24, 0x23,
-    0x2a, 0x28, 0x22, 0x22, 0x25, 0x21, 0x22, 0x21,
-};
-static const uint8_t kARGBToRGB24Ctrl32[128] __attribute__((aligned(128))) = {
-    0x20, 0x20, 0x20, 0x24, 0x21, 0x23, 0x28, 0x2b, 0x22, 0x24, 0x26, 0x26,
-    0x31, 0x31, 0x36, 0x35, 0x04, 0x04, 0x08, 0x08, 0x0d, 0x0f, 0x0c, 0x0b,
-    0x02, 0x00, 0x02, 0x02, 0x0d, 0x09, 0x0a, 0x09, 0x28, 0x28, 0x28, 0x2c,
-    0x31, 0x33, 0x30, 0x33, 0x3a, 0x3c, 0x3e, 0x3e, 0x39, 0x39, 0x36, 0x35,
-    0x24, 0x24, 0x20, 0x20, 0x25, 0x27, 0x24, 0x23, 0x1a, 0x18, 0x12, 0x12,
-    0x15, 0x11, 0x12, 0x11, 0x50, 0x50, 0x50, 0x54, 0x51, 0x53, 0x58, 0x5b,
-    0x42, 0x44, 0x46, 0x46, 0x41, 0x41, 0x46, 0x45, 0x14, 0x14, 0x18, 0x18,
-    0x1d, 0x1f, 0x1c, 0x1b, 0x12, 0x10, 0x12, 0x12, 0x0d, 0x09, 0x0a, 0x09,
-    0x28, 0x28, 0x28, 0x2c, 0x21, 0x23, 0x20, 0x23, 0x0a, 0x0c, 0x0e, 0x0e,
-    0x09, 0x09, 0x06, 0x05, 0x14, 0x14, 0x10, 0x10, 0x05, 0x07, 0x04, 0x03,
-    0x0a, 0x08, 0x02, 0x02, 0x05, 0x01, 0x02, 0x01,
-};
-
 void MergeRGBRow_HVX(const uint8_t* src_r,
                      const uint8_t* src_g,
                      const uint8_t* src_b,
                      uint8_t* dst_rgb,
                      int width) {
-  HVX_Vector v_ctrl0 = vloada(kARGBToRGB24Ctrl0);
-  HVX_Vector v_ctrl1 = vloada(kARGBToRGB24Ctrl96);
-  HVX_Vector v_ctrl2 = vloada(kARGBToRGB24Ctrl64);
-  HVX_Vector v_ctrl3 = vloada(kARGBToRGB24Ctrl32);
-  HVX_VectorPred q96 = Q6_Q_vsetq_R(96);
-  HVX_VectorPred q64 = Q6_Q_vsetq_R(64);
-  HVX_VectorPred q32 = Q6_Q_vsetq_R(32);
   while (width > 0) {
     int w = width >= 128 ? 128 : width;
     HVX_Vector r = vloadu_partial_zero(src_r, w);
     HVX_Vector g = vloadu_partial_zero(src_g, w);
     HVX_Vector b = vloadu_partial_zero(src_b, w);
-    HVX_VectorPair rb = Q6_W_vshuff_VVR(b, r, -1);
-    HVX_VectorPair gx = Q6_W_vshuff_VVR(g, g, -1);
-    HVX_VectorPair p01 = Q6_W_vshuff_VVR(Q6_V_lo_W(gx), Q6_V_lo_W(rb), -1);
-    HVX_VectorPair p23 = Q6_W_vshuff_VVR(Q6_V_hi_W(gx), Q6_V_hi_W(rb), -1);
-    // Pack each 32 pixels of RGBX to 96 bytes of RGB, rotated so that
-    // consecutive vectors can be combined with a mux.
-    HVX_Vector p0 = Q6_V_vrdelta_VV(Q6_V_lo_W(p01), v_ctrl0);
-    HVX_Vector p1 = Q6_V_vrdelta_VV(Q6_V_hi_W(p01), v_ctrl1);
-    HVX_Vector p2 = Q6_V_vrdelta_VV(Q6_V_lo_W(p23), v_ctrl2);
-    HVX_Vector p3 = Q6_V_vrdelta_VV(Q6_V_hi_W(p23), v_ctrl3);
-    int dst_bytes = w * 3;
-    vstoreu_partial(dst_rgb, Q6_V_vmux_QVV(q96, p0, p1),
-                    dst_bytes > 128 ? 128 : dst_bytes);
-    if (dst_bytes > 128) {
-      vstoreu_partial(dst_rgb + 128, Q6_V_vmux_QVV(q64, p1, p2),
-                      dst_bytes > 256 ? 128 : dst_bytes - 128);
-    }
-    if (dst_bytes > 256) {
-      vstoreu_partial(dst_rgb + 256, Q6_V_vmux_QVV(q32, p2, p3),
-                      dst_bytes - 256);
-    }
+    StoreRGB24_HVX(dst_rgb, r, g, b, w);
     src_r += 128;
     src_g += 128;
     src_b += 128;
@@ -3942,6 +4532,282 @@ void ByteToFloatRow_HVX(const uint8_t* src,
 #endif
 }
 #endif  // HAS_BYTETOFLOATROW_HVX
+
+#ifdef HAS_ARGBGRAYROW_HVX
+void ARGBGrayRow_HVX(const uint8_t* src_argb, uint8_t* dst_argb, int width) {
+  HVX_Vector v128 = Q6_V_vsplat_R(128);
+  HVX_Vector v_alpha_mask = Q6_V_vsplat_R(0xff000000u);
+  while (width >= 32) {
+    HVX_Vector s = vloadu(src_argb);
+    HVX_Vector y = Q6_Vw_vasr_VwR(
+        Q6_Vw_vadd_VwVw(Q6_Vuw_vrmpy_VubRub(s, 0x004d961du), v128), 8);
+    HVX_Vector y_rgb = Q6_V_vor_VV(Q6_V_vor_VV(y, Q6_Vw_vasl_VwR(y, 8)),
+                                   Q6_Vw_vasl_VwR(y, 16));
+    HVX_Vector out = Q6_V_vor_VV(y_rgb, Q6_V_vand_VV(s, v_alpha_mask));
+    vstoreu(dst_argb, out);
+    src_argb += 128;
+    dst_argb += 128;
+    width -= 32;
+  }
+  if (width > 0) {
+    int bytes = width * 4;
+    HVX_Vector s = vloadu_partial_zero(src_argb, bytes);
+    HVX_Vector y = Q6_Vw_vasr_VwR(
+        Q6_Vw_vadd_VwVw(Q6_Vuw_vrmpy_VubRub(s, 0x004d961du), v128), 8);
+    HVX_Vector y_rgb = Q6_V_vor_VV(Q6_V_vor_VV(y, Q6_Vw_vasl_VwR(y, 8)),
+                                   Q6_Vw_vasl_VwR(y, 16));
+    HVX_Vector out = Q6_V_vor_VV(y_rgb, Q6_V_vand_VV(s, v_alpha_mask));
+    vstoreu_partial(dst_argb, out, bytes);
+  }
+}
+#endif  // HAS_ARGBGRAYROW_HVX
+
+#ifdef HAS_ARGBSEPIAROW_HVX
+void ARGBSepiaRow_HVX(uint8_t* dst_argb, int width) {
+  HVX_Vector v255 = Q6_V_vsplat_R(255);
+  HVX_Vector v_alpha_mask = Q6_V_vsplat_R(0xff000000u);
+  while (width >= 32) {
+    HVX_Vector s = vloadu(dst_argb);
+    HVX_Vector sb = Q6_Vw_vasr_VwR(Q6_Vuw_vrmpy_VubRub(s, 0x00234411u), 7);
+    HVX_Vector sg = Q6_Vw_vmin_VwVw(
+        Q6_Vw_vasr_VwR(Q6_Vuw_vrmpy_VubRub(s, 0x002d5816u), 7), v255);
+    HVX_Vector sr = Q6_Vw_vmin_VwVw(
+        Q6_Vw_vasr_VwR(Q6_Vuw_vrmpy_VubRub(s, 0x00326218u), 7), v255);
+    HVX_Vector out = Q6_V_vor_VV(
+        Q6_V_vor_VV(sb, Q6_Vw_vasl_VwR(sg, 8)),
+        Q6_V_vor_VV(Q6_Vw_vasl_VwR(sr, 16), Q6_V_vand_VV(s, v_alpha_mask)));
+    vstoreu(dst_argb, out);
+    dst_argb += 128;
+    width -= 32;
+  }
+  if (width > 0) {
+    int bytes = width * 4;
+    HVX_Vector s = vloadu_partial_zero(dst_argb, bytes);
+    HVX_Vector sb = Q6_Vw_vasr_VwR(Q6_Vuw_vrmpy_VubRub(s, 0x00234411u), 7);
+    HVX_Vector sg = Q6_Vw_vmin_VwVw(
+        Q6_Vw_vasr_VwR(Q6_Vuw_vrmpy_VubRub(s, 0x002d5816u), 7), v255);
+    HVX_Vector sr = Q6_Vw_vmin_VwVw(
+        Q6_Vw_vasr_VwR(Q6_Vuw_vrmpy_VubRub(s, 0x00326218u), 7), v255);
+    HVX_Vector out = Q6_V_vor_VV(
+        Q6_V_vor_VV(sb, Q6_Vw_vasl_VwR(sg, 8)),
+        Q6_V_vor_VV(Q6_Vw_vasl_VwR(sr, 16), Q6_V_vand_VV(s, v_alpha_mask)));
+    vstoreu_partial(dst_argb, out, bytes);
+  }
+}
+#endif  // HAS_ARGBSEPIAROW_HVX
+
+#ifdef HAS_ARGBTOAR30ROW_HVX
+void ARGBToAR30Row_HVX(const uint8_t* src_argb, uint8_t* dst_ar30, int width) {
+  HVX_Vector vff = Q6_V_vsplat_R(0xffu);
+  HVX_Vector vff00 = Q6_V_vsplat_R(0xff00u);
+  HVX_Vector v0c00 = Q6_V_vsplat_R(0x0c00u);
+  HVX_Vector vff0000 = Q6_V_vsplat_R(0xff0000u);
+  HVX_Vector v300000 = Q6_V_vsplat_R(0x300000u);
+  HVX_Vector vc0000000 = Q6_V_vsplat_R(0xc0000000u);
+  while (width > 0) {
+    int w = width >= 32 ? 32 : width;
+    int bytes = w * 4;
+    HVX_Vector s = w == 32 ? vloadu(src_argb) : vloadu_partial_zero(src_argb, bytes);
+    HVX_Vector b = Q6_V_vand_VV(s, vff);
+    HVX_Vector b10 = Q6_V_vor_VV(Q6_Vw_vasl_VwR(b, 2), Q6_Vuw_vlsr_VuwR(b, 6));
+    HVX_Vector g = Q6_V_vand_VV(s, vff00);
+    HVX_Vector g10 = Q6_V_vor_VV(
+        Q6_Vw_vasl_VwR(g, 4), Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(g, 4), v0c00));
+    HVX_Vector r = Q6_V_vand_VV(s, vff0000);
+    HVX_Vector r10 = Q6_V_vor_VV(
+        Q6_Vw_vasl_VwR(r, 6), Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(r, 2), v300000));
+    HVX_Vector a = Q6_V_vand_VV(s, vc0000000);
+    HVX_Vector out = Q6_V_vor_VV(Q6_V_vor_VV(b10, g10), Q6_V_vor_VV(r10, a));
+    if (w == 32) {
+      vstoreu(dst_ar30, out);
+    } else {
+      vstoreu_partial(dst_ar30, out, bytes);
+    }
+    src_argb += 128;
+    dst_ar30 += 128;
+    width -= 32;
+  }
+}
+#endif  // HAS_ARGBTOAR30ROW_HVX
+
+#ifdef HAS_ABGRTOAR30ROW_HVX
+void ABGRToAR30Row_HVX(const uint8_t* src_abgr, uint8_t* dst_ar30, int width) {
+  HVX_Vector vff = Q6_V_vsplat_R(0xffu);
+  HVX_Vector vff00 = Q6_V_vsplat_R(0xff00u);
+  HVX_Vector v0c00 = Q6_V_vsplat_R(0x0c00u);
+  HVX_Vector v300000 = Q6_V_vsplat_R(0x300000u);
+  HVX_Vector vc0000000 = Q6_V_vsplat_R(0xc0000000u);
+  while (width > 0) {
+    int w = width >= 32 ? 32 : width;
+    int bytes = w * 4;
+    HVX_Vector s = w == 32 ? vloadu(src_abgr) : vloadu_partial_zero(src_abgr, bytes);
+    HVX_Vector b = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(s, 16), vff);
+    HVX_Vector b10 = Q6_V_vor_VV(Q6_Vw_vasl_VwR(b, 2), Q6_Vuw_vlsr_VuwR(b, 6));
+    HVX_Vector g = Q6_V_vand_VV(s, vff00);
+    HVX_Vector g10 = Q6_V_vor_VV(
+        Q6_Vw_vasl_VwR(g, 4), Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(g, 4), v0c00));
+    HVX_Vector r = Q6_V_vand_VV(s, vff);
+    HVX_Vector r10 = Q6_V_vor_VV(
+        Q6_Vw_vasl_VwR(r, 22), Q6_V_vand_VV(Q6_Vw_vasl_VwR(r, 14), v300000));
+    HVX_Vector a = Q6_V_vand_VV(s, vc0000000);
+    HVX_Vector out = Q6_V_vor_VV(Q6_V_vor_VV(b10, g10), Q6_V_vor_VV(r10, a));
+    if (w == 32) {
+      vstoreu(dst_ar30, out);
+    } else {
+      vstoreu_partial(dst_ar30, out, bytes);
+    }
+    src_abgr += 128;
+    dst_ar30 += 128;
+    width -= 32;
+  }
+}
+#endif  // HAS_ABGRTOAR30ROW_HVX
+
+#ifdef HAS_AR30TOARGBROW_HVX
+void AR30ToARGBRow_HVX(const uint8_t* src_ar30, uint8_t* dst_argb, int width) {
+  HVX_Vector vff = Q6_V_vsplat_R(0xffu);
+  HVX_Vector vff00 = Q6_V_vsplat_R(0xff00u);
+  HVX_Vector vff0000 = Q6_V_vsplat_R(0xff0000u);
+  while (width > 0) {
+    int w = width >= 32 ? 32 : width;
+    int bytes = w * 4;
+    HVX_Vector s = w == 32 ? vloadu(src_ar30) : vloadu_partial_zero(src_ar30, bytes);
+    HVX_Vector b = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(s, 2), vff);
+    HVX_Vector g = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(s, 4), vff00);
+    HVX_Vector r = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(s, 6), vff0000);
+    HVX_Vector a = Q6_Vuw_vlsr_VuwR(s, 30);
+    a = Q6_V_vor_VV(a, Q6_Vw_vasl_VwR(a, 2));
+    a = Q6_V_vor_VV(a, Q6_Vw_vasl_VwR(a, 4));
+    a = Q6_Vw_vasl_VwR(a, 24);
+    HVX_Vector out = Q6_V_vor_VV(Q6_V_vor_VV(b, g), Q6_V_vor_VV(r, a));
+    if (w == 32) {
+      vstoreu(dst_argb, out);
+    } else {
+      vstoreu_partial(dst_argb, out, bytes);
+    }
+    src_ar30 += 128;
+    dst_argb += 128;
+    width -= 32;
+  }
+}
+#endif  // HAS_AR30TOARGBROW_HVX
+
+#ifdef HAS_AR30TOABGRROW_HVX
+void AR30ToABGRRow_HVX(const uint8_t* src_ar30, uint8_t* dst_abgr, int width) {
+  HVX_Vector vff = Q6_V_vsplat_R(0xffu);
+  HVX_Vector vff00 = Q6_V_vsplat_R(0xff00u);
+  HVX_Vector vff0000 = Q6_V_vsplat_R(0xff0000u);
+  while (width > 0) {
+    int w = width >= 32 ? 32 : width;
+    int bytes = w * 4;
+    HVX_Vector s = w == 32 ? vloadu(src_ar30) : vloadu_partial_zero(src_ar30, bytes);
+    HVX_Vector r = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(s, 22), vff);
+    HVX_Vector g = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(s, 4), vff00);
+    HVX_Vector b = Q6_V_vand_VV(Q6_Vw_vasl_VwR(s, 14), vff0000);
+    HVX_Vector a = Q6_Vuw_vlsr_VuwR(s, 30);
+    a = Q6_V_vor_VV(a, Q6_Vw_vasl_VwR(a, 2));
+    a = Q6_V_vor_VV(a, Q6_Vw_vasl_VwR(a, 4));
+    a = Q6_Vw_vasl_VwR(a, 24);
+    HVX_Vector out = Q6_V_vor_VV(Q6_V_vor_VV(r, g), Q6_V_vor_VV(b, a));
+    if (w == 32) {
+      vstoreu(dst_abgr, out);
+    } else {
+      vstoreu_partial(dst_abgr, out, bytes);
+    }
+    src_ar30 += 128;
+    dst_abgr += 128;
+    width -= 32;
+  }
+}
+#endif  // HAS_AR30TOABGRROW_HVX
+
+#ifdef HAS_AR30TOAB30ROW_HVX
+void AR30ToAB30Row_HVX(const uint8_t* src_ar30, uint8_t* dst_ab30, int width) {
+  HVX_Vector v3ff = Q6_V_vsplat_R(0x3ffu);
+  HVX_Vector vga = Q6_V_vsplat_R(0xc00ffc00u);
+  while (width > 0) {
+    int w = width >= 32 ? 32 : width;
+    int bytes = w * 4;
+    HVX_Vector s = w == 32 ? vloadu(src_ar30) : vloadu_partial_zero(src_ar30, bytes);
+    HVX_Vector b = Q6_Vw_vasl_VwR(Q6_V_vand_VV(s, v3ff), 20);
+    HVX_Vector ga = Q6_V_vand_VV(s, vga);
+    HVX_Vector r = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(s, 20), v3ff);
+    HVX_Vector out = Q6_V_vor_VV(Q6_V_vor_VV(b, ga), r);
+    if (w == 32) {
+      vstoreu(dst_ab30, out);
+    } else {
+      vstoreu_partial(dst_ab30, out, bytes);
+    }
+    src_ar30 += 128;
+    dst_ab30 += 128;
+    width -= 32;
+  }
+}
+#endif  // HAS_AR30TOAB30ROW_HVX
+
+#ifdef HAS_YUY2TOARGBROW_HVX
+void YUY2ToARGBRow_HVX(const uint8_t* src_yuy2,
+                       uint8_t* dst_argb,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector a = Q6_Vb_vsplat_R(0xff);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int yuy2_bytes = ((w + 1) >> 1) * 4;
+    HVX_Vector v0 =
+        vloadu_partial_zero(src_yuy2, yuy2_bytes > 128 ? 128 : yuy2_bytes);
+    HVX_Vector v1 = yuy2_bytes > 128
+                        ? vloadu_partial_zero(src_yuy2 + 128, yuy2_bytes - 128)
+                        : Q6_V_vzero();
+    HVX_VectorPair y_uv = Q6_W_vdeal_VVR(v1, v0, -1);
+    HVX_Vector y = Q6_V_lo_W(y_uv);
+    HVX_Vector uv = Q6_V_hi_W(y_uv);
+    HVX_VectorPair u_v = Q6_W_vdeal_VVR(uv, uv, -1);
+    HVX_Vector u_sub = Q6_V_lo_W(u_v);
+    HVX_Vector v_sub = Q6_V_hi_W(u_v);
+    HVX_Vector u = Q6_V_lo_W(Q6_W_vshuff_VVR(u_sub, u_sub, -1));
+    HVX_Vector v = Q6_V_lo_W(Q6_W_vshuff_VVR(v_sub, v_sub, -1));
+    HVX_Vector b, g, r;
+    YuvToRgb_HVX(y, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_yuy2 += 256;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_YUY2TOARGBROW_HVX
+
+#ifdef HAS_UYVYTOARGBROW_HVX
+void UYVYToARGBRow_HVX(const uint8_t* src_uyvy,
+                       uint8_t* dst_argb,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector a = Q6_Vb_vsplat_R(0xff);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uyvy_bytes = ((w + 1) >> 1) * 4;
+    HVX_Vector v0 =
+        vloadu_partial_zero(src_uyvy, uyvy_bytes > 128 ? 128 : uyvy_bytes);
+    HVX_Vector v1 = uyvy_bytes > 128
+                        ? vloadu_partial_zero(src_uyvy + 128, uyvy_bytes - 128)
+                        : Q6_V_vzero();
+    HVX_VectorPair uv_y = Q6_W_vdeal_VVR(v1, v0, -1);
+    HVX_Vector uv = Q6_V_lo_W(uv_y);
+    HVX_Vector y = Q6_V_hi_W(uv_y);
+    HVX_VectorPair u_v = Q6_W_vdeal_VVR(uv, uv, -1);
+    HVX_Vector u_sub = Q6_V_lo_W(u_v);
+    HVX_Vector v_sub = Q6_V_hi_W(u_v);
+    HVX_Vector u = Q6_V_lo_W(Q6_W_vshuff_VVR(u_sub, u_sub, -1));
+    HVX_Vector v = Q6_V_lo_W(Q6_W_vshuff_VVR(v_sub, v_sub, -1));
+    HVX_Vector b, g, r;
+    YuvToRgb_HVX(y, u, v, &b, &g, &r, yuvconstants);
+    StoreARGB_HVX(dst_argb, b, g, r, a, w);
+    src_uyvy += 256;
+    dst_argb += 512;
+    width -= 128;
+  }
+}
+#endif  // HAS_UYVYTOARGBROW_HVX
 
 #ifdef __cplusplus
 }  // extern "C"

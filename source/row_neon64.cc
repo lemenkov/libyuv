@@ -1899,18 +1899,17 @@ void MirrorRow_NEON(const uint8_t* src, uint8_t* dst, int width) {
       "add         %0, %0, %w2, sxtw             \n"
       "sub         %0, %0, #32                   \n"
       "1:          \n"
-      "ldr         q2, [%0, 16]                  \n"
-      "ldr         q1, [%0], -32                 \n"  // src -= 32
+      "ldp         q0, q1, [%0], #-32            \n"  // src -= 32
       "subs        %w2, %w2, #32                 \n"  // 32 pixels per loop.
-      "tbl         v0.16b, {v2.16b}, v3.16b      \n"
-      "tbl         v1.16b, {v1.16b}, v3.16b      \n"
-      "st1         {v0.16b, v1.16b}, [%1], #32   \n"  // store 32 pixels
+      "tbl         v2.16b, {v1.16b}, v3.16b      \n"
+      "tbl         v1.16b, {v0.16b}, v3.16b      \n"
+      "stp         q2, q1, [%1], #32             \n"  // store 32 pixels
       "b.gt        1b                            \n"
       : "+r"(src),            // %0
         "+r"(dst),            // %1
         "+r"(width)           // %2
       : "r"(&kShuffleMirror)  // %3
-      : "cc", "memory", "v0", "v1", "v2", "v3");
+      : "memory", "cc", "v0", "v1", "v2", "v3");
 }
 
 // Shuffle table for reversing the UV.
@@ -1924,18 +1923,17 @@ void MirrorUVRow_NEON(const uint8_t* src_uv, uint8_t* dst_uv, int width) {
       "add         %0, %0, %w2, sxtw #1          \n"
       "sub         %0, %0, #32                   \n"
       "1:          \n"
-      "ldr         q1, [%0, 16]                  \n"
-      "ldr         q0, [%0], -32                 \n"  // src -= 32
+      "ldp         q0, q1, [%0], #-32            \n"  // src -= 32
       "subs        %w2, %w2, #16                 \n"  // 16 pixels per loop.
       "tbl         v2.16b, {v1.16b}, v4.16b      \n"
       "tbl         v3.16b, {v0.16b}, v4.16b      \n"
-      "st1         {v2.16b, v3.16b}, [%1], #32   \n"  // dst += 32
+      "stp         q2, q3, [%1], #32             \n"  // dst += 32
       "b.gt        1b                            \n"
       : "+r"(src_uv),           // %0
         "+r"(dst_uv),           // %1
         "+r"(width)             // %2
       : "r"(&kShuffleMirrorUV)  // %3
-      : "cc", "memory", "v0", "v1", "v2", "v3", "v4");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4");
 }
 
 void MirrorSplitUVRow_NEON(const uint8_t* src_uv,
@@ -1948,8 +1946,7 @@ void MirrorSplitUVRow_NEON(const uint8_t* src_uv,
       "add         %0, %0, %w3, sxtw #1          \n"
       "sub         %0, %0, #32                   \n"
       "1:          \n"
-      "ldr         q1, [%0, 16]                  \n"
-      "ldr         q0, [%0], -32                 \n"  // src -= 32
+      "ldp         q0, q1, [%0], #-32            \n"  // src -= 32
       "subs        %w3, %w3, #16                 \n"  // 16 pixels per loop.
       "tbl         v2.16b, {v1.16b}, v4.16b      \n"
       "tbl         v3.16b, {v0.16b}, v4.16b      \n"
@@ -1963,7 +1960,7 @@ void MirrorSplitUVRow_NEON(const uint8_t* src_uv,
         "+r"(dst_v),            // %2
         "+r"(width)             // %3
       : "r"(&kShuffleMirrorUV)  // %4
-      : "cc", "memory", "v0", "v1", "v2", "v3", "v4");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4");
 }
 
 // Shuffle table for reversing the ARGB.
@@ -1977,18 +1974,17 @@ void ARGBMirrorRow_NEON(const uint8_t* src_argb, uint8_t* dst_argb, int width) {
       "add         %0, %0, %w2, sxtw #2          \n"
       "sub         %0, %0, #32                   \n"
       "1:          \n"
-      "ldr         q1, [%0, 16]                  \n"
-      "ldr         q0, [%0], -32                 \n"  // src -= 32
+      "ldp         q0, q1, [%0], #-32            \n"  // src -= 32
       "subs        %w2, %w2, #8                  \n"  // 8 pixels per loop.
       "tbl         v2.16b, {v1.16b}, v4.16b      \n"
       "tbl         v3.16b, {v0.16b}, v4.16b      \n"
-      "st1         {v2.16b, v3.16b}, [%1], #32   \n"  // dst += 32
+      "stp         q2, q3, [%1], #32             \n"  // dst += 32
       "b.gt        1b                            \n"
       : "+r"(src_argb),           // %0
         "+r"(dst_argb),           // %1
         "+r"(width)               // %2
       : "r"(&kShuffleMirrorARGB)  // %3
-      : "cc", "memory", "v0", "v1", "v2", "v3", "v4");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4");
 }
 
 void RGB24MirrorRow_NEON(const uint8_t* src_rgb24,
@@ -3802,11 +3798,10 @@ void InterpolateRow_16_NEON(uint16_t* dst_ptr,
       "umlal       v18.4s, v7.4h, v5.4h          \n"
       "umlal2      v19.4s, v7.8h, v5.8h          \n"
       "rshrn       v0.4h, v16.4s, #8             \n"
-      "rshrn       v1.4h, v17.4s, #8             \n"
-      "rshrn       v2.4h, v18.4s, #8             \n"
-      "rshrn       v3.4h, v19.4s, #8             \n"
-      "stp         d0, d1, [%0], #16             \n"
-      "stp         d2, d3, [%0], #16             \n"
+      "rshrn2      v0.8h, v17.4s, #8             \n"
+      "rshrn       v1.4h, v18.4s, #8             \n"
+      "rshrn2      v1.8h, v19.4s, #8             \n"
+      "stp         q0, q1, [%0], #32             \n"
       "b.ge        1b                            \n"
 
       "2:          \n"
@@ -3821,8 +3816,8 @@ void InterpolateRow_16_NEON(uint16_t* dst_ptr,
       "umlal       v16.4s, v1.4h, v5.4h          \n"
       "umlal2      v17.4s, v1.8h, v5.8h          \n"
       "rshrn       v0.4h, v16.4s, #8             \n"
-      "rshrn       v1.4h, v17.4s, #8             \n"
-      "stp         d0, d1, [%0]                  \n"
+      "rshrn2      v0.8h, v17.4s, #8             \n"
+      "str         q0, [%0]                      \n"
       "b           99f                           \n"
 
       // Blend 50 / 50.
@@ -3849,8 +3844,8 @@ void InterpolateRow_16_NEON(uint16_t* dst_ptr,
         "+r"(dst_width)    // %3
       : "r"(y1_fraction),  // %4
         "r"(y0_fraction)   // %5
-      : "cc", "memory", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16",
-        "v17", "v18", "v19");
+      : "memory", "cc", "v0", "v1", "v4", "v5", "v6", "v7", "v16", "v17",
+        "v18", "v19");
 }
 
 // ((256 - sa) * db) >> 8 + sf = (((255 - sa) * db + db) >> 8) + sf
@@ -4248,8 +4243,8 @@ void ARGBSepiaRow_NEON_DotProd(uint8_t* dst_argb, int width) {
         [width] "+r"(width)                        // %[width]
       : [coeffs] "r"(&kARGBSepiaRowCoeffs),        // %[coeffs]
         [indices] "r"(&kARGBSepiaRowAlphaIndices)  // %[indices]
-      : "cc", "memory", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v20",
-        "v21", "v22", "v23", "v24", "v25", "v26", "v28", "v29", "v30");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v20",
+        "v21", "v22", "v23");
 }
 
 // Tranform 8 ARGB pixels (32 bytes) with color matrix.
@@ -5951,8 +5946,7 @@ void MirrorRow_16_NEON(const uint16_t* src, uint16_t* dst, int width) {
       "add         %0, %0, %w2, sxtw #1          \n"
       "sub         %0, %0, #32                   \n"
       "1:                                        \n"
-      "ldr         q1, [%0, 16]                  \n"
-      "ldr         q0, [%0], -32                 \n"  // src -= 32
+      "ldp         q0, q1, [%0], #-32            \n"  // src -= 32
       "subs        %w2, %w2, #16                 \n"  // 16 pixels per loop.
       "tbl         v2.16b, {v1.16b}, v4.16b      \n"
       "tbl         v3.16b, {v0.16b}, v4.16b      \n"

@@ -1843,7 +1843,10 @@ void MirrorRow_RELAXEDSIMD(const uint8_t* src, uint8_t* dst, int width) {
 #endif  // HAS_MIRRORROW_RELAXEDSIMD
 #endif  // HAS_MIRRORROW_WASMSIMD || HAS_MIRRORROW_RELAXEDSIMD
 
-#if defined(HAS_MIRRORUVROW_WASMSIMD) || defined(HAS_MIRRORUVROW_RELAXEDSIMD)
+#if defined(HAS_MIRRORUVROW_WASMSIMD) ||     \
+    defined(HAS_MIRRORUVROW_RELAXEDSIMD) ||  \
+    defined(HAS_MIRRORROW_16_WASMSIMD) ||    \
+    defined(HAS_MIRRORROW_16_RELAXEDSIMD)
 static const uint8_t kShuffleMirrorUV[16] = {14, 15, 12, 13, 10, 11, 8, 9,
                                              6,  7,  4,  5,  2,  3,  0, 1};
 
@@ -1875,7 +1878,19 @@ void MirrorUVRow_RELAXEDSIMD(const uint8_t* src_uv,
   MirrorUVRow_Wasm<true>(src_uv, dst_uv, width);
 }
 #endif  // HAS_MIRRORUVROW_RELAXEDSIMD
-#endif  // HAS_MIRRORUVROW_WASMSIMD || HAS_MIRRORUVROW_RELAXEDSIMD
+
+#ifdef HAS_MIRRORROW_16_WASMSIMD
+void MirrorRow_16_WASMSIMD(const uint16_t* src, uint16_t* dst, int width) {
+  MirrorUVRow_Wasm<false>((const uint8_t*)src, (uint8_t*)dst, width);
+}
+#endif  // HAS_MIRRORROW_16_WASMSIMD
+
+#ifdef HAS_MIRRORROW_16_RELAXEDSIMD
+void MirrorRow_16_RELAXEDSIMD(const uint16_t* src, uint16_t* dst, int width) {
+  MirrorUVRow_Wasm<true>((const uint8_t*)src, (uint8_t*)dst, width);
+}
+#endif  // HAS_MIRRORROW_16_RELAXEDSIMD
+#endif  // HAS_MIRRORUVROW_* || HAS_MIRRORROW_16_*
 
 #ifdef HAS_SWAPUVROW_WASMSIMD
 void SwapUVRow_WASMSIMD(const uint8_t* src_uv, uint8_t* dst_vu, int width) {
@@ -3440,7 +3455,14 @@ void ABGRToAR30Row_WASMSIMD(const uint8_t* src_abgr,
     defined(HAS_I210ALPHATOARGBROW_WASMSIMD) || \
     defined(HAS_I410TOARGBROW_WASMSIMD) ||      \
     defined(HAS_I410ALPHATOARGBROW_WASMSIMD) || \
-    defined(HAS_I210TOAR30ROW_WASMSIMD) || defined(HAS_I410TOAR30ROW_WASMSIMD)
+    defined(HAS_I210TOAR30ROW_WASMSIMD) ||      \
+    defined(HAS_I410TOAR30ROW_WASMSIMD) ||      \
+    defined(HAS_I212TOARGBROW_WASMSIMD) ||      \
+    defined(HAS_I212TOAR30ROW_WASMSIMD) ||      \
+    defined(HAS_P210TOARGBROW_WASMSIMD) ||      \
+    defined(HAS_P410TOARGBROW_WASMSIMD) ||      \
+    defined(HAS_P210TOAR30ROW_WASMSIMD) ||      \
+    defined(HAS_P410TOAR30ROW_WASMSIMD)
 // Interleaves map to punpck on x64 and zip on arm64 when the two inputs
 // differ. V8 arm64 lowers shuffle(x, x) to tbl with a rebuilt mask.
 static __inline v128_t ZipLo8_WASMSIMD(v128_t a, v128_t b) {
@@ -3607,7 +3629,10 @@ static __inline void ReadI444_WASMSIMD(const uint8_t* src_y,
     defined(HAS_I210TOARGBROW_WASMSIMD) ||      \
     defined(HAS_I210ALPHATOARGBROW_WASMSIMD) || \
     defined(HAS_I410TOARGBROW_WASMSIMD) ||      \
-    defined(HAS_I410ALPHATOARGBROW_WASMSIMD)
+    defined(HAS_I410ALPHATOARGBROW_WASMSIMD) || \
+    defined(HAS_I212TOARGBROW_WASMSIMD) ||      \
+    defined(HAS_P210TOARGBROW_WASMSIMD) ||      \
+    defined(HAS_P410TOARGBROW_WASMSIMD)
 // Clamps even/odd B, G, R to 8 bits and stores 16 ARGB pixels, or 8 when
 // width < 16. ff holds 8 odd alphas in bytes 0..7 and 8 even alphas in 8..15.
 static __inline void StoreARGB_WASMSIMD(const v128_t* rgb,
@@ -3748,7 +3773,11 @@ void I422ToRGBARow_WASMSIMD(const uint8_t* src_y,
 #endif  // HAS_I422TORGBAROW_WASMSIMD
 
 #if defined(HAS_I422TOAR30ROW_WASMSIMD) || \
-    defined(HAS_I210TOAR30ROW_WASMSIMD) || defined(HAS_I410TOAR30ROW_WASMSIMD)
+    defined(HAS_I210TOAR30ROW_WASMSIMD) || \
+    defined(HAS_I410TOAR30ROW_WASMSIMD) || \
+    defined(HAS_I212TOAR30ROW_WASMSIMD) || \
+    defined(HAS_P210TOAR30ROW_WASMSIMD) || \
+    defined(HAS_P410TOAR30ROW_WASMSIMD)
 // Clamps B, G, R with 6 fractional bits to 10 bits and packs them into the
 // low and high 16 bits of AR30, without the alpha bits.
 static __inline void RgbToAR30_WASMSIMD(v128_t b,
@@ -4418,6 +4447,284 @@ void I410ToAR30Row_WASMSIMD(const uint16_t* src_y,
   } while (width > 0);
 }
 #endif  // HAS_I410TOAR30ROW_WASMSIMD
+
+#if defined(HAS_I212TOARGBROW_WASMSIMD) || \
+    defined(HAS_I212TOAR30ROW_WASMSIMD) || \
+    defined(HAS_P210TOARGBROW_WASMSIMD) || \
+    defined(HAS_P210TOAR30ROW_WASMSIMD)
+static __inline void Yuv422ChromaToRgb16_WASMSIMD(
+    v128_t ye,
+    v128_t yo,
+    v128_t uv,
+    const struct YuvCoefs_WASMSIMD* c,
+    v128_t* rgb) {
+  v128_t uvs = wasm_v128_xor(uv, c->x80);
+  v128_t ui = wasm_i16x8_shr(wasm_i16x8_shl(uvs, 8), 8);
+  v128_t vi = wasm_i16x8_shr(uvs, 8);
+  v128_t b = wasm_i16x8_mul(ui, c->ub);
+  v128_t g =
+      wasm_i16x8_add(wasm_i16x8_mul(ui, c->ug), wasm_i16x8_mul(vi, c->vg));
+  v128_t r = wasm_i16x8_mul(vi, c->vr);
+  rgb[0] = wasm_i16x8_add_sat(ye, b);
+  rgb[1] = wasm_i16x8_add_sat(yo, b);
+  rgb[2] = wasm_i16x8_sub_sat(ye, g);
+  rgb[3] = wasm_i16x8_sub_sat(yo, g);
+  rgb[4] = wasm_i16x8_add_sat(ye, r);
+  rgb[5] = wasm_i16x8_add_sat(yo, r);
+}
+#endif
+
+#if defined(HAS_I212TOARGBROW_WASMSIMD) || defined(HAS_I212TOAR30ROW_WASMSIMD)
+// Loads 16 12-bit Y (or 8 when width < 16) and separates even and odd pixels,
+// expanding 12-bit Y to 16 bits via (y << 4) | (y >> 8).
+static __inline void ReadY12_WASMSIMD(const uint16_t* src_y,
+                                      int width,
+                                      const struct YuvCoefs_WASMSIMD* c,
+                                      v128_t* ye,
+                                      v128_t* yo) {
+  v128_t y0 = wasm_v128_load(src_y);
+  v128_t y1 = (width >= 16) ? wasm_v128_load(src_y + 8) : y0;
+  y0 = wasm_v128_or(wasm_i16x8_shl(y0, 4), wasm_u16x8_shr(y0, 8));
+  y1 = wasm_v128_or(wasm_i16x8_shl(y1, 4), wasm_u16x8_shr(y1, 8));
+  *ye = Y16ToRgb_WASMSIMD(wasm_i16x8_shuffle(y0, y1, 0, 2, 4, 6, 8, 10, 12, 14),
+                          c);
+  *yo = Y16ToRgb_WASMSIMD(wasm_i16x8_shuffle(y0, y1, 1, 3, 5, 7, 9, 11, 13, 15),
+                          c);
+}
+
+// Loads 8 12-bit U and V (or 4 when width < 16), shifts right by 4, clamps to
+// [0, 255], and interleaves into 8 U/V pairs.
+static __inline v128_t ReadUV212_WASMSIMD(const uint16_t* src_u,
+                                          const uint16_t* src_v,
+                                          int width) {
+  v128_t u16 = wasm_u16x8_shr(
+      (width >= 16) ? wasm_v128_load(src_u) : wasm_v128_load64_zero(src_u), 4);
+  v128_t v16 = wasm_u16x8_shr(
+      (width >= 16) ? wasm_v128_load(src_v) : wasm_v128_load64_zero(src_v), 4);
+  v128_t uv8 = wasm_u8x16_narrow_i16x8(u16, v16);
+  return wasm_i8x16_shuffle(uv8, uv8, 0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6,
+                            14, 7, 15);
+}
+
+static __inline void Yuv212ToRgb16_WASMSIMD(const uint16_t* src_y,
+                                            const uint16_t* src_u,
+                                            const uint16_t* src_v,
+                                            int width,
+                                            const struct YuvCoefs_WASMSIMD* c,
+                                            v128_t* rgb) {
+  v128_t ye, yo;
+  ReadY12_WASMSIMD(src_y, width, c, &ye, &yo);
+  Yuv422ChromaToRgb16_WASMSIMD(ye, yo, ReadUV212_WASMSIMD(src_u, src_v, width),
+                               c, rgb);
+}
+#endif
+
+#ifdef HAS_I212TOARGBROW_WASMSIMD
+void I212ToARGBRow_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            uint8_t* dst_argb,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  struct YuvCoefs_WASMSIMD c;
+  v128_t ff = SplatConst8(0xff);
+  LoadYuvCoefs_WASMSIMD(yuvconstants, 0, &c);
+  do {
+    v128_t rgb[6];
+    Yuv212ToRgb16_WASMSIMD(src_y, src_u, src_v, width, &c, rgb);
+    StoreARGB_WASMSIMD(rgb, ff, dst_argb, width);
+    src_y += 16;
+    src_u += 8;
+    src_v += 8;
+    dst_argb += 64;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_I212TOARGBROW_WASMSIMD
+
+#ifdef HAS_I212TOAR30ROW_WASMSIMD
+void I212ToAR30Row_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            uint8_t* dst_ar30,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  struct YuvCoefs_WASMSIMD c;
+  v128_t zero = SplatConst16(0);
+  v128_t k3ff0 = SplatConst16(0x3ff0);
+  v128_t kc000 = SplatConst16(0xc000);
+  LoadYuvCoefs_WASMSIMD(yuvconstants, 0, &c);
+  do {
+    v128_t rgb[6];
+    Yuv212ToRgb16_WASMSIMD(src_y, src_u, src_v, width, &c, rgb);
+    StoreAR30_WASMSIMD(rgb, zero, k3ff0, kc000, dst_ar30, width);
+    src_y += 16;
+    src_u += 8;
+    src_v += 8;
+    dst_ar30 += 64;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_I212TOAR30ROW_WASMSIMD
+
+#if defined(HAS_P210TOARGBROW_WASMSIMD) || \
+    defined(HAS_P410TOARGBROW_WASMSIMD) || \
+    defined(HAS_P210TOAR30ROW_WASMSIMD) || \
+    defined(HAS_P410TOAR30ROW_WASMSIMD)
+// Loads 16 16-bit MSB-aligned Y (or 8 when width < 16) and separates even and
+// odd pixels.
+static __inline void ReadY16_WASMSIMD(const uint16_t* src_y,
+                                      int width,
+                                      const struct YuvCoefs_WASMSIMD* c,
+                                      v128_t* ye,
+                                      v128_t* yo) {
+  v128_t y0 = wasm_v128_load(src_y);
+  v128_t y1 = (width >= 16) ? wasm_v128_load(src_y + 8) : y0;
+  *ye = Y16ToRgb_WASMSIMD(wasm_i16x8_shuffle(y0, y1, 0, 2, 4, 6, 8, 10, 12, 14),
+                          c);
+  *yo = Y16ToRgb_WASMSIMD(wasm_i16x8_shuffle(y0, y1, 1, 3, 5, 7, 9, 11, 13, 15),
+                          c);
+}
+#endif
+
+#if defined(HAS_P210TOARGBROW_WASMSIMD) || defined(HAS_P210TOAR30ROW_WASMSIMD)
+static __inline void P210ToRgb16_WASMSIMD(const uint16_t* src_y,
+                                          const uint16_t* src_uv,
+                                          int width,
+                                          const struct YuvCoefs_WASMSIMD* c,
+                                          v128_t* rgb) {
+  v128_t ye, yo;
+  ReadY16_WASMSIMD(src_y, width, c, &ye, &yo);
+  v128_t uv0 = wasm_v128_load(src_uv);
+  v128_t uv1 = (width >= 16) ? wasm_v128_load(src_uv + 8) : uv0;
+  v128_t uv = wasm_i8x16_shuffle(uv0, uv1, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19,
+                                 21, 23, 25, 27, 29, 31);
+  Yuv422ChromaToRgb16_WASMSIMD(ye, yo, uv, c, rgb);
+}
+#endif
+
+#if defined(HAS_P410TOARGBROW_WASMSIMD) || defined(HAS_P410TOAR30ROW_WASMSIMD)
+static __inline void P410ToRgb16_WASMSIMD(const uint16_t* src_y,
+                                          const uint16_t* src_uv,
+                                          int width,
+                                          const struct YuvCoefs_WASMSIMD* c,
+                                          v128_t* rgb) {
+  v128_t ye, yo;
+  ReadY16_WASMSIMD(src_y, width, c, &ye, &yo);
+  v128_t uv0 = wasm_v128_load(src_uv);
+  v128_t uv1 = wasm_v128_load(src_uv + 8);
+  v128_t uv2 = (width >= 16) ? wasm_v128_load(src_uv + 16) : uv0;
+  v128_t uv3 = (width >= 16) ? wasm_v128_load(src_uv + 24) : uv1;
+  v128_t uv_lo = wasm_i8x16_shuffle(uv0, uv1, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19,
+                                    21, 23, 25, 27, 29, 31);
+  v128_t uv_hi = wasm_i8x16_shuffle(uv2, uv3, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19,
+                                    21, 23, 25, 27, 29, 31);
+  v128_t uv_e = wasm_v128_xor(
+      wasm_i16x8_shuffle(uv_lo, uv_hi, 0, 2, 4, 6, 8, 10, 12, 14), c->x80);
+  v128_t uv_o = wasm_v128_xor(
+      wasm_i16x8_shuffle(uv_lo, uv_hi, 1, 3, 5, 7, 9, 11, 13, 15), c->x80);
+  v128_t ue = wasm_i16x8_shr(wasm_i16x8_shl(uv_e, 8), 8);
+  v128_t ve = wasm_i16x8_shr(uv_e, 8);
+  v128_t uo = wasm_i16x8_shr(wasm_i16x8_shl(uv_o, 8), 8);
+  v128_t vo = wasm_i16x8_shr(uv_o, 8);
+  rgb[0] = wasm_i16x8_add_sat(ye, wasm_i16x8_mul(ue, c->ub));
+  rgb[1] = wasm_i16x8_add_sat(yo, wasm_i16x8_mul(uo, c->ub));
+  rgb[2] = wasm_i16x8_sub_sat(
+      ye, wasm_i16x8_add(wasm_i16x8_mul(ue, c->ug), wasm_i16x8_mul(ve, c->vg)));
+  rgb[3] = wasm_i16x8_sub_sat(
+      yo, wasm_i16x8_add(wasm_i16x8_mul(uo, c->ug), wasm_i16x8_mul(vo, c->vg)));
+  rgb[4] = wasm_i16x8_add_sat(ye, wasm_i16x8_mul(ve, c->vr));
+  rgb[5] = wasm_i16x8_add_sat(yo, wasm_i16x8_mul(vo, c->vr));
+}
+#endif
+
+#ifdef HAS_P210TOARGBROW_WASMSIMD
+void P210ToARGBRow_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_uv,
+                            uint8_t* dst_argb,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  struct YuvCoefs_WASMSIMD c;
+  v128_t ff = SplatConst8(0xff);
+  LoadYuvCoefs_WASMSIMD(yuvconstants, 0, &c);
+  do {
+    v128_t rgb[6];
+    P210ToRgb16_WASMSIMD(src_y, src_uv, width, &c, rgb);
+    StoreARGB_WASMSIMD(rgb, ff, dst_argb, width);
+    src_y += 16;
+    src_uv += 16;
+    dst_argb += 64;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_P210TOARGBROW_WASMSIMD
+
+#ifdef HAS_P410TOARGBROW_WASMSIMD
+void P410ToARGBRow_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_uv,
+                            uint8_t* dst_argb,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  struct YuvCoefs_WASMSIMD c;
+  v128_t ff = SplatConst8(0xff);
+  LoadYuvCoefs_WASMSIMD(yuvconstants, 0, &c);
+  do {
+    v128_t rgb[6];
+    P410ToRgb16_WASMSIMD(src_y, src_uv, width, &c, rgb);
+    StoreARGB_WASMSIMD(rgb, ff, dst_argb, width);
+    src_y += 16;
+    src_uv += 32;
+    dst_argb += 64;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_P410TOARGBROW_WASMSIMD
+
+#ifdef HAS_P210TOAR30ROW_WASMSIMD
+void P210ToAR30Row_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_uv,
+                            uint8_t* dst_ar30,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  struct YuvCoefs_WASMSIMD c;
+  v128_t zero = SplatConst16(0);
+  v128_t k3ff0 = SplatConst16(0x3ff0);
+  v128_t kc000 = SplatConst16(0xc000);
+  LoadYuvCoefs_WASMSIMD(yuvconstants, 0, &c);
+  do {
+    v128_t rgb[6];
+    P210ToRgb16_WASMSIMD(src_y, src_uv, width, &c, rgb);
+    StoreAR30_WASMSIMD(rgb, zero, k3ff0, kc000, dst_ar30, width);
+    src_y += 16;
+    src_uv += 16;
+    dst_ar30 += 64;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_P210TOAR30ROW_WASMSIMD
+
+#ifdef HAS_P410TOAR30ROW_WASMSIMD
+void P410ToAR30Row_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_uv,
+                            uint8_t* dst_ar30,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  struct YuvCoefs_WASMSIMD c;
+  v128_t zero = SplatConst16(0);
+  v128_t k3ff0 = SplatConst16(0x3ff0);
+  v128_t kc000 = SplatConst16(0xc000);
+  LoadYuvCoefs_WASMSIMD(yuvconstants, 0, &c);
+  do {
+    v128_t rgb[6];
+    P410ToRgb16_WASMSIMD(src_y, src_uv, width, &c, rgb);
+    StoreAR30_WASMSIMD(rgb, zero, k3ff0, kc000, dst_ar30, width);
+    src_y += 16;
+    src_uv += 32;
+    dst_ar30 += 64;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_P410TOAR30ROW_WASMSIMD
 
 #if defined(HAS_YUY2TOYROW_WASMSIMD) || defined(HAS_UYVYTOYROW_WASMSIMD)
 void YUY2ToYRow_WASMSIMD(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {

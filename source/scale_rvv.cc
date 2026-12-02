@@ -1862,44 +1862,44 @@ void ScaleUVRowUp2_Linear_RVV(const uint8_t* src_ptr,
   dst_ptr[0] = src_ptr[0];
   dst_ptr[1] = src_ptr[1];
   if (src_pairs > 0) {
-    int vl;
+    size_t w_bytes = (size_t)src_pairs * 2;
+    size_t vl, vl_tmp;
     const uint8_t* work_src_next;
     uint8_t* work_dst_ptr = dst_ptr + 2;
     asm volatile(
-        "1:          \n"
-        "vsetvli     %[vl], %[src_pairs], e8, m2, ta, ma\n"
+        "1:                                         \n"
+        "vsetvli     %[vl], %[w_bytes], e8, m2, ta, ma\n"
         "addi        %[work_src_next], %[src_ptr], 2\n"
-        "vlseg2e8.v  v16, (%[work_src_next])        \n"
-        "vlseg2e8.v  v20, (%[src_ptr])              \n"
+        "vle8.v      v16, (%[work_src_next])        \n"
+        "vle8.v      v20, (%[src_ptr])              \n"
         "vwaddu.vx   v12, v16, %[c2]                \n"
         "vwmaccu.vx  v12, %[c3], v20                \n"
         "vnsrl.wi    v24, v12, 2                    \n"
         "vwaddu.vx   v12, v20, %[c2]                \n"
         "vwmaccu.vx  v12, %[c3], v16                \n"
-        "vnsrl.wi    v28, v12, 2                    \n"
-        "vwaddu.vx   v12, v18, %[c2]                \n"
-        "vwmaccu.vx  v12, %[c3], v22                \n"
         "vnsrl.wi    v26, v12, 2                    \n"
-        "vwaddu.vx   v12, v22, %[c2]                \n"
-        "vwmaccu.vx  v12, %[c3], v18                \n"
-        "vnsrl.wi    v30, v12, 2                    \n"
-        "vsseg4e8.v  v24, (%[work_dst_ptr])         \n"
-        "sub         %[src_pairs], %[src_pairs], %[vl]\n"
-        "slli        %[vl], %[vl], 1                \n"
+        "srli        %[vl_tmp], %[vl], 1            \n"
+        "vsetvli     zero, %[vl_tmp], e16, m2, ta, ma\n"
+        "vwaddu.vv   v8, v24, v26                   \n"
+        "vwmaccu.vx  v8, %[kff], v26                \n"
+        "slli        %[vl_tmp], %[vl], 1            \n"
+        "vsetvli     zero, %[vl_tmp], e8, m4, ta, ma\n"
+        "vse8.v      v8, (%[work_dst_ptr])          \n"
+        "sub         %[w_bytes], %[w_bytes], %[vl]  \n"
         "add         %[src_ptr], %[src_ptr], %[vl]  \n"
-        "slli        %[vl], %[vl], 1                \n"
-        "add         %[work_dst_ptr], %[work_dst_ptr], %[vl]\n"
-        "bgtz        %[src_pairs], 1b               \n"
-        : [src_pairs] "+r"(src_pairs),          // %[src_pairs]
+        "add         %[work_dst_ptr], %[work_dst_ptr], %[vl_tmp]\n"
+        "bgtz        %[w_bytes], 1b                 \n"
+        : [w_bytes] "+r"(w_bytes),              // %[w_bytes]
           [src_ptr] "+r"(src_ptr),              // %[src_ptr]
           [work_dst_ptr] "+r"(work_dst_ptr),    // %[work_dst_ptr]
           [vl] "=&r"(vl),                       // %[vl]
+          [vl_tmp] "=&r"(vl_tmp),               // %[vl_tmp]
           [work_src_next] "=&r"(work_src_next)  // %[work_src_next]
         : [c2] "r"(2),                          // %[c2]
-          [c3] "r"(3)                           // %[c3]
-        : RVV_VL_CLOBBER "memory", "v12", "v13", "v14", "v15", "v16", "v17",
-          "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27",
-          "v28", "v29", "v30", "v31");
+          [c3] "r"(3),                          // %[c3]
+          [kff] "r"(-1L)                        // %[kff]
+        : "memory", RVV_VL_CLOBBER "v8", "v9", "v10", "v11", "v12", "v13",
+          "v14", "v15", "v16", "v17", "v20", "v21", "v24", "v25", "v26", "v27");
   }
   dst_ptr[2 * dst_width - 2] = src_ptr[0];
   dst_ptr[2 * dst_width - 1] = src_ptr[1];
@@ -1920,33 +1920,28 @@ void ScaleUVRowUp2_Bilinear_RVV(const uint8_t* src_ptr,
   dst_ptr[1] = (3 * src_ptr[1] + t[1] + 2) >> 2;
   e[1] = (src_ptr[1] + 3 * t[1] + 2) >> 2;
   if (src_pairs > 0) {
-    int vl;
+    size_t w_bytes = (size_t)src_pairs * 2;
+    size_t vl, vl_tmp;
     const uint8_t* tmp_ptr;
     uint8_t* work_d = dst_ptr + 2;
     uint8_t* work_e = e + 2;
     asm volatile(
-        "1:          \n"
-        "vsetvli     %[vl], %[src_pairs], e8, m2, ta, ma\n"
-        // Load s_u0 (v0), s_v0 (v2) and s_u1 (v4), s_v1 (v6)
-        "vlseg2e8.v  v0, (%[work_s])                \n"
+        "1:                                         \n"
+        "vsetvli     %[vl], %[w_bytes], e8, m2, ta, ma\n"
+        "vle8.v      v0, (%[work_s])                \n"
         "addi        %[tmp_ptr], %[work_s], 2       \n"
-        "vlseg2e8.v  v4, (%[tmp_ptr])               \n"
-        // Load t_u0 (v8), t_v0 (v10) and t_u1 (v12), t_v1 (v14)
-        "vlseg2e8.v  v8, (%[work_t])                \n"
+        "vle8.v      v2, (%[tmp_ptr])               \n"
+        "vle8.v      v4, (%[work_t])                \n"
         "addi        %[tmp_ptr], %[work_t], 2       \n"
-        "vlseg2e8.v  v12, (%[tmp_ptr])              \n"
-        // Compute U channel horizontal interpolation into v16..v31
+        "vle8.v      v6, (%[tmp_ptr])               \n"
         "vwaddu.vx   v16, v0, %[c2]                 \n"
-        "vwaddu.vx   v20, v4, %[c2]                 \n"
-        "vwmaccu.vx  v16, %[c3], v4                 \n"
+        "vwaddu.vx   v20, v2, %[c2]                 \n"
+        "vwmaccu.vx  v16, %[c3], v2                 \n"
         "vwmaccu.vx  v20, %[c3], v0                 \n"
-        "vwaddu.vx   v24, v8, %[c2]                 \n"
-        "vwaddu.vx   v28, v12, %[c2]                \n"
-        "vwmaccu.vx  v24, %[c3], v12                \n"
-        "vwmaccu.vx  v28, %[c3], v8                 \n"
-        // Move t_v0 (v10) -> v0, t_v1 (v14) -> v4 so v8..v15 are free
-        "vmv2r.v     v0, v10                        \n"
-        "vmv2r.v     v4, v14                        \n"
+        "vwaddu.vx   v24, v4, %[c2]                 \n"
+        "vwaddu.vx   v28, v6, %[c2]                 \n"
+        "vwmaccu.vx  v24, %[c3], v6                 \n"
+        "vwmaccu.vx  v28, %[c3], v4                 \n"
         "vmv4r.v     v8, v24                        \n"
         "vmv4r.v     v12, v28                       \n"
         "vsetvli     zero, zero, e16, m4, ta, ma    \n"
@@ -1955,68 +1950,38 @@ void ScaleUVRowUp2_Bilinear_RVV(const uint8_t* src_ptr,
         "vmacc.vx    v16, %[c3], v8                 \n"
         "vmacc.vx    v20, %[c3], v12                \n"
         "vsetvli     zero, zero, e8, m2, ta, ma     \n"
-        // Move s_v0 (v2) -> v8, s_v1 (v6) -> v10, t_v0 (v0) -> v12, t_v1 (v4)
-        // -> v14
-        "vmv2r.v     v8, v2                         \n"
-        "vmv2r.v     v10, v6                        \n"
-        "vmv2r.v     v12, v0                        \n"
-        "vmv2r.v     v14, v4                        \n"
-        // Narrow U results into v0 (u_d_even), v2 (u_d_odd), v4 (u_e_even), v6
-        // (u_e_odd)
         "vnsrl.wi    v0, v28, 4                     \n"
         "vnsrl.wi    v2, v24, 4                     \n"
         "vnsrl.wi    v4, v20, 4                     \n"
         "vnsrl.wi    v6, v16, 4                     \n"
-        // Compute V channel horizontal interpolation from v8, v10, v12, v14
-        // into v16..v31
-        "vwaddu.vx   v16, v8, %[c2]                 \n"
-        "vwaddu.vx   v20, v10, %[c2]                \n"
-        "vwmaccu.vx  v16, %[c3], v10                \n"
-        "vwmaccu.vx  v20, %[c3], v8                 \n"
-        "vwaddu.vx   v24, v12, %[c2]                \n"
-        "vwaddu.vx   v28, v14, %[c2]                \n"
-        "vwmaccu.vx  v24, %[c3], v14                \n"
-        "vwmaccu.vx  v28, %[c3], v12                \n"
-        "vmv4r.v     v8, v24                        \n"
-        "vmv4r.v     v12, v28                       \n"
-        "vsetvli     zero, zero, e16, m4, ta, ma    \n"
-        "vmacc.vx    v24, %[c3], v16                \n"
-        "vmacc.vx    v28, %[c3], v20                \n"
-        "vmacc.vx    v16, %[c3], v8                 \n"
-        "vmacc.vx    v20, %[c3], v12                \n"
-        "vsetvli     zero, zero, e8, m2, ta, ma     \n"
-        // Assemble and store row 0: (u_d_even, v_d_even, u_d_odd, v_d_odd) in
-        // v8..v15
-        "vmv2r.v     v8, v0                         \n"
-        "vnsrl.wi    v10, v28, 4                    \n"
-        "vmv2r.v     v12, v2                        \n"
-        "vnsrl.wi    v14, v24, 4                    \n"
-        "vsseg4e8.v  v8, (%[work_d])                \n"
-        // Assemble and store row 1: (u_e_even, v_e_even, u_e_odd, v_e_odd) in
-        // v8..v15
-        "vmv2r.v     v8, v4                         \n"
-        "vnsrl.wi    v10, v20, 4                    \n"
-        "vmv2r.v     v12, v6                        \n"
-        "vnsrl.wi    v14, v16, 4                    \n"
-        "vsseg4e8.v  v8, (%[work_e])                \n"
-        "sub         %[src_pairs], %[src_pairs], %[vl]\n"
-        "slli        %[vl], %[vl], 1                \n"
+        "srli        %[vl_tmp], %[vl], 1            \n"
+        "vsetvli     zero, %[vl_tmp], e16, m2, ta, ma\n"
+        "vwaddu.vv   v8, v0, v2                     \n"
+        "vwmaccu.vx  v8, %[kff], v2                 \n"
+        "vwaddu.vv   v12, v4, v6                    \n"
+        "vwmaccu.vx  v12, %[kff], v6                \n"
+        "slli        %[vl_tmp], %[vl], 1            \n"
+        "vsetvli     zero, %[vl_tmp], e8, m4, ta, ma\n"
+        "vse8.v      v8, (%[work_d])                \n"
+        "vse8.v      v12, (%[work_e])               \n"
+        "sub         %[w_bytes], %[w_bytes], %[vl]  \n"
         "add         %[work_s], %[work_s], %[vl]    \n"
         "add         %[work_t], %[work_t], %[vl]    \n"
-        "slli        %[vl], %[vl], 1                \n"
-        "add         %[work_d], %[work_d], %[vl]    \n"
-        "add         %[work_e], %[work_e], %[vl]    \n"
-        "bgtz        %[src_pairs], 1b               \n"
-        : [src_pairs] "+r"(src_pairs),  // %[src_pairs]
-          [work_s] "+r"(src_ptr),       // %[work_s]
-          [work_t] "+r"(t),             // %[work_t]
-          [work_d] "+r"(work_d),        // %[work_d]
-          [work_e] "+r"(work_e),        // %[work_e]
-          [vl] "=&r"(vl),               // %[vl]
-          [tmp_ptr] "=&r"(tmp_ptr)      // %[tmp_ptr]
-        : [c2] "r"(2),                  // %[c2]
-          [c3] "r"(3)                   // %[c3]
-        : RVV_VL_CLOBBER "memory", "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+        "add         %[work_d], %[work_d], %[vl_tmp]\n"
+        "add         %[work_e], %[work_e], %[vl_tmp]\n"
+        "bgtz        %[w_bytes], 1b                 \n"
+        : [w_bytes] "+r"(w_bytes),   // %[w_bytes]
+          [work_s] "+r"(src_ptr),    // %[work_s]
+          [work_t] "+r"(t),          // %[work_t]
+          [work_d] "+r"(work_d),     // %[work_d]
+          [work_e] "+r"(work_e),     // %[work_e]
+          [vl] "=&r"(vl),            // %[vl]
+          [vl_tmp] "=&r"(vl_tmp),    // %[vl_tmp]
+          [tmp_ptr] "=&r"(tmp_ptr)   // %[tmp_ptr]
+        : [c2] "r"(2),               // %[c2]
+          [c3] "r"(3),               // %[c3]
+          [kff] "r"(-1L)             // %[kff]
+        : "memory", RVV_VL_CLOBBER "v0", "v1", "v2", "v3", "v4", "v5", "v6",
           "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16",
           "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
           "v27", "v28", "v29", "v30", "v31");

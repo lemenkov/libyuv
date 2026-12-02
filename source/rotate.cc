@@ -289,6 +289,11 @@ void RotatePlane180(const uint8_t* src,
     MirrorRow = MirrorRow_AVX512BW;
   }
 #endif
+#if defined(HAS_MIRRORROW_AVX512VBMI)
+  if (TestCpuFlag(kCpuHasAVX512VBMI)) {
+    MirrorRow = MirrorRow_AVX512VBMI;
+  }
+#endif
 #if defined(HAS_MIRRORROW_LSX)
   if (TestCpuFlag(kCpuHasLSX)) {
     MirrorRow = MirrorRow_Any_LSX;
@@ -671,6 +676,11 @@ void SplitRotateUV180(const uint8_t* src,
 #if defined(HAS_MIRRORSPLITUVROW_AVX512BW)
   if (TestCpuFlag(kCpuHasAVX512BW)) {
     MirrorSplitUVRow = MirrorSplitUVRow_AVX512BW;
+  }
+#endif
+#if defined(HAS_MIRRORSPLITUVROW_AVX512VBMI)
+  if (TestCpuFlag(kCpuHasAVX512VBMI)) {
+    MirrorSplitUVRow = MirrorSplitUVRow_AVX512VBMI;
   }
 #endif
 #if defined(HAS_MIRRORSPLITUVROW_LSX)

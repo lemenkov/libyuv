@@ -5923,6 +5923,16 @@ static int AR30ToI420Matrix(const uint8_t* src_ar30,
     }
   }
 #endif
+#if defined(HAS_AR30TOARGBROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    AR30ToARGBRow = AR30ToARGBRow_RVV;
+  }
+#endif
+#if defined(HAS_AR30TOARGBROW_HVX)
+  if (TestCpuFlag(kCpuHasHVX)) {
+    AR30ToARGBRow = AR30ToARGBRow_HVX;
+  }
+#endif
 #if defined(HAS_ARGBTOYMATRIXROW_SSSE3)
   if (TestCpuFlag(kCpuHasSSSE3)) {
     ARGBToYMatrixRow = ARGBToYMatrixRow_Any_SSSE3;
