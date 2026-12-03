@@ -11,6 +11,7 @@
 #include "libyuv/rotate_row.h"
 #include "libyuv/row.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #ifdef __cplusplus
@@ -505,8 +506,7 @@ void TransposeUVWx16_AVX512BW(const uint8_t* src,
 #endif  // defined(HAS_TRANSPOSEUVWX16_AVX512BW)
 
 #if defined(HAS_TRANSPOSEWXH_ACEV1) || defined(HAS_TRANSPOSEUVWXH_ACEV1) || \
-    defined(HAS_TRANSPOSEWXH_16_ACEV1) ||                                   \
-    defined(HAS_TRANSPOSEWXH_32_ACEV1) || defined(HAS_TRANSPOSERGBWXH_ACEV1)
+    defined(HAS_TRANSPOSEWXH_16_ACEV1) || defined(HAS_TRANSPOSEWXH_32_ACEV1)
 // Palette 2 tile configuration: 8 tiles of 16 rows x 64 bytes (16 dwords).
 alignas(64) static const uint8_t kTileCfgPalette2[64] = {2};
 #endif
@@ -522,13 +522,14 @@ void TransposeWxH_ACEV1(const uint8_t* src,
   if (width <= 0 || height <= 0) {
     return;
   }
+  const uint8_t* tilecfg = kTileCfgPalette2;
   const uint8_t* src2;
   const uint8_t* src3;
   uint8_t* dst2;
   int w;
   int cnt;
   asm volatile(
-      "ldtilecfg %[tilecfg]                             \n"
+      "ldtilecfg (%[tilecfg])                           \n"
 
       // Process up to 16 rows per iteration of the outer loop.
       "1:                                               \n"
@@ -596,6 +597,7 @@ void TransposeWxH_ACEV1(const uint8_t* src,
       : [src] "+r"(src),                          // %[src]
         [dst] "+r"(dst),                          // %[dst]
         [height] "+r"(height),                    // %[height]
+        [tilecfg] "+&a"(tilecfg),                 // %[tilecfg] (rax)
         [src2] "=&r"(src2),                       // %[src2]
         [src3] "=&r"(src3),                       // %[src3]
         [dst2] "=&r"(dst2),                       // %[dst2]
@@ -603,9 +605,8 @@ void TransposeWxH_ACEV1(const uint8_t* src,
         [cnt] "=&r"(cnt)                          // %[cnt]
       : [src_stride] "r"((ptrdiff_t)src_stride),  // %[src_stride]
         [dst_stride] "r"((ptrdiff_t)dst_stride),  // %[dst_stride]
-        [width] "rm"(width),                      // %[width]
-        [tilecfg] "m"(kTileCfgPalette2)           // %[tilecfg]
-      : "memory", "cc", "rax", "k1", "k2", "xmm0"
+        [width] "rm"(width)                       // %[width]
+      : "memory", "cc", "k1", "k2", "xmm0"
 #if defined(__clang__)
         ,
         "tmm0"
@@ -627,6 +628,21 @@ void TransposeUVWxH_ACEV1(const uint8_t* src,
   if (width <= 0 || height <= 0) {
     return;
   }
+  // Pack outer-loop state into one struct so ASan -O0 only uses one base
+  // register instead of allocating a separate register per "m" operand.
+  struct TransposeUVArgs {
+    const uint8_t* src;
+    uint8_t* dst_a;
+    uint8_t* dst_b;
+    int width;
+    int height;
+  } args = {src, dst_a, dst_b, width, height};
+  static_assert(offsetof(TransposeUVArgs, src) == 0, "src offset");
+  static_assert(offsetof(TransposeUVArgs, dst_a) == 8, "dst_a offset");
+  static_assert(offsetof(TransposeUVArgs, dst_b) == 16, "dst_b offset");
+  static_assert(offsetof(TransposeUVArgs, width) == 24, "width offset");
+  static_assert(offsetof(TransposeUVArgs, height) == 28, "height offset");
+  const uint8_t* tilecfg = kTileCfgPalette2;
   const uint8_t* src2;
   const uint8_t* src3;
   uint8_t* dst2_a;
@@ -634,20 +650,20 @@ void TransposeUVWxH_ACEV1(const uint8_t* src,
   int w;
   int cnt;
   asm volatile(
-      "ldtilecfg %[tilecfg]                             \n"
+      "ldtilecfg (%[tilecfg])                           \n"
 
       // Process up to 16 rows per iteration of the outer loop.
       "1:                                               \n"
       "movl      $16, %k[cnt]                           \n"
-      "cmpl      $16, %k[height]                        \n"
-      "cmovlel   %k[height], %k[cnt]                    \n"
+      "cmpl      $16, 28(%[args])                       \n"
+      "cmovlel   28(%[args]), %k[cnt]                   \n"
       "movl      $-1, %%eax                             \n"
       "bzhil     %k[cnt], %%eax, %%eax                  \n"
       "kmovw     %%eax, %%k2                            \n"
-      "movq      %[src], %[src2]                        \n"
-      "movq      %[dst_a], %[dst2_a]                    \n"
-      "movq      %[dst_b], %[dst2_b]                    \n"
-      "movl      %[width], %k[w]                        \n"
+      "movq      0(%[args]), %[src2]                    \n"
+      "movq      8(%[args]), %[dst2_a]                  \n"
+      "movq      16(%[args]), %[dst2_b]                 \n"
+      "movl      24(%[args]), %k[w]                     \n"
 
       // Process up to 16 UV pairs per iteration of the inner loop.
       "2:                                               \n"
@@ -661,8 +677,8 @@ void TransposeUVWxH_ACEV1(const uint8_t* src,
 
       // Load H <= 16 rows of UV pairs into TMM0 columns.
       "movl      $16, %k[cnt]                           \n"
-      "cmpl      $16, %k[height]                        \n"
-      "cmovlel   %k[height], %k[cnt]                    \n"
+      "cmpl      $16, 28(%[args])                       \n"
+      "cmovlel   28(%[args]), %k[cnt]                   \n"
       "xorl      %%eax, %%eax                           \n"
       "3:                                               \n"
       "vpmovzxwd (%[src3]), %%zmm0%{%%k1%}%{z%}         \n"
@@ -696,18 +712,15 @@ void TransposeUVWxH_ACEV1(const uint8_t* src,
 
       "movq      %[src_stride], %%rax                   \n"
       "salq      $4, %%rax                              \n"
-      "addq      %%rax, %[src]                          \n"
-      "addq      $16, %[dst_a]                          \n"
-      "addq      $16, %[dst_b]                          \n"
-      "subl      $16, %k[height]                        \n"
+      "addq      %%rax, 0(%[args])                      \n"
+      "addq      $16, 8(%[args])                        \n"
+      "addq      $16, 16(%[args])                       \n"
+      "subl      $16, 28(%[args])                       \n"
       "jg        1b                                     \n"
 
       "tilerelease                                      \n"
       "vzeroupper                                       \n"
-      : [src] "+m"(src),                              // %[src]
-        [dst_a] "+m"(dst_a),                          // %[dst_a]
-        [dst_b] "+m"(dst_b),                          // %[dst_b]
-        [height] "+r"(height),                        // %[height]
+      : [tilecfg] "+&a"(tilecfg),                     // %[tilecfg] (rax)
         [src2] "=&r"(src2),                           // %[src2]
         [src3] "=&r"(src3),                           // %[src3]
         [dst2_a] "=&r"(dst2_a),                       // %[dst2_a]
@@ -717,9 +730,8 @@ void TransposeUVWxH_ACEV1(const uint8_t* src,
       : [src_stride] "r"((ptrdiff_t)src_stride),      // %[src_stride]
         [dst_stride_a] "r"((ptrdiff_t)dst_stride_a),  // %[dst_stride_a]
         [dst_stride_b] "r"((ptrdiff_t)dst_stride_b),  // %[dst_stride_b]
-        [width] "m"(width),                           // %[width]
-        [tilecfg] "m"(kTileCfgPalette2)               // %[tilecfg]
-      : "memory", "cc", "rax", "k1", "k2", "xmm0"
+        [args] "r"(&args)                             // %[args]
+      : "memory", "cc", "k1", "k2", "xmm0"
 #if defined(__clang__)
         ,
         "tmm0"
@@ -1431,13 +1443,14 @@ void TransposeWxH_16_ACEV1(const uint16_t* src,
   if (width <= 0 || height <= 0) {
     return;
   }
+  const uint8_t* tilecfg = kTileCfgPalette2;
   const uint16_t* src2;
   const uint16_t* src3;
   uint16_t* dst2;
   int w;
   int cnt;
   asm volatile(
-      "ldtilecfg %[tilecfg]                             \n"
+      "ldtilecfg (%[tilecfg])                           \n"
 
       // Process up to 16 16-bit rows per iteration of the outer loop.
       "1:                                               \n"
@@ -1505,6 +1518,7 @@ void TransposeWxH_16_ACEV1(const uint16_t* src,
       : [src] "+r"(src),                              // %[src]
         [dst] "+r"(dst),                              // %[dst]
         [height] "+r"(height),                        // %[height]
+        [tilecfg] "+&a"(tilecfg),                     // %[tilecfg] (rax)
         [src2] "=&r"(src2),                           // %[src2]
         [src3] "=&r"(src3),                           // %[src3]
         [dst2] "=&r"(dst2),                           // %[dst2]
@@ -1512,9 +1526,8 @@ void TransposeWxH_16_ACEV1(const uint16_t* src,
         [cnt] "=&r"(cnt)                              // %[cnt]
       : [src_stride] "r"((ptrdiff_t)src_stride * 2),  // %[src_stride]
         [dst_stride] "r"((ptrdiff_t)dst_stride * 2),  // %[dst_stride]
-        [width] "rm"(width),                          // %[width]
-        [tilecfg] "m"(kTileCfgPalette2)               // %[tilecfg]
-      : "memory", "cc", "rax", "k1", "k2", "xmm0"
+        [width] "rm"(width)                           // %[width]
+      : "memory", "cc", "k1", "k2", "xmm0"
 #if defined(__clang__)
         ,
         "tmm0"
@@ -2274,13 +2287,14 @@ void TransposeWxH_32_ACEV1(const uint8_t* src,
   if (width <= 0 || height <= 0) {
     return;
   }
+  const uint8_t* tilecfg = kTileCfgPalette2;
   const uint8_t* src2;
   const uint8_t* src3;
   uint8_t* dst2;
   int w;
   int cnt;
   asm volatile(
-      "ldtilecfg %[tilecfg]                             \n"
+      "ldtilecfg (%[tilecfg])                           \n"
 
       // Process up to 16 32-bit rows per iteration of the outer loop.
       "1:                                               \n"
@@ -2348,6 +2362,7 @@ void TransposeWxH_32_ACEV1(const uint8_t* src,
       : [src] "+r"(src),                          // %[src]
         [dst] "+r"(dst),                          // %[dst]
         [height] "+r"(height),                    // %[height]
+        [tilecfg] "+&a"(tilecfg),                 // %[tilecfg] (rax)
         [src2] "=&r"(src2),                       // %[src2]
         [src3] "=&r"(src3),                       // %[src3]
         [dst2] "=&r"(dst2),                       // %[dst2]
@@ -2355,9 +2370,8 @@ void TransposeWxH_32_ACEV1(const uint8_t* src,
         [cnt] "=&r"(cnt)                          // %[cnt]
       : [src_stride] "r"((ptrdiff_t)src_stride),  // %[src_stride]
         [dst_stride] "r"((ptrdiff_t)dst_stride),  // %[dst_stride]
-        [width] "rm"(width),                      // %[width]
-        [tilecfg] "m"(kTileCfgPalette2)           // %[tilecfg]
-      : "memory", "cc", "rax", "k1", "k2", "xmm0"
+        [width] "rm"(width)                       // %[width]
+      : "memory", "cc", "k1", "k2", "xmm0"
 #if defined(__clang__)
         ,
         "tmm0"
@@ -2848,33 +2862,41 @@ void TransposeRGBWx16_AVX512VBMI(const uint8_t* src,
 //   z0[4r..4r+3] = [R0, G0, B0, R1]
 //   z1[4r..4r+3] = [G1, B1, R2, G2]
 //   z2[4r..4r+3] = [B2, R3, G3, B3]
-// Col 0: vpermb(z0, Col0) -> [R0, G0, B0] for r = 0..15.
-alignas(64) static const uint8_t kPermRGBTileCol0[64] = {
-    0,  1,  2,  4,  5,  6,  8,  9,  10, 12, 13, 14, 16, 17, 18, 20,
-    21, 22, 24, 25, 26, 28, 29, 30, 32, 33, 34, 36, 37, 38, 40, 41,
-    42, 44, 45, 46, 48, 49, 50, 52, 53, 54, 56, 57, 58, 60, 61, 62,
-    0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
-};
-// Col 1: vpermt2b(src1=z0, src2=z1, Col1) -> [R1, G1, B1] for r = 0..15.
-alignas(64) static const uint8_t kPermRGBTileCol1[64] = {
-    3,   64, 65,  7,   68, 69,  11,  72, 73,  15,  76, 77,  19,  80,  81,  23,
-    84,  85, 27,  88,  89, 31,  92,  93, 35,  96,  97, 39,  100, 101, 43,  104,
-    105, 47, 108, 109, 51, 112, 113, 55, 116, 117, 59, 120, 121, 63,  124, 125,
-    0,   0,  0,   0,   0,  0,   0,   0,  0,   0,   0,  0,   0,   0,   0,   0,
-};
-// Col 2: vpermt2b(src1=z1, src2=z2, Col2) -> [R2, G2, B2] for r = 0..15.
-alignas(64) static const uint8_t kPermRGBTileCol2[64] = {
-    2,   3,  64, 6,   7,  68, 10,  11, 72, 14,  15, 76, 18,  19,  80, 22,
-    23,  84, 26, 27,  88, 30, 31,  92, 34, 35,  96, 38, 39,  100, 42, 43,
-    104, 46, 47, 108, 50, 51, 112, 54, 55, 116, 58, 59, 120, 62,  63, 124,
-    0,   0,  0,  0,   0,  0,  0,   0,  0,  0,   0,  0,  0,   0,   0,  0,
-};
-// Col 3: vpermb(z2, Col3) -> [R3, G3, B3] for r = 0..15.
-alignas(64) static const uint8_t kPermRGBTileCol3[64] = {
-    1,  2,  3,  5,  6,  7,  9,  10, 11, 13, 14, 15, 17, 18, 19, 21,
-    22, 23, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 38, 39, 41, 42,
-    43, 45, 46, 47, 49, 50, 51, 53, 54, 55, 57, 58, 59, 61, 62, 63,
-    0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
+// Keep tilecfg and all 4 permute tables in one contiguous 64-byte-aligned
+// array so -mcmodel=medium -mlarge-data-threshold=0 / -mcmodel=large with
+// -fPIC do not allocate separate GOT-relative address registers per global.
+alignas(64) static const uint8_t kRGBTileCfgAndPerm[5][64] = {
+    // Palette 2 tile configuration: 8 tiles of 16 rows x 64 bytes (16 dwords).
+    {2},
+    // Col 0: vpermb(z0, Col0) -> [R0, G0, B0] for r = 0..15.
+    {
+        0,  1,  2,  4,  5,  6,  8,  9,  10, 12, 13, 14, 16, 17, 18, 20,
+        21, 22, 24, 25, 26, 28, 29, 30, 32, 33, 34, 36, 37, 38, 40, 41,
+        42, 44, 45, 46, 48, 49, 50, 52, 53, 54, 56, 57, 58, 60, 61, 62,
+        0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
+    },
+    // Col 1: vpermt2b(src1=z0, src2=z1, Col1) -> [R1, G1, B1] for r = 0..15.
+    {
+        3,  64,  65,  7,   68,  69,  11,  72,  73,  15,  76, 77,  19,
+        80, 81,  23,  84,  85,  27,  88,  89,  31,  92,  93, 35,  96,
+        97, 39,  100, 101, 43,  104, 105, 47,  108, 109, 51, 112, 113,
+        55, 116, 117, 59,  120, 121, 63,  124, 125, 0,   0,  0,   0,
+        0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,  0,
+    },
+    // Col 2: vpermt2b(src1=z1, src2=z2, Col2) -> [R2, G2, B2] for r = 0..15.
+    {
+        2,   3,  64, 6,   7,  68, 10,  11, 72, 14,  15, 76, 18,  19,  80, 22,
+        23,  84, 26, 27,  88, 30, 31,  92, 34, 35,  96, 38, 39,  100, 42, 43,
+        104, 46, 47, 108, 50, 51, 112, 54, 55, 116, 58, 59, 120, 62,  63, 124,
+        0,   0,  0,  0,   0,  0,  0,   0,  0,  0,   0,  0,  0,   0,   0,  0,
+    },
+    // Col 3: vpermb(z2, Col3) -> [R3, G3, B3] for r = 0..15.
+    {
+        1,  2,  3,  5,  6,  7,  9,  10, 11, 13, 14, 15, 17, 18, 19, 21,
+        22, 23, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 38, 39, 41, 42,
+        43, 45, 46, 47, 49, 50, 51, 53, 54, 55, 57, 58, 59, 61, 62, 63,
+        0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
+    },
 };
 
 LIBYUV_TARGET_ACEV1
@@ -2887,17 +2909,18 @@ void TransposeRGBWxH_ACEV1(const uint8_t* src,
   if (width <= 0 || height <= 0) {
     return;
   }
+  const uint8_t* tables = kRGBTileCfgAndPerm[0];
   const uint8_t* src2;
   const uint8_t* src3;
   uint8_t* dst2;
   int w;
   int cnt;
   asm volatile(
-      "ldtilecfg %[tilecfg]                             \n"
-      "vmovdqa64 %[col0_idx], %%zmm4                    \n"
-      "vmovdqa64 %[col1_idx], %%zmm5                    \n"
-      "vmovdqa64 %[col2_idx], %%zmm6                    \n"
-      "vmovdqa64 %[col3_idx], %%zmm7                    \n"
+      "ldtilecfg 0(%[tables])                           \n"
+      "vmovdqa64 64(%[tables]), %%zmm4                  \n"
+      "vmovdqa64 128(%[tables]), %%zmm5                 \n"
+      "vmovdqa64 192(%[tables]), %%zmm6                 \n"
+      "vmovdqa64 256(%[tables]), %%zmm7                 \n"
 
       // Process up to 16 rows per iteration of the outer loop.
       "1:                                               \n"
@@ -3023,6 +3046,7 @@ void TransposeRGBWxH_ACEV1(const uint8_t* src,
       : [src] "+r"(src),                          // %[src]
         [dst] "+r"(dst),                          // %[dst]
         [height] "+r"(height),                    // %[height]
+        [tables] "+&a"(tables),                   // %[tables] (rax)
         [src2] "=&r"(src2),                       // %[src2]
         [src3] "=&r"(src3),                       // %[src3]
         [dst2] "=&r"(dst2),                       // %[dst2]
@@ -3030,14 +3054,9 @@ void TransposeRGBWxH_ACEV1(const uint8_t* src,
         [cnt] "=&r"(cnt)                          // %[cnt]
       : [src_stride] "r"((ptrdiff_t)src_stride),  // %[src_stride]
         [dst_stride] "r"((ptrdiff_t)dst_stride),  // %[dst_stride]
-        [width] "rm"(width),                      // %[width]
-        [tilecfg] "m"(kTileCfgPalette2),          // %[tilecfg]
-        [col0_idx] "m"(kPermRGBTileCol0),         // %[col0_idx]
-        [col1_idx] "m"(kPermRGBTileCol1),         // %[col1_idx]
-        [col2_idx] "m"(kPermRGBTileCol2),         // %[col2_idx]
-        [col3_idx] "m"(kPermRGBTileCol3)          // %[col3_idx]
-      : "memory", "cc", "rax", "k1", "k2", "xmm0", "xmm1", "xmm2", "xmm3",
-        "xmm4", "xmm5", "xmm6", "xmm7"
+        [width] "rm"(width)                       // %[width]
+      : "memory", "cc", "k1", "k2", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4",
+        "xmm5", "xmm6", "xmm7"
 #if defined(__clang__)
         ,
         "tmm0"
