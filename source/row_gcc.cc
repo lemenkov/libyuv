@@ -2321,8 +2321,6 @@ void RGBToYMatrixRow_AVX2(const uint8_t* src_rgb,
     defined(HAS_ARGBTOYMATRIXROW_AVX512VNNI) ||     \
     defined(HAS_ARGBTOUV444MATRIXROW_AVX512BW) ||   \
     defined(HAS_ARGBTOUV444MATRIXROW_AVX512VNNI) || \
-    defined(HAS_ARGBTOUVMATRIXROW_AVX512BW) ||      \
-    defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNI) ||    \
     defined(HAS_RGBTOYMATRIXROW_AVX512BW)
 static const uint32_t kPermdARGBToY_AVX512BW[16] = {0, 4, 8,  12, 1, 5, 9,  13,
                                                     2, 6, 10, 14, 3, 7, 11, 15};
@@ -2330,18 +2328,20 @@ static const uint32_t kPermdARGBToY_AVX512BW[16] = {0, 4, 8,  12, 1, 5, 9,  13,
         // defined(HAS_ARGBTOYMATRIXROW_AVX512VNNI) ||
         // defined(HAS_ARGBTOUV444MATRIXROW_AVX512BW) ||
         // defined(HAS_ARGBTOUV444MATRIXROW_AVX512VNNI) ||
-        // defined(HAS_ARGBTOUVMATRIXROW_AVX512BW) ||
-        // defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNI) ||
         // defined(HAS_RGBTOYMATRIXROW_AVX512BW)
 
-#if defined(HAS_ARGBTOUVMATRIXROW_AVX512BW) ||   \
-    defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNI) || \
-    defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNIVBMI)
+#if defined(HAS_ARGBTOUVMATRIXROW_AVX512BW) || \
+    defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNI)
+static const uint16_t kPermwARGBToUV_AVX512BW[32] = {
+    0, 8, 16, 24, 1, 9, 17, 25, 2, 10, 18, 26, 3, 11, 19, 27,
+    0, 0, 0,  0,  0, 0, 0,  0,  0, 0,  0,  0,  0, 0,  0,  0};
+#endif  // defined(HAS_ARGBTOUVMATRIXROW_AVX512BW) ||
+        // defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNI)
+
+#ifdef HAS_ARGBTOUVMATRIXROW_AVX512VNNIVBMI
 static const uint32_t kPermdARGBToUV_AVX512BW[16] = {
     0, 1, 4, 5, 8, 9, 12, 13, 2, 3, 6, 7, 10, 11, 14, 15};
-#endif  // defined(HAS_ARGBTOUVMATRIXROW_AVX512BW) ||
-        // defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNI) ||
-        // defined(HAS_ARGBTOUVMATRIXROW_AVX512VNNIVBMI)
+#endif  // HAS_ARGBTOUVMATRIXROW_AVX512VNNIVBMI
 
 #ifdef HAS_ARGBTOYMATRIXROW_AVX512BW
 LIBYUV_TARGET_AVX512BW
@@ -3881,8 +3881,7 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
       "vpabsb      %%zmm16,%%zmm20               \n"  // 0x0101
       "vbroadcasti32x4 0x80(%[c]),%%zmm17       \n"   // kAddUV
       "vbroadcasti32x4 %[shuf],%%zmm21           \n"  // kShuffleAARRGGBB
-      "vmovups     %[permy],%%zmm18              \n"  // kPermdARGBToY_AVX512BW
-      "vmovups     %[permuv],%%zmm19             \n"  // kPermdARGBToUV_AVX512BW
+      "vmovdqu16   %[permw],%%zmm18              \n"  // kPermwARGBToUV_AVX512BW
       "sub         %1,%2                         \n"
       "subl        $0x20,%3                      \n"
       "jl          2f                            \n"
@@ -3909,7 +3908,6 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
       "vpavgw      %%zmm2,%%zmm0,%%zmm0          \n"
       "vpavgw      %%zmm2,%%zmm1,%%zmm1          \n"
       "vpackuswb   %%zmm1,%%zmm0,%%zmm0          \n"  // mutates
-      "vpermd      %%zmm0,%%zmm19,%%zmm0         \n"  // unscramble pixels
 
       "vpmaddubsw  %%zmm4,%%zmm0,%%zmm1          \n"  // 16 U
       "vpmaddubsw  %%zmm5,%%zmm0,%%zmm0          \n"  // 16 V
@@ -3920,11 +3918,10 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
       "vpaddw      %%zmm17,%%zmm0,%%zmm0         \n"
       "vpsrlw      $0x8,%%zmm0,%%zmm0            \n"
       "vpackuswb   %%zmm0,%%zmm0,%%zmm0          \n"  // mutates
-      "vpermd      %%zmm0,%%zmm18,%%zmm0         \n"  // unmutate
+      "vpermw      %%zmm0,%%zmm18,%%zmm0         \n"  // unmutate U and V
 
       "vmovdqu     %%xmm0,(%1)                   \n"  // Write 16 U's
-      "vextracti32x4 $0x1,%%zmm0,%%xmm0          \n"
-      "vmovdqu     %%xmm0,0x00(%1,%2,1)          \n"  // Write 16 V's
+      "vextracti32x4 $0x1,%%ymm0,0x00(%1,%2,1)   \n"  // Write 16 V's
 
       "lea         0x80(%0),%0                   \n"
       "lea         0x10(%1),%1                   \n"
@@ -3964,7 +3961,6 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
       "vpavgw      %%zmm2,%%zmm0,%%zmm0          \n"
       "vpavgw      %%zmm2,%%zmm1,%%zmm1          \n"
       "vpackuswb   %%zmm1,%%zmm0,%%zmm0          \n"
-      "vpermd      %%zmm0,%%zmm19,%%zmm0         \n"
 
       "vpmaddubsw  %%zmm4,%%zmm0,%%zmm1          \n"
       "vpmaddubsw  %%zmm5,%%zmm0,%%zmm0          \n"
@@ -3974,7 +3970,7 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
       "vpaddw      %%zmm17,%%zmm0,%%zmm0         \n"
       "vpsrlw      $0x8,%%zmm0,%%zmm0            \n"
       "vpackuswb   %%zmm0,%%zmm0,%%zmm0          \n"
-      "vpermd      %%zmm0,%%zmm18,%%zmm0         \n"
+      "vpermw      %%zmm0,%%zmm18,%%zmm0         \n"
 
       "addl        $1,%3                         \n"
       "shrl        $1,%3                         \n"
@@ -3982,7 +3978,7 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
       "bzhi        %q3,%[temp],%[temp]           \n"
       "kmovw       %k[temp],%%k1                 \n"
       "vmovdqu8    %%xmm0,(%1)%{%%k1%}           \n"
-      "vextracti32x4 $0x1,%%zmm0,%%xmm0          \n"
+      "vextracti32x4 $0x1,%%ymm0,%%xmm0          \n"
       "vmovdqu8    %%xmm0,0x00(%1,%2,1)%{%%k1%}  \n"
 
       "99:         \n"
@@ -3995,10 +3991,9 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
       : [stride] "r"((ptrdiff_t)(src_stride_argb)),  // %[stride]
         [c] "r"(c),                                  // %[c]
         [shuf] "m"(kShuffleAARRGGBB),                // %[shuf]
-        [permy] "m"(kPermdARGBToY_AVX512BW),         // %[permy]
-        [permuv] "m"(kPermdARGBToUV_AVX512BW)        // %[permuv]
+        [permw] "m"(kPermwARGBToUV_AVX512BW)         // %[permw]
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm16",
-        "xmm17", "xmm18", "xmm19", "xmm20", "xmm21", "k1", "k2", "k3", "k4");
+        "xmm17", "xmm18", "xmm20", "xmm21", "k1", "k2", "k3", "k4");
 }
 #endif  // HAS_ARGBTOUVMATRIXROW_AVX512BW
 
@@ -4022,8 +4017,7 @@ void ARGBToUVMatrixRow_AVX512VNNI(const uint8_t* src_argb,
       "vpabsb      %%zmm16,%%zmm20               \n"  // 0x0101
       "vbroadcasti32x4 0x80(%[c]),%%zmm17        \n"  // kAddUV
       "vbroadcasti32x4 %[shuf],%%zmm21           \n"  // kShuffleAARRGGBB
-      "vmovups     %[permy],%%zmm18              \n"  // kPermdARGBToY_AVX512BW
-      "vmovups     %[permuv],%%zmm19             \n"  // kPermdARGBToUV_AVX512BW
+      "vmovdqu16   %[permw],%%zmm18              \n"  // kPermwARGBToUV_AVX512BW
       "sub         %1,%2                         \n"
       "subl        $0x20,%3                      \n"
       "jl          2f                            \n"
@@ -4051,7 +4045,6 @@ void ARGBToUVMatrixRow_AVX512VNNI(const uint8_t* src_argb,
       "vpavgw      %%zmm2,%%zmm0,%%zmm0          \n"
       "vpavgw      %%zmm2,%%zmm1,%%zmm1          \n"
       "vpackuswb   %%zmm1,%%zmm0,%%zmm0          \n"  // mutates
-      "vpermd      %%zmm0,%%zmm19,%%zmm0         \n"  // unscramble pixels
 
       "vpxorq      %%zmm1,%%zmm1,%%zmm1          \n"
       "vpdpbusd    %%zmm4,%%zmm0,%%zmm1          \n"  // 16 U (negated)
@@ -4061,11 +4054,10 @@ void ARGBToUVMatrixRow_AVX512VNNI(const uint8_t* src_argb,
       "vpsubw      %%zmm0,%%zmm17,%%zmm0         \n"  // 0x8000 - dot16
       "vpsrlw      $0x8,%%zmm0,%%zmm0            \n"
       "vpackuswb   %%zmm0,%%zmm0,%%zmm0          \n"  // mutates
-      "vpermd      %%zmm0,%%zmm18,%%zmm0         \n"  // unmutate
+      "vpermw      %%zmm0,%%zmm18,%%zmm0         \n"  // unmutate U and V
 
       "vmovdqu     %%xmm0,(%1)                   \n"  // Write 16 U's
-      "vextracti32x4 $0x1,%%zmm0,%%xmm0          \n"
-      "vmovdqu     %%xmm0,0x00(%1,%2,1)          \n"  // Write 16 V's
+      "vextracti32x4 $0x1,%%ymm0,0x00(%1,%2,1)   \n"  // Write 16 V's
 
       "lea         0x80(%0),%0                   \n"
       "lea         0x10(%1),%1                   \n"
@@ -4105,7 +4097,6 @@ void ARGBToUVMatrixRow_AVX512VNNI(const uint8_t* src_argb,
       "vpavgw      %%zmm2,%%zmm0,%%zmm0          \n"
       "vpavgw      %%zmm2,%%zmm1,%%zmm1          \n"
       "vpackuswb   %%zmm1,%%zmm0,%%zmm0          \n"
-      "vpermd      %%zmm0,%%zmm19,%%zmm0         \n"
 
       "vpxorq      %%zmm1,%%zmm1,%%zmm1          \n"
       "vpdpbusd    %%zmm4,%%zmm0,%%zmm1          \n"
@@ -4114,7 +4105,7 @@ void ARGBToUVMatrixRow_AVX512VNNI(const uint8_t* src_argb,
       "vpsubw      %%zmm0,%%zmm17,%%zmm0         \n"
       "vpsrlw      $0x8,%%zmm0,%%zmm0            \n"
       "vpackuswb   %%zmm0,%%zmm0,%%zmm0          \n"
-      "vpermd      %%zmm0,%%zmm18,%%zmm0         \n"
+      "vpermw      %%zmm0,%%zmm18,%%zmm0         \n"
 
       "addl        $1,%3                         \n"
       "shrl        $1,%3                         \n"
@@ -4122,7 +4113,7 @@ void ARGBToUVMatrixRow_AVX512VNNI(const uint8_t* src_argb,
       "bzhi        %q3,%[temp],%[temp]           \n"
       "kmovw       %k[temp],%%k1                 \n"
       "vmovdqu8    %%xmm0,(%1)%{%%k1%}           \n"
-      "vextracti32x4 $0x1,%%zmm0,%%xmm0          \n"
+      "vextracti32x4 $0x1,%%ymm0,%%xmm0          \n"
       "vmovdqu8    %%xmm0,0x00(%1,%2,1)%{%%k1%}  \n"
 
       "99:         \n"
@@ -4135,10 +4126,9 @@ void ARGBToUVMatrixRow_AVX512VNNI(const uint8_t* src_argb,
       : [stride] "r"((ptrdiff_t)(src_stride_argb)),  // %[stride]
         [c] "r"(c),                                  // %[c]
         [shuf] "m"(kShuffleAARRGGBB),                // %[shuf]
-        [permy] "m"(kPermdARGBToY_AVX512BW),         // %[permy]
-        [permuv] "m"(kPermdARGBToUV_AVX512BW)        // %[permuv]
+        [permw] "m"(kPermwARGBToUV_AVX512BW)         // %[permw]
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm16",
-        "xmm17", "xmm18", "xmm19", "xmm20", "xmm21", "k1", "k2", "k3", "k4");
+        "xmm17", "xmm18", "xmm20", "xmm21", "k1", "k2", "k3", "k4");
 }
 #endif  // HAS_ARGBTOUVMATRIXROW_AVX512VNNI
 
