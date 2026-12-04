@@ -33,7 +33,7 @@
 #endif
 
 #if !defined(__pnacl__) && !defined(__CLR_VER) && defined(__linux__) && \
-    defined(__x86_64__)
+    defined(__x86_64__) && !defined(CHROMIUM) && !defined(__ANDROID__)
 #include <sys/syscall.h>
 #include <unistd.h>
 #ifndef ARCH_GET_XCOMP_PERM
@@ -46,15 +46,23 @@
 // the process requests it via arch_prctl(ARCH_REQ_XCOMP_PERM). Executing a
 // tile instruction without permission raises SIGILL even though XCR0 reports
 // tile state as enabled. libyuv only queries the permission and does not
-// request it, so it never changes process state (signal frame size) or trips
-// sandbox policies. Applications that want AMX/ACE kernels should request
-// XTILEDATA permission before libyuv detects CPU features.
+// request it, so it never changes process state (signal frame size).
+// Applications that want AMX/ACE kernels should request XTILEDATA permission
+// before libyuv detects CPU features.
 static int HasXTilePermission(void) {
   unsigned long bitmask = 0;
   if (syscall(SYS_arch_prctl, ARCH_GET_XCOMP_PERM, &bitmask) != 0) {
     return 0;
   }
   return (bitmask & (1UL << XFEATURE_XTILEDATA)) != 0;
+}
+#elif !defined(__pnacl__) && !defined(__CLR_VER) && defined(__linux__) && \
+    defined(__x86_64__)
+// Under CHROMIUM or Android, seccomp-bpf sandboxes disallow SYS_arch_prctl
+// with SIGSYS. Skip the syscall and report no XTILEDATA permission so AMX/ACE
+// stay safely disabled.
+static int HasXTilePermission(void) {
+  return 0;
 }
 #elif !defined(__pnacl__) && !defined(__CLR_VER) &&                 \
     (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || \
