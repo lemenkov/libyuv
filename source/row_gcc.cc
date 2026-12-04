@@ -4373,9 +4373,9 @@ void RGBToUVMatrixRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
       "mov         %k[width],%k[mask]            \n"
       "shr         $1,%k[mask]                   \n"
       "shlx        %q[mask],%q[temp],%q[temp]    \n"
-      "kmovb       %k[temp],%%k5                 \n"
+      "kmovw       %k[temp],%%k5                 \n"
       "shr         $8,%k[temp]                   \n"
-      "kmovb       %k[temp],%%k6                 \n"
+      "kmovw       %k[temp],%%k6                 \n"
       "vpsllw      $8,%%zmm4,%%zmm6              \n"
       "vporq       %%zmm6,%%zmm4,%%zmm4%{%%k5%}  \n"
       "vpsllw      $8,%%zmm0,%%zmm6              \n"
@@ -5708,7 +5708,7 @@ void OMITFP I422ToRGBARow_SSSE3(const uint8_t* y_buf,
   "lea        0x10(%[u_buf]),%[u_buf]                             \n" \
   "vpunpcklbw %%xmm1,%%xmm3,%%xmm2                                \n" \
   "vpunpckhbw %%xmm1,%%xmm3,%%xmm3                                \n" \
-  "vinserti64x2 $1,%%xmm3,%%ymm2,%%ymm3                           \n" \
+  "vinserti128 $1,%%xmm3,%%ymm2,%%ymm3                           \n" \
   "vmovdqa64  %%zmm16,%%zmm1                                      \n" \
   "vpermi2w   %%zmm3,%%zmm3,%%zmm1                                \n" \
   "vpmovzxbw  (%[y_buf]),%%zmm4                                   \n" \
@@ -5731,7 +5731,7 @@ void OMITFP I422ToRGBARow_SSSE3(const uint8_t* y_buf,
   "vmovdqu8    0x00(%[u_buf],%[v_buf],1),%%xmm1%{%%k2%}%{z%}      \n" \
   "vpunpcklbw  %%xmm1,%%xmm3,%%xmm2                               \n" \
   "vpunpckhbw  %%xmm1,%%xmm3,%%xmm3                               \n" \
-  "vinserti64x2 $1,%%xmm3,%%ymm2,%%ymm3                           \n" \
+  "vinserti128 $1,%%xmm3,%%ymm2,%%ymm3                           \n" \
   "vmovdqa64   %%zmm16,%%zmm1                                     \n" \
   "vpermi2w    %%zmm3,%%zmm3,%%zmm1                               \n" \
   "vpsllw      $8,%%zmm4,%%zmm3                                   \n" \

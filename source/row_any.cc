@@ -4842,18 +4842,18 @@ ANYDETILE(DetileRow_16_Any_WASMSIMD, DetileRow_16_WASMSIMD, uint16_t, 2, 15)
     SIMD_ALIGNED(uint8_t vout[8 * 2]);                              \
     static_assert((MASK + 1) / 2 <= sizeof(vout) / 2,               \
                   "vout buffer too small");                         \
-    MSAN_MEMSET(vin, 0, sizeof(vin));   /* for msan */              \
-    MSAN_MEMSET(vout, 0, sizeof(vout)); /* for msan */              \
-    int r = width & MASK;                                           \
-    int n = width & ~MASK;                                          \
-    if (n > 0) {                                                    \
-      ANY_SIMD(src_uv, src_tile_stride, dst_u, dst_v, n);           \
-    }                                                               \
-    ptrdiff_t np = n;                                               \
-    memcpy(vin, src_uv + (np / 16) * src_tile_stride, r);           \
-    ANY_SIMD(vin, src_tile_stride, vout, vout + 8, r);              \
-    memcpy(dst_u + np / 2, vout, (r + 1) / 2);                      \
-    memcpy(dst_v + np / 2, vout + 8, (r + 1) / 2);                  \
+    memset(vin, 0, sizeof(vin));        /* for odd width and msan */ \
+    MSAN_MEMSET(vout, 0, sizeof(vout)); /* for msan */               \
+    int r = width & MASK;                                            \
+    int n = width & ~MASK;                                           \
+    if (n > 0) {                                                     \
+      ANY_SIMD(src_uv, src_tile_stride, dst_u, dst_v, n);            \
+    }                                                                \
+    ptrdiff_t np = n;                                                \
+    memcpy(vin, src_uv + (np / 16) * src_tile_stride, r);            \
+    ANY_SIMD(vin, src_tile_stride, vout, vout + 8, r);               \
+    memcpy(dst_u + np / 2, vout, (r + 1) / 2);                       \
+    memcpy(dst_v + np / 2, vout + 8, (r + 1) / 2);                   \
   }
 
 #ifdef HAS_DETILESPLITUVROW_NEON
@@ -4874,7 +4874,7 @@ ANYDETILESPLITUV(DetileSplitUVRow_Any_WASMSIMD, DetileSplitUVRow_WASMSIMD, 15)
     static_assert(MASK + 1 <= sizeof(vin) / 2, "vin buffer too small");        \
     SIMD_ALIGNED(uint8_t vout[32 * 2]);                                        \
     static_assert(2 * (MASK + 1) <= sizeof(vout), "vout buffer too small");    \
-    MSAN_MEMSET(vin, 0, sizeof(vin));   /* for msan */                         \
+    memset(vin, 0, sizeof(vin));        /* for YUY2 and msan */                \
     MSAN_MEMSET(vout, 0, sizeof(vout)); /* for msan */                         \
     int r = width & MASK;                                                      \
     int n = width & ~MASK;                                                     \
@@ -4883,15 +4883,18 @@ ANYDETILESPLITUV(DetileSplitUVRow_Any_WASMSIMD, DetileSplitUVRow_WASMSIMD, 15)
                n);                                                             \
     }                                                                          \
     ptrdiff_t np = n;                                                          \
+    int r_uv = (r + 1) & ~1;                                                   \
     int r0 = (r < 16) ? r : 16;                                                \
+    int r0_uv = (r_uv < 16) ? r_uv : 16;                                       \
     memcpy(vin, src_y + (np / 16) * src_y_tile_stride, r0);                    \
-    memcpy(vin + 32, src_uv + (np / 16) * src_uv_tile_stride, r0);             \
+    memcpy(vin + 32, src_uv + (np / 16) * src_uv_tile_stride, r0_uv);          \
     if (r > 16) {                                                              \
       memcpy(vin + 16, src_y + (np / 16 + 1) * src_y_tile_stride, r - 16);     \
-      memcpy(vin + 48, src_uv + (np / 16 + 1) * src_uv_tile_stride, r - 16);   \
+      memcpy(vin + 48, src_uv + (np / 16 + 1) * src_uv_tile_stride,            \
+             r_uv - 16);                                                       \
     }                                                                          \
     ANY_SIMD(vin, 16, vin + 32, 16, vout, MASK + 1);                           \
-    memcpy(dst_yuy2 + 2 * np, vout, 2 * r);                                    \
+    memcpy(dst_yuy2 + 2 * np, vout, 2 * r_uv);                                 \
   }
 
 #ifdef HAS_DETILETOYUY2_NEON

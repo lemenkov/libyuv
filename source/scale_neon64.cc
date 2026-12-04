@@ -1479,7 +1479,7 @@ void ScaleARGBRowDownEvenBox_NEON(const uint8_t* src_argb,
 // TODO(Yang Zhang): Investigate less load instructions for
 // the x/dx stepping
 #define LOAD1_DATA32_LANE(vn, n)                 \
-  "lsr        %5, %3, #16                    \n" \
+  "asr        %5, %3, #16                    \n" \
   "add        %6, %1, %5, lsl #2             \n" \
   "add        %3, %3, %4                     \n" \
   "ld1        {" #vn ".s}[" #n "], [%6]      \n"

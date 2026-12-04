@@ -5635,20 +5635,22 @@ void Convert16To8Row_RVV(const uint16_t* src_y,
   int vl;
   asm volatile(
       "1:          \n"
-      "vsetvli     %[vl], %[w], e8, m2, ta, ma   \n"
+      "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n"
       "vle16.v     v8, (%[src_y])                \n"
-      "vnsrl.wx    v16, v8, %[shift]             \n"
+      "vmulhu.vx   v8, v8, %[scale]              \n"
+      "vsetvli     zero, zero, e8, m2, ta, ma    \n"
+      "vnclipu.wi  v16, v8, 0                    \n"
       "vse8.v      v16, (%[dst_y])               \n"
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[dst_y], %[dst_y], %[vl]     \n"
       "slli        %[vl], %[vl], 1               \n"
       "add         %[src_y], %[src_y], %[vl]     \n"
       "bgtz        %[w], 1b                      \n"
-      : [src_y] "+r"(src_y),                             // %[src_y]
-        [dst_y] "+r"(dst_y),                             // %[dst_y]
-        [w] "+r"(width),                                 // %[w]
-        [vl] "=&r"(vl)                                   // %[vl]
-      : [shift] "r"(__builtin_clz((int32_t)scale) - 15)  // %[shift]
+      : [src_y] "+r"(src_y),  // %[src_y]
+        [dst_y] "+r"(dst_y),  // %[dst_y]
+        [w] "+r"(width),      // %[w]
+        [vl] "=&r"(vl)        // %[vl]
+      : [scale] "r"(scale)    // %[scale]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v16", "v17");
 }
 #endif
@@ -5730,8 +5732,9 @@ void HalfRow_16To8_RVV(const uint16_t* src_uv,
       "vle16.v     v8, (%[src_uv])               \n"
       "vle16.v     v12, (%[src_uv1])             \n"
       "vaaddu.vv   v8, v8, v12                   \n"
+      "vmulhu.vx   v8, v8, %[scale]              \n"
       "vsetvli     zero, zero, e8, m2, ta, ma    \n"
-      "vnsrl.wx    v16, v8, %[shift]             \n"
+      "vnclipu.wi  v16, v8, 0                    \n"
       "vse8.v      v16, (%[dst_uv])              \n"
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[dst_uv], %[dst_uv], %[vl]   \n"
@@ -5739,12 +5742,12 @@ void HalfRow_16To8_RVV(const uint16_t* src_uv,
       "add         %[src_uv], %[src_uv], %[vl]   \n"
       "add         %[src_uv1], %[src_uv1], %[vl] \n"
       "bgtz        %[w], 1b                      \n"
-      : [src_uv] "+r"(src_uv),                           // %[src_uv]
-        [src_uv1] "+r"(src_uv_stride),                   // %[src_uv1]
-        [dst_uv] "+r"(dst_uv),                           // %[dst_uv]
-        [w] "+r"(width),                                 // %[w]
-        [vl] "=&r"(vl)                                   // %[vl]
-      : [shift] "r"(__builtin_clz((int32_t)scale) - 15)  // %[shift]
+      : [src_uv] "+r"(src_uv),         // %[src_uv]
+        [src_uv1] "+r"(src_uv_stride), // %[src_uv1]
+        [dst_uv] "+r"(dst_uv),         // %[dst_uv]
+        [w] "+r"(width),               // %[w]
+        [vl] "=&r"(vl)                 // %[vl]
+      : [scale] "r"(scale)             // %[scale]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
         "v15", "v16", "v17");
 }
@@ -5770,8 +5773,9 @@ void HalfWidthRow_16To8_RVV(const uint16_t* src_uv,
       "vwaddu.wv   v8, v8, v20                   \n"
       "vwaddu.wv   v8, v8, v22                   \n"
       "vnsrl.wi    v16, v8, 2                    \n"
+      "vmulhu.vx   v16, v16, %[scale]            \n"
       "vsetvli     zero, zero, e8, m1, ta, ma    \n"
-      "vnsrl.wx    v8, v16, %[shift]             \n"
+      "vnclipu.wi  v8, v16, 0                    \n"
       "vse8.v      v8, (%[dst_uv])               \n"
       "sub         %[w], %[w], %[vl]             \n"
       "add         %[dst_uv], %[dst_uv], %[vl]   \n"
@@ -5779,13 +5783,13 @@ void HalfWidthRow_16To8_RVV(const uint16_t* src_uv,
       "add         %[s], %[s], %[vl]             \n"
       "add         %[t], %[t], %[vl]             \n"
       "bgtz        %[w], 1b                      \n"
-      : [s] "+r"(src_uv),                                 // %[s]
-        [t] "+r"(src_uv_stride),                          // %[t]
-        [dst_uv] "+r"(dst_uv),                            // %[dst_uv]
-        [w] "+r"(width),                                  // %[w]
-        [vl] "=&r"(vl)                                    // %[vl]
-      : [shift] "r"(__builtin_clz((int32_t)scale) - 15),  // %[shift]
-        [c2] "r"(2)                                       // %[c2]
+      : [s] "+r"(src_uv),         // %[s]
+        [t] "+r"(src_uv_stride),  // %[t]
+        [dst_uv] "+r"(dst_uv),    // %[dst_uv]
+        [w] "+r"(width),          // %[w]
+        [vl] "=&r"(vl)            // %[vl]
+      : [scale] "r"(scale),       // %[scale]
+        [c2] "r"(2)               // %[c2]
       : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v16", "v17", "v18",
         "v19", "v20", "v21", "v22", "v23");
 }

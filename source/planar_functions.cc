@@ -280,6 +280,11 @@ void Convert16To8Plane(const uint16_t* src_y,
     Convert16To8Row = Convert16To8Row_HVX;
   }
 #endif
+#if defined(HAS_CONVERT16TO8ROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    Convert16To8Row = Convert16To8Row_RVV;
+  }
+#endif
 #if defined(HAS_CONVERT16TO8ROW_LSX)
   if (TestCpuFlag(kCpuHasLSX)) {
     Convert16To8Row = Convert16To8Row_Any_LSX;

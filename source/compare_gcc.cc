@@ -1513,7 +1513,7 @@ float SsimWindowRow_AVX512BW(const uint32_t* row0,
       "vaddps      %%zmm1,%%zmm0,%%zmm0%{%%k1%}  \n"
 
       "3:                                        \n"
-      "vextractf32x8 $0x1,%%zmm0,%%ymm1          \n"
+      "vextractf64x4 $0x1,%%zmm0,%%ymm1          \n"
       "vaddps      %%ymm1,%%ymm0,%%ymm0          \n"
       "vextractf128 $0x1,%%ymm0,%%xmm1           \n"
       "vaddps      %%xmm1,%%xmm0,%%xmm0          \n"

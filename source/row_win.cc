@@ -34,6 +34,7 @@ extern "C" {
 #if defined(__clang__) || defined(__GNUC__)
 #define LIBYUV_TARGET_SSSE3 __attribute__((target("ssse3")))
 #define LIBYUV_TARGET_AVX __attribute__((target("avx")))
+#define LIBYUV_TARGET_F16C __attribute__((target("avx,f16c")))
 #define LIBYUV_TARGET_AVX2 __attribute__((target("avx2")))
 #define LIBYUV_TARGET_AVX2_FMA __attribute__((target("avx2,fma")))
 #define LIBYUV_TARGET_AVX512BW \
@@ -47,6 +48,7 @@ extern "C" {
 #else
 #define LIBYUV_TARGET_SSSE3
 #define LIBYUV_TARGET_AVX
+#define LIBYUV_TARGET_F16C
 #define LIBYUV_TARGET_AVX2
 #define LIBYUV_TARGET_AVX2_FMA
 #define LIBYUV_TARGET_AVX512BW
@@ -4324,8 +4326,10 @@ void ARGBBlendRow_AVX2(const uint8_t* src_argb0,
   _mm256_zeroupper();
 
   while (width > 0) {
-    uint32_t s0 = *(const uint32_t*)src_argb0;
-    uint32_t s1 = *(const uint32_t*)src_argb1;
+    uint32_t s0;
+    uint32_t s1;
+    memcpy(&s0, src_argb0, sizeof(s0));
+    memcpy(&s1, src_argb1, sizeof(s1));
     src_argb0 += 4;
     src_argb1 += 4;
 
@@ -4338,7 +4342,8 @@ void ARGBBlendRow_AVX2(const uint8_t* src_argb0,
     g = (g > 0xff00) ? 0xff00 : (g & 0xff00);
     r = (r > 0x00ff0000) ? 0x00ff0000 : (r & 0x00ff0000);
 
-    *(uint32_t*)dst_argb = 0xff000000 | r | g | b;
+    uint32_t dst = 0xff000000 | r | g | b;
+    memcpy(dst_argb, &dst, sizeof(dst));
     dst_argb += 4;
     --width;
   }
@@ -13352,6 +13357,983 @@ void MergeUVRow_16_AVX2(const uint16_t* src_u,
   _mm256_zeroupper();
 }
 #endif  // HAS_MERGEUVROW_16_AVX2
+
+#define YUVTORGB_SETUP_WIN_AVX2(yuvconstants)                       \
+  const __m256i ymm_kUVToB =                                        \
+      _mm256_loadu_si256((const __m256i*)(yuvconstants)->kUVToB);   \
+  const __m256i ymm_kUVToG =                                        \
+      _mm256_loadu_si256((const __m256i*)(yuvconstants)->kUVToG);   \
+  const __m256i ymm_kUVToR =                                        \
+      _mm256_loadu_si256((const __m256i*)(yuvconstants)->kUVToR);   \
+  const __m256i ymm_kYToRgb =                                       \
+      _mm256_loadu_si256((const __m256i*)(yuvconstants)->kYToRgb);  \
+  const __m256i ymm_kYBiasToRgb =                                   \
+      _mm256_loadu_si256((const __m256i*)(yuvconstants)->kYBiasToRgb); \
+  const __m256i ymm_128 = _mm256_set1_epi8((char)0x80)
+
+#define YUVTORGB16_WIN_AVX2                           \
+  ymm3 = _mm256_sub_epi8(ymm3, ymm_128);              \
+  ymm4 = _mm256_mulhi_epu16(ymm4, ymm_kYToRgb);       \
+  __m256i ymm0 = _mm256_maddubs_epi16(ymm_kUVToB, ymm3); \
+  __m256i ymm1 = _mm256_maddubs_epi16(ymm_kUVToG, ymm3); \
+  __m256i ymm2 = _mm256_maddubs_epi16(ymm_kUVToR, ymm3); \
+  ymm4 = _mm256_add_epi16(ymm4, ymm_kYBiasToRgb);     \
+  ymm0 = _mm256_adds_epi16(ymm0, ymm4);               \
+  ymm1 = _mm256_subs_epi16(ymm4, ymm1);               \
+  ymm2 = _mm256_adds_epi16(ymm2, ymm4)
+
+#define YUVTORGB_WIN_AVX2               \
+  YUVTORGB16_WIN_AVX2;                  \
+  ymm0 = _mm256_srai_epi16(ymm0, 6);    \
+  ymm1 = _mm256_srai_epi16(ymm1, 6);    \
+  ymm2 = _mm256_srai_epi16(ymm2, 6);    \
+  ymm0 = _mm256_packus_epi16(ymm0, ymm0); \
+  ymm1 = _mm256_packus_epi16(ymm1, ymm1); \
+  ymm2 = _mm256_packus_epi16(ymm2, ymm2)
+
+#define STOREARGB_WIN_AVX2(dst_ptr, ymm_a)                                    \
+  do {                                                                        \
+    __m256i bg = _mm256_permute4x64_epi64(_mm256_unpacklo_epi8(ymm0, ymm1),   \
+                                          0xd8);                              \
+    __m256i ra = _mm256_permute4x64_epi64(_mm256_unpacklo_epi8(ymm2, (ymm_a)), \
+                                          0xd8);                              \
+    _mm256_storeu_si256((__m256i*)(dst_ptr), _mm256_unpacklo_epi16(bg, ra));  \
+    _mm256_storeu_si256((__m256i*)((dst_ptr) + 32),                           \
+                        _mm256_unpackhi_epi16(bg, ra));                       \
+    (dst_ptr) += 64;                                                          \
+  } while (0)
+
+#define STOREAR30_WIN_AVX2(dst_ptr)                                           \
+  do {                                                                        \
+    ymm0 = _mm256_max_epi16(_mm256_min_epi16(ymm0, ymm_3ff0), ymm_zero);      \
+    ymm1 = _mm256_max_epi16(_mm256_min_epi16(ymm1, ymm_3ff0), ymm_zero);      \
+    ymm2 = _mm256_max_epi16(_mm256_min_epi16(ymm2, ymm_3ff0), ymm_zero);      \
+    __m256i ymm_g_masked = _mm256_and_si256(ymm1, ymm_3ff0);                  \
+    __m256i ymm_r_masked = _mm256_and_si256(ymm2, ymm_3ff0);                  \
+    ymm0 = _mm256_or_si256(_mm256_srli_epi16(ymm0, 4),                        \
+                           _mm256_slli_epi16(ymm_g_masked, 6));               \
+    ymm2 = _mm256_or_si256(_mm256_or_si256(ymm_r_masked, ymm_c000),           \
+                           _mm256_srli_epi16(ymm1, 10));                      \
+    ymm0 = _mm256_permute4x64_epi64(ymm0, 0xd8);                              \
+    ymm2 = _mm256_permute4x64_epi64(ymm2, 0xd8);                              \
+    _mm256_storeu_si256((__m256i*)(dst_ptr),                                  \
+                        _mm256_unpacklo_epi16(ymm0, ymm2));                   \
+    _mm256_storeu_si256((__m256i*)((dst_ptr) + 32),                           \
+                        _mm256_unpackhi_epi16(ymm0, ymm2));                   \
+    (dst_ptr) += 64;                                                          \
+  } while (0)
+
+#ifdef HAS_YUY2TOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void YUY2ToARGBRow_AVX2(const uint8_t* yuy2_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  static const uint8_t kShufY[16] = {0, 0, 2,  2,  4,  4,  6,  6,
+                                     8, 8, 10, 10, 12, 12, 14, 14};
+  static const uint8_t kShufUV[16] = {1, 3,  1, 3,  5,  7,  5,  7,
+                                      9, 11, 9, 11, 13, 15, 13, 15};
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_shuf_y =
+      _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)kShufY));
+  const __m256i ymm_shuf_uv =
+      _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)kShufUV));
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+
+  while (width >= 16) {
+    __m256i yuy2 = _mm256_loadu_si256((const __m256i*)yuy2_buf);
+    yuy2_buf += 32;
+    __m256i ymm4 = _mm256_shuffle_epi8(yuy2, ymm_shuf_y);
+    __m256i ymm3 = _mm256_shuffle_epi8(yuy2, ymm_shuf_uv);
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_YUY2TOARGBROW_AVX2
+
+#ifdef HAS_UYVYTOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void UYVYToARGBRow_AVX2(const uint8_t* uyvy_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  static const uint8_t kShufY[16] = {1, 1, 3,  3,  5,  5,  7,  7,
+                                     9, 9, 11, 11, 13, 13, 15, 15};
+  static const uint8_t kShufUV[16] = {0, 2,  0, 2,  4,  6,  4,  6,
+                                      8, 10, 8, 10, 12, 14, 12, 14};
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_shuf_y =
+      _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)kShufY));
+  const __m256i ymm_shuf_uv =
+      _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)kShufUV));
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+
+  while (width >= 16) {
+    __m256i uyvy = _mm256_loadu_si256((const __m256i*)uyvy_buf);
+    uyvy_buf += 32;
+    __m256i ymm4 = _mm256_shuffle_epi8(uyvy, ymm_shuf_y);
+    __m256i ymm3 = _mm256_shuffle_epi8(uyvy, ymm_shuf_uv);
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_UYVYTOARGBROW_AVX2
+
+#ifdef HAS_I422TORGBAROW_AVX2
+LIBYUV_TARGET_AVX2
+void I422ToRGBARow_AVX2(const uint8_t* y_buf,
+                        const uint8_t* u_buf,
+                        const uint8_t* v_buf,
+                        uint8_t* dst_rgba,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+  ptrdiff_t offset = v_buf - u_buf;
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadl_epi64((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadl_epi64((const __m128i*)(u_buf + offset));
+    u_buf += 8;
+    __m256i ymm3 = _mm256_insertf128_si256(ymm_zero, xmm_u, 0);
+    __m256i ymm_v = _mm256_insertf128_si256(ymm_zero, xmm_v, 0);
+    ymm3 = _mm256_unpacklo_epi8(ymm3, ymm_v);
+    ymm3 = _mm256_permute4x64_epi64(ymm3, 0xd8);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m128i xmm_y = _mm_loadu_si128((const __m128i*)y_buf);
+    y_buf += 16;
+    __m256i ymm4 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_y, 0), 0xd8);
+    ymm4 = _mm256_unpacklo_epi8(ymm4, ymm4);
+
+    YUVTORGB_WIN_AVX2;
+
+    __m256i gr =
+        _mm256_permute4x64_epi64(_mm256_unpacklo_epi8(ymm1, ymm2), 0xd8);
+    __m256i ab =
+        _mm256_permute4x64_epi64(_mm256_unpacklo_epi8(ymm_alpha, ymm0), 0xd8);
+    _mm256_storeu_si256((__m256i*)dst_rgba, _mm256_unpacklo_epi16(ab, gr));
+    _mm256_storeu_si256((__m256i*)(dst_rgba + 32),
+                        _mm256_unpackhi_epi16(ab, gr));
+    dst_rgba += 64;
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I422TORGBAROW_AVX2
+
+#ifdef HAS_I422ALPHATOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I422AlphaToARGBRow_AVX2(const uint8_t* y_buf,
+                             const uint8_t* u_buf,
+                             const uint8_t* v_buf,
+                             const uint8_t* a_buf,
+                             uint8_t* dst_argb,
+                             const struct YuvConstants* yuvconstants,
+                             int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+  ptrdiff_t offset = v_buf - u_buf;
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadl_epi64((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadl_epi64((const __m128i*)(u_buf + offset));
+    u_buf += 8;
+    __m256i ymm3 = _mm256_insertf128_si256(ymm_zero, xmm_u, 0);
+    __m256i ymm_v = _mm256_insertf128_si256(ymm_zero, xmm_v, 0);
+    ymm3 = _mm256_unpacklo_epi8(ymm3, ymm_v);
+    ymm3 = _mm256_permute4x64_epi64(ymm3, 0xd8);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m128i xmm_y = _mm_loadu_si128((const __m128i*)y_buf);
+    y_buf += 16;
+    __m256i ymm4 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_y, 0), 0xd8);
+    ymm4 = _mm256_unpacklo_epi8(ymm4, ymm4);
+
+    __m128i xmm_a = _mm_loadu_si128((const __m128i*)a_buf);
+    a_buf += 16;
+    __m256i ymm_alpha = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_a, 0), 0xd8);
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I422ALPHATOARGBROW_AVX2
+
+#ifdef HAS_I444ALPHATOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I444AlphaToARGBRow_AVX2(const uint8_t* y_buf,
+                             const uint8_t* u_buf,
+                             const uint8_t* v_buf,
+                             const uint8_t* a_buf,
+                             uint8_t* dst_argb,
+                             const struct YuvConstants* yuvconstants,
+                             int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+  ptrdiff_t offset = v_buf - u_buf;
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadu_si128((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadu_si128((const __m128i*)(u_buf + offset));
+    u_buf += 16;
+    __m256i ymm3 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_u, 0), 0xd8);
+    __m256i ymm_v = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_v, 0), 0xd8);
+    ymm3 = _mm256_unpacklo_epi8(ymm3, ymm_v);
+
+    __m128i xmm_y = _mm_loadu_si128((const __m128i*)y_buf);
+    y_buf += 16;
+    __m256i ymm4 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_y, 0), 0xd8);
+    ymm4 = _mm256_unpacklo_epi8(ymm4, ymm4);
+
+    __m128i xmm_a = _mm_loadu_si128((const __m128i*)a_buf);
+    a_buf += 16;
+    __m256i ymm_alpha = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_a, 0), 0xd8);
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I444ALPHATOARGBROW_AVX2
+
+#ifdef HAS_I400TOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I400ToARGBRow_AVX2(const uint8_t* y_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  const __m256i ymm_kYToRgb =
+      _mm256_loadu_si256((const __m256i*)yuvconstants->kYToRgb);
+  const __m256i ymm_kYBiasToRgb =
+      _mm256_loadu_si256((const __m256i*)yuvconstants->kYBiasToRgb);
+  const __m256i ymm_alpha = _mm256_set1_epi32((int)0xff000000);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m128i xmm_y = _mm_loadu_si128((const __m128i*)y_buf);
+    y_buf += 16;
+    __m256i ymm0 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_y, 0), 0xd8);
+    ymm0 = _mm256_unpacklo_epi8(ymm0, ymm0);
+    ymm0 = _mm256_mulhi_epu16(ymm0, ymm_kYToRgb);
+    ymm0 = _mm256_adds_epi16(ymm0, ymm_kYBiasToRgb);
+    ymm0 = _mm256_srai_epi16(ymm0, 6);
+    ymm0 = _mm256_packus_epi16(ymm0, ymm0);
+    __m256i ymm1 =
+        _mm256_permute4x64_epi64(_mm256_unpacklo_epi8(ymm0, ymm0), 0xd8);
+    ymm0 = _mm256_or_si256(_mm256_unpacklo_epi16(ymm1, ymm1), ymm_alpha);
+    ymm1 = _mm256_or_si256(_mm256_unpackhi_epi16(ymm1, ymm1), ymm_alpha);
+    _mm256_storeu_si256((__m256i*)dst_argb, ymm0);
+    _mm256_storeu_si256((__m256i*)(dst_argb + 32), ymm1);
+    dst_argb += 64;
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I400TOARGBROW_AVX2
+
+#ifdef HAS_I210TOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I210ToARGBRow_AVX2(const uint16_t* y_buf,
+                        const uint16_t* u_buf,
+                        const uint16_t* v_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadu_si128((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadu_si128((const __m128i*)v_buf);
+    u_buf += 8;
+    v_buf += 8;
+    __m256i ymm3 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_u, 0), 0xd8);
+    __m256i ymm_v = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_v, 0), 0xd8);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm_v);
+    ymm3 = _mm256_srli_epi16(ymm3, 2);
+    ymm3 = _mm256_packus_epi16(ymm3, ymm3);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 6),
+                           _mm256_srli_epi16(ymm4, 4));
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I210TOARGBROW_AVX2
+
+#ifdef HAS_I210ALPHATOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I210AlphaToARGBRow_AVX2(const uint16_t* y_buf,
+                             const uint16_t* u_buf,
+                             const uint16_t* v_buf,
+                             const uint16_t* a_buf,
+                             uint8_t* dst_argb,
+                             const struct YuvConstants* yuvconstants,
+                             int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadu_si128((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadu_si128((const __m128i*)v_buf);
+    u_buf += 8;
+    v_buf += 8;
+    __m256i ymm3 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_u, 0), 0xd8);
+    __m256i ymm_v = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_v, 0), 0xd8);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm_v);
+    ymm3 = _mm256_srli_epi16(ymm3, 2);
+    ymm3 = _mm256_packus_epi16(ymm3, ymm3);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 6),
+                           _mm256_srli_epi16(ymm4, 4));
+
+    __m256i ymm_alpha = _mm256_loadu_si256((const __m256i*)a_buf);
+    a_buf += 16;
+    ymm_alpha = _mm256_srli_epi16(ymm_alpha, 2);
+    ymm_alpha = _mm256_packus_epi16(ymm_alpha, ymm_alpha);
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I210ALPHATOARGBROW_AVX2
+
+#ifdef HAS_I210TOAR30ROW_AVX2
+LIBYUV_TARGET_AVX2
+void I210ToAR30Row_AVX2(const uint16_t* y_buf,
+                        const uint16_t* u_buf,
+                        const uint16_t* v_buf,
+                        uint8_t* dst_ar30,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_3ff0 = _mm256_set1_epi16((short)0x3ff0);
+  const __m256i ymm_c000 = _mm256_set1_epi16((short)0xc000);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadu_si128((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadu_si128((const __m128i*)v_buf);
+    u_buf += 8;
+    v_buf += 8;
+    __m256i ymm3 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_u, 0), 0xd8);
+    __m256i ymm_v = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_v, 0), 0xd8);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm_v);
+    ymm3 = _mm256_srli_epi16(ymm3, 2);
+    ymm3 = _mm256_packus_epi16(ymm3, ymm3);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 6),
+                           _mm256_srli_epi16(ymm4, 4));
+
+    YUVTORGB16_WIN_AVX2;
+    STOREAR30_WIN_AVX2(dst_ar30);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I210TOAR30ROW_AVX2
+
+#ifdef HAS_I212TOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I212ToARGBRow_AVX2(const uint16_t* y_buf,
+                        const uint16_t* u_buf,
+                        const uint16_t* v_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadu_si128((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadu_si128((const __m128i*)v_buf);
+    u_buf += 8;
+    v_buf += 8;
+    __m256i ymm3 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_u, 0), 0xd8);
+    __m256i ymm_v = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_v, 0), 0xd8);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm_v);
+    ymm3 = _mm256_srli_epi16(ymm3, 4);
+    ymm3 = _mm256_packus_epi16(ymm3, ymm3);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 4),
+                           _mm256_srli_epi16(ymm4, 8));
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I212TOARGBROW_AVX2
+
+#ifdef HAS_I212TOAR30ROW_AVX2
+LIBYUV_TARGET_AVX2
+void I212ToAR30Row_AVX2(const uint16_t* y_buf,
+                        const uint16_t* u_buf,
+                        const uint16_t* v_buf,
+                        uint8_t* dst_ar30,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_3ff0 = _mm256_set1_epi16((short)0x3ff0);
+  const __m256i ymm_c000 = _mm256_set1_epi16((short)0xc000);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m128i xmm_u = _mm_loadu_si128((const __m128i*)u_buf);
+    __m128i xmm_v = _mm_loadu_si128((const __m128i*)v_buf);
+    u_buf += 8;
+    v_buf += 8;
+    __m256i ymm3 = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_u, 0), 0xd8);
+    __m256i ymm_v = _mm256_permute4x64_epi64(
+        _mm256_insertf128_si256(ymm_zero, xmm_v, 0), 0xd8);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm_v);
+    ymm3 = _mm256_srli_epi16(ymm3, 4);
+    ymm3 = _mm256_packus_epi16(ymm3, ymm3);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 4),
+                           _mm256_srli_epi16(ymm4, 8));
+
+    YUVTORGB16_WIN_AVX2;
+    STOREAR30_WIN_AVX2(dst_ar30);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I212TOAR30ROW_AVX2
+
+#ifdef HAS_I410TOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I410ToARGBRow_AVX2(const uint16_t* y_buf,
+                        const uint16_t* u_buf,
+                        const uint16_t* v_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+
+  while (width >= 16) {
+    __m256i ymm_u =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)u_buf), 2);
+    __m256i ymm_v =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)v_buf), 2);
+    u_buf += 16;
+    v_buf += 16;
+    __m256i ymm_hi = _mm256_unpackhi_epi16(ymm_u, ymm_v);
+    __m256i ymm_lo = _mm256_unpacklo_epi16(ymm_u, ymm_v);
+    __m256i ymm3 = _mm256_packus_epi16(ymm_lo, ymm_hi);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 6),
+                           _mm256_srli_epi16(ymm4, 4));
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I410TOARGBROW_AVX2
+
+#ifdef HAS_I410ALPHATOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void I410AlphaToARGBRow_AVX2(const uint16_t* y_buf,
+                             const uint16_t* u_buf,
+                             const uint16_t* v_buf,
+                             const uint16_t* a_buf,
+                             uint8_t* dst_argb,
+                             const struct YuvConstants* yuvconstants,
+                             int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+
+  while (width >= 16) {
+    __m256i ymm_u =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)u_buf), 2);
+    __m256i ymm_v =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)v_buf), 2);
+    u_buf += 16;
+    v_buf += 16;
+    __m256i ymm_hi = _mm256_unpackhi_epi16(ymm_u, ymm_v);
+    __m256i ymm_lo = _mm256_unpacklo_epi16(ymm_u, ymm_v);
+    __m256i ymm3 = _mm256_packus_epi16(ymm_lo, ymm_hi);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 6),
+                           _mm256_srli_epi16(ymm4, 4));
+
+    __m256i ymm_alpha = _mm256_loadu_si256((const __m256i*)a_buf);
+    a_buf += 16;
+    ymm_alpha = _mm256_srli_epi16(ymm_alpha, 2);
+    ymm_alpha = _mm256_packus_epi16(ymm_alpha, ymm_alpha);
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I410ALPHATOARGBROW_AVX2
+
+#ifdef HAS_I410TOAR30ROW_AVX2
+LIBYUV_TARGET_AVX2
+void I410ToAR30Row_AVX2(const uint16_t* y_buf,
+                        const uint16_t* u_buf,
+                        const uint16_t* v_buf,
+                        uint8_t* dst_ar30,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_3ff0 = _mm256_set1_epi16((short)0x3ff0);
+  const __m256i ymm_c000 = _mm256_set1_epi16((short)0xc000);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m256i ymm_u =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)u_buf), 2);
+    __m256i ymm_v =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)v_buf), 2);
+    u_buf += 16;
+    v_buf += 16;
+    __m256i ymm_hi = _mm256_unpackhi_epi16(ymm_u, ymm_v);
+    __m256i ymm_lo = _mm256_unpacklo_epi16(ymm_u, ymm_v);
+    __m256i ymm3 = _mm256_packus_epi16(ymm_lo, ymm_hi);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+    ymm4 = _mm256_or_si256(_mm256_slli_epi16(ymm4, 6),
+                           _mm256_srli_epi16(ymm4, 4));
+
+    YUVTORGB16_WIN_AVX2;
+    STOREAR30_WIN_AVX2(dst_ar30);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_I410TOAR30ROW_AVX2
+
+#ifdef HAS_P210TOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void P210ToARGBRow_AVX2(const uint16_t* y_buf,
+                        const uint16_t* uv_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+
+  while (width >= 16) {
+    __m256i ymm3 =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)uv_buf), 8);
+    uv_buf += 16;
+    ymm3 = _mm256_packus_epi16(ymm3, ymm3);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_P210TOARGBROW_AVX2
+
+#ifdef HAS_P210TOAR30ROW_AVX2
+LIBYUV_TARGET_AVX2
+void P210ToAR30Row_AVX2(const uint16_t* y_buf,
+                        const uint16_t* uv_buf,
+                        uint8_t* dst_ar30,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_3ff0 = _mm256_set1_epi16((short)0x3ff0);
+  const __m256i ymm_c000 = _mm256_set1_epi16((short)0xc000);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m256i ymm3 =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)uv_buf), 8);
+    uv_buf += 16;
+    ymm3 = _mm256_packus_epi16(ymm3, ymm3);
+    ymm3 = _mm256_unpacklo_epi16(ymm3, ymm3);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+
+    YUVTORGB16_WIN_AVX2;
+    STOREAR30_WIN_AVX2(dst_ar30);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_P210TOAR30ROW_AVX2
+
+#ifdef HAS_P410TOARGBROW_AVX2
+LIBYUV_TARGET_AVX2
+void P410ToARGBRow_AVX2(const uint16_t* y_buf,
+                        const uint16_t* uv_buf,
+                        uint8_t* dst_argb,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_alpha = _mm256_set1_epi8((char)0xff);
+
+  while (width >= 16) {
+    __m256i ymm3 =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)uv_buf), 8);
+    __m256i ymm_hi =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)(uv_buf + 16)), 8);
+    uv_buf += 32;
+    ymm3 = _mm256_packus_epi16(ymm3, ymm_hi);
+    ymm3 = _mm256_permute4x64_epi64(ymm3, 0xd8);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+
+    YUVTORGB_WIN_AVX2;
+    STOREARGB_WIN_AVX2(dst_argb, ymm_alpha);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_P410TOARGBROW_AVX2
+
+#ifdef HAS_P410TOAR30ROW_AVX2
+LIBYUV_TARGET_AVX2
+void P410ToAR30Row_AVX2(const uint16_t* y_buf,
+                        const uint16_t* uv_buf,
+                        uint8_t* dst_ar30,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  YUVTORGB_SETUP_WIN_AVX2(yuvconstants);
+  const __m256i ymm_3ff0 = _mm256_set1_epi16((short)0x3ff0);
+  const __m256i ymm_c000 = _mm256_set1_epi16((short)0xc000);
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 16) {
+    __m256i ymm3 =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)uv_buf), 8);
+    __m256i ymm_hi =
+        _mm256_srli_epi16(_mm256_loadu_si256((const __m256i*)(uv_buf + 16)), 8);
+    uv_buf += 32;
+    ymm3 = _mm256_packus_epi16(ymm3, ymm_hi);
+    ymm3 = _mm256_permute4x64_epi64(ymm3, 0xd8);
+
+    __m256i ymm4 = _mm256_loadu_si256((const __m256i*)y_buf);
+    y_buf += 16;
+
+    YUVTORGB16_WIN_AVX2;
+    STOREAR30_WIN_AVX2(dst_ar30);
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_P410TOAR30ROW_AVX2
+
+#undef YUVTORGB_SETUP_WIN_AVX2
+#undef YUVTORGB16_WIN_AVX2
+#undef YUVTORGB_WIN_AVX2
+#undef STOREARGB_WIN_AVX2
+#undef STOREAR30_WIN_AVX2
+
+#ifdef HAS_ARGBATTENUATEROW_AVX2
+LIBYUV_TARGET_AVX2
+void ARGBAttenuateRow_AVX2(const uint8_t* src_argb,
+                           uint8_t* dst_argb,
+                           int width) {
+  static const int8_t kAttenuateShuffle[32] = {
+      6,    -128, 6,    -128, 6,    -128, -128, -128, 14,   -128, 14,
+      -128, 14,   -128, -128, -128, 6,    -128, 6,    -128, 6,    -128,
+      -128, -128, 14,   -128, 14,   -128, 14,   -128, -128, -128};
+  const __m256i ymm_shuf =
+      _mm256_loadu_si256((const __m256i*)kAttenuateShuffle);
+  const __m256i ymm_alpha_mask = _mm256_set1_epi32((int)0xff000000);
+  const __m256i ymm_255 = _mm256_set1_epi16(0x00ff);
+
+  while (width >= 8) {
+    __m256i ymm6 = _mm256_loadu_si256((const __m256i*)src_argb);
+    src_argb += 32;
+    __m256i ymm0 = _mm256_unpacklo_epi8(ymm6, ymm_alpha_mask);
+    __m256i ymm1 = _mm256_unpackhi_epi8(ymm6, ymm_alpha_mask);
+    __m256i ymm2 = _mm256_shuffle_epi8(ymm0, ymm_shuf);
+    __m256i ymm3 = _mm256_shuffle_epi8(ymm1, ymm_shuf);
+    ymm0 = _mm256_mullo_epi16(ymm0, ymm2);
+    ymm1 = _mm256_mullo_epi16(ymm1, ymm3);
+    ymm0 = _mm256_add_epi16(ymm0, ymm_255);
+    ymm1 = _mm256_add_epi16(ymm1, ymm_255);
+    ymm0 = _mm256_srli_epi16(ymm0, 8);
+    ymm1 = _mm256_srli_epi16(ymm1, 8);
+    ymm0 = _mm256_packus_epi16(ymm0, ymm1);
+    ymm0 = _mm256_or_si256(ymm0, _mm256_and_si256(ymm6, ymm_alpha_mask));
+    _mm256_storeu_si256((__m256i*)dst_argb, ymm0);
+    dst_argb += 32;
+    width -= 8;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_ARGBATTENUATEROW_AVX2
+
+#ifdef HAS_ARGBMULTIPLYROW_AVX2
+LIBYUV_TARGET_AVX2
+void ARGBMultiplyRow_AVX2(const uint8_t* src_argb,
+                          const uint8_t* src_argb1,
+                          uint8_t* dst_argb,
+                          int width) {
+  const __m256i ymm_zero = _mm256_setzero_si256();
+
+  while (width >= 8) {
+    __m256i ymm1 = _mm256_loadu_si256((const __m256i*)src_argb);
+    __m256i ymm3 = _mm256_loadu_si256((const __m256i*)src_argb1);
+    src_argb += 32;
+    src_argb1 += 32;
+    __m256i ymm0 = _mm256_srli_epi16(_mm256_unpacklo_epi8(ymm_zero, ymm1), 1);
+    ymm1 = _mm256_srli_epi16(_mm256_unpackhi_epi8(ymm_zero, ymm1), 1);
+    __m256i ymm2 = _mm256_unpacklo_epi8(ymm3, ymm_zero);
+    ymm3 = _mm256_unpackhi_epi8(ymm3, ymm_zero);
+    ymm0 = _mm256_mulhrs_epi16(ymm0, ymm2);
+    ymm1 = _mm256_mulhrs_epi16(ymm1, ymm3);
+    ymm0 = _mm256_packus_epi16(ymm0, ymm1);
+    _mm256_storeu_si256((__m256i*)dst_argb, ymm0);
+    dst_argb += 32;
+    width -= 8;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_ARGBMULTIPLYROW_AVX2
+
+#ifdef HAS_ARGBEXTRACTALPHAROW_AVX2
+LIBYUV_TARGET_AVX2
+void ARGBExtractAlphaRow_AVX2(const uint8_t* src_argb,
+                              uint8_t* dst_a,
+                              int width) {
+  static const uint8_t kShuffleAlphaShort[16] = {
+      3u,  128u, 128u, 128u, 7u,  128u, 128u, 128u,
+      11u, 128u, 128u, 128u, 15u, 128u, 128u, 128u};
+  const __m256i ymm_perm = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+  const __m256i ymm_shuf = _mm256_broadcastsi128_si256(
+      _mm_loadu_si128((const __m128i*)kShuffleAlphaShort));
+
+  while (width >= 32) {
+    __m256i ymm0 = _mm256_loadu_si256((const __m256i*)src_argb);
+    __m256i ymm1 = _mm256_loadu_si256((const __m256i*)(src_argb + 32));
+    __m256i ymm2 = _mm256_loadu_si256((const __m256i*)(src_argb + 64));
+    __m256i ymm3 = _mm256_loadu_si256((const __m256i*)(src_argb + 96));
+    src_argb += 128;
+    ymm0 = _mm256_shuffle_epi8(ymm0, ymm_shuf);
+    ymm1 = _mm256_shuffle_epi8(ymm1, ymm_shuf);
+    ymm0 = _mm256_packs_epi32(ymm0, ymm1);
+    ymm2 = _mm256_shuffle_epi8(ymm2, ymm_shuf);
+    ymm3 = _mm256_shuffle_epi8(ymm3, ymm_shuf);
+    ymm2 = _mm256_packs_epi32(ymm2, ymm3);
+    ymm0 = _mm256_packus_epi16(ymm0, ymm2);
+    ymm0 = _mm256_permutevar8x32_epi32(ymm0, ymm_perm);
+    _mm256_storeu_si256((__m256i*)dst_a, ymm0);
+    dst_a += 32;
+    width -= 32;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_ARGBEXTRACTALPHAROW_AVX2
+
+#ifdef HAS_ARGBCOPYYTOALPHAROW_AVX2
+LIBYUV_TARGET_AVX2
+void ARGBCopyYToAlphaRow_AVX2(const uint8_t* src, uint8_t* dst, int width) {
+  const __m256i ymm_mask = _mm256_set1_epi32(0x00ffffff);
+
+  while (width >= 16) {
+    __m256i ymm1 =
+        _mm256_slli_epi32(_mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*)src)), 24);
+    __m256i ymm2 = _mm256_slli_epi32(
+        _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*)(src + 8))), 24);
+    src += 16;
+    __m256i dst0 = _mm256_loadu_si256((const __m256i*)dst);
+    __m256i dst1 = _mm256_loadu_si256((const __m256i*)(dst + 32));
+    dst0 = _mm256_or_si256(_mm256_and_si256(dst0, ymm_mask), ymm1);
+    dst1 = _mm256_or_si256(_mm256_and_si256(dst1, ymm_mask), ymm2);
+    _mm256_storeu_si256((__m256i*)dst, dst0);
+    _mm256_storeu_si256((__m256i*)(dst + 32), dst1);
+    dst += 64;
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_ARGBCOPYYTOALPHAROW_AVX2
+
+#ifdef HAS_ARGBTOAR30ROW_AVX2
+LIBYUV_TARGET_AVX2
+void ARGBToAR30Row_AVX2(const uint8_t* src, uint8_t* dst, int width) {
+  static const uint8_t kShuffleRB30[16] = {128u, 0u, 128u, 2u,  128u, 4u,
+                                           128u, 6u, 128u, 8u,  128u, 10u,
+                                           128u, 12u, 128u, 14u};
+  const __m256i ymm_shuf =
+      _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)kShuffleRB30));
+  const __m256i ymm_mul_rb = _mm256_set1_epi32((int)(1028 * 16 * 65536 + 1028));
+  const __m256i ymm_mask_rb = _mm256_set1_epi32(0x3ff003ff);
+  const __m256i ymm_mask_ag = _mm256_set1_epi32((int)0xc000ff00);
+  const __m256i ymm_mul_ag = _mm256_set1_epi32(64 * 65536 + 1028);
+
+  while (width >= 8) {
+    __m256i ymm0 = _mm256_loadu_si256((const __m256i*)src);
+    src += 32;
+    __m256i ymm1 = _mm256_shuffle_epi8(ymm0, ymm_shuf);
+    ymm0 = _mm256_and_si256(ymm0, ymm_mask_ag);
+    ymm1 = _mm256_mulhi_epu16(ymm1, ymm_mul_rb);
+    ymm0 = _mm256_mulhi_epu16(ymm0, ymm_mul_ag);
+    ymm1 = _mm256_and_si256(ymm1, ymm_mask_rb);
+    ymm0 = _mm256_slli_epi32(ymm0, 10);
+    ymm0 = _mm256_or_si256(ymm0, ymm1);
+    _mm256_storeu_si256((__m256i*)dst, ymm0);
+    dst += 32;
+    width -= 8;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_ARGBTOAR30ROW_AVX2
+
+#ifdef HAS_ABGRTOAR30ROW_AVX2
+LIBYUV_TARGET_AVX2
+void ABGRToAR30Row_AVX2(const uint8_t* src, uint8_t* dst, int width) {
+  static const uint8_t kShuffleBR30[16] = {128u, 2u,  128u, 0u,  128u, 6u,
+                                           128u, 4u,  128u, 10u, 128u, 8u,
+                                           128u, 14u, 128u, 12u};
+  const __m256i ymm_shuf =
+      _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)kShuffleBR30));
+  const __m256i ymm_mul_rb = _mm256_set1_epi32((int)(1028 * 16 * 65536 + 1028));
+  const __m256i ymm_mask_rb = _mm256_set1_epi32(0x3ff003ff);
+  const __m256i ymm_mask_ag = _mm256_set1_epi32((int)0xc000ff00);
+  const __m256i ymm_mul_ag = _mm256_set1_epi32(64 * 65536 + 1028);
+
+  while (width >= 8) {
+    __m256i ymm0 = _mm256_loadu_si256((const __m256i*)src);
+    src += 32;
+    __m256i ymm1 = _mm256_shuffle_epi8(ymm0, ymm_shuf);
+    ymm0 = _mm256_and_si256(ymm0, ymm_mask_ag);
+    ymm1 = _mm256_mulhi_epu16(ymm1, ymm_mul_rb);
+    ymm0 = _mm256_mulhi_epu16(ymm0, ymm_mul_ag);
+    ymm1 = _mm256_and_si256(ymm1, ymm_mask_rb);
+    ymm0 = _mm256_slli_epi32(ymm0, 10);
+    ymm0 = _mm256_or_si256(ymm0, ymm1);
+    _mm256_storeu_si256((__m256i*)dst, ymm0);
+    dst += 32;
+    width -= 8;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_ABGRTOAR30ROW_AVX2
+
+#ifdef HAS_HALFFLOATROW_F16C
+LIBYUV_TARGET_F16C
+void HalfFloatRow_F16C(const uint16_t* src,
+                       uint16_t* dst,
+                       float scale,
+                       int width) {
+  const __m256 ymm_scale = _mm256_set1_ps(scale);
+
+  while (width >= 16) {
+    __m128i lo0 = _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)src));
+    __m128i hi0 =
+        _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)(src + 4)));
+    __m256i v0 = _mm256_insertf128_si256(_mm256_castsi128_si256(lo0), hi0, 1);
+    __m128i lo1 =
+        _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)(src + 8)));
+    __m128i hi1 =
+        _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)(src + 12)));
+    __m256i v1 = _mm256_insertf128_si256(_mm256_castsi128_si256(lo1), hi1, 1);
+    src += 16;
+    __m256 f0 = _mm256_mul_ps(_mm256_cvtepi32_ps(v0), ymm_scale);
+    __m256 f1 = _mm256_mul_ps(_mm256_cvtepi32_ps(v1), ymm_scale);
+    __m128i h0 = _mm256_cvtps_ph(f0, _MM_FROUND_TO_ZERO);
+    __m128i h1 = _mm256_cvtps_ph(f1, _MM_FROUND_TO_ZERO);
+    _mm_storeu_si128((__m128i*)dst, h0);
+    _mm_storeu_si128((__m128i*)(dst + 8), h1);
+    dst += 16;
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+
+LIBYUV_TARGET_F16C
+void HalfFloat1Row_F16C(const uint16_t* src,
+                        uint16_t* dst,
+                        float scale,
+                        int width) {
+  (void)scale;
+
+  while (width >= 16) {
+    __m128i lo0 = _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)src));
+    __m128i hi0 =
+        _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)(src + 4)));
+    __m256i v0 = _mm256_insertf128_si256(_mm256_castsi128_si256(lo0), hi0, 1);
+    __m128i lo1 =
+        _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)(src + 8)));
+    __m128i hi1 =
+        _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)(src + 12)));
+    __m256i v1 = _mm256_insertf128_si256(_mm256_castsi128_si256(lo1), hi1, 1);
+    src += 16;
+    __m256 f0 = _mm256_cvtepi32_ps(v0);
+    __m256 f1 = _mm256_cvtepi32_ps(v1);
+    __m128i h0 = _mm256_cvtps_ph(f0, _MM_FROUND_TO_ZERO);
+    __m128i h1 = _mm256_cvtps_ph(f1, _MM_FROUND_TO_ZERO);
+    _mm_storeu_si128((__m128i*)dst, h0);
+    _mm_storeu_si128((__m128i*)(dst + 8), h1);
+    dst += 16;
+    width -= 16;
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_HALFFLOATROW_F16C
 
 #ifdef __cplusplus
 }  // extern "C"

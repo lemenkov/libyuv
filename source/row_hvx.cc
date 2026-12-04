@@ -4324,6 +4324,11 @@ void HalfFloatRow_HVX(const uint16_t* src,
                       int width) {
   uint32_t scale_bits;
   memcpy(&scale_bits, &scale, sizeof(scale_bits));
+  int exp_s = (int)((scale_bits >> 23) & 0xffu);
+  if ((scale_bits & 0x80000000u) || exp_s < 1 || exp_s > 238) {
+    HalfFloatRow_C(src, dst, scale, width);
+    return;
+  }
 #if defined(__HVX_ARCH__) && __HVX_ARCH__ >= 81
   HVX_Vector vscale = Q6_V_vsplat_R(scale_bits);
   HVX_Vector v_min_norm = Q6_V_vsplat_R(0x38800000u);  // 2^-14
@@ -4349,11 +4354,6 @@ void HalfFloatRow_HVX(const uint16_t* src,
     vstoreu_partial(dst, Q6_Vh_vpacke_VwVw(hi, lo), bytes);
   }
 #else
-  int exp_s = (int)((scale_bits >> 23) & 0xffu);
-  if ((scale_bits & 0x80000000u) || exp_s < 1 || exp_s > 238) {
-    HalfFloatRow_C(src, dst, scale, width);
-    return;
-  }
   uint32_t m = (scale_bits & 0x007fffffu) | 0x00800000u;
   HVX_Vector vm_hi = Q6_V_vsplat_R(m >> 8);
   HVX_Vector vm_lo = Q6_V_vsplat_R(m & 0xffu);

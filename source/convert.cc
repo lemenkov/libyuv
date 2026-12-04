@@ -1953,19 +1953,22 @@ int MM21ToNV12(const uint8_t* src_y,
                int dst_stride_uv,
                int width,
                int height) {
-  if (!src_uv || !dst_uv || width <= 0) {
+  if ((!src_y && dst_y) || !src_uv || !dst_uv || width <= 0 || height == 0 ||
+      height == INT_MIN) {
     return -1;
   }
 
   int sign = height < 0 ? -1 : 1;
 
   if (dst_y) {
-    DetilePlane(src_y, src_stride_y, dst_y, dst_stride_y, width, height, 32);
+    int r = DetilePlane(src_y, src_stride_y, dst_y, dst_stride_y, width, height,
+                        32);
+    if (r != 0) {
+      return r;
+    }
   }
-  DetilePlane(src_uv, src_stride_uv, dst_uv, dst_stride_uv, (width + 1) & ~1,
-              (height + sign) / 2, 16);
-
-  return 0;
+  return DetilePlane(src_uv, src_stride_uv, dst_uv, dst_stride_uv,
+                     (width + 1) & ~1, (height + sign) / 2, 16);
 }
 
 LIBYUV_API
@@ -1981,14 +1984,19 @@ int MM21ToI420(const uint8_t* src_y,
                int dst_stride_v,
                int width,
                int height) {
-  int sign = height < 0 ? -1 : 1;
-
-  if (!src_uv || !dst_u || !dst_v || width <= 0) {
+  if ((!src_y && dst_y) || !src_uv || !dst_u || !dst_v || width <= 0 ||
+      height == 0 || height == INT_MIN) {
     return -1;
   }
 
+  int sign = height < 0 ? -1 : 1;
+
   if (dst_y) {
-    DetilePlane(src_y, src_stride_y, dst_y, dst_stride_y, width, height, 32);
+    int r = DetilePlane(src_y, src_stride_y, dst_y, dst_stride_y, width, height,
+                        32);
+    if (r != 0) {
+      return r;
+    }
   }
   DetileSplitUVPlane(src_uv, src_stride_uv, dst_u, dst_stride_u, dst_v,
                      dst_stride_v, (width + 1) & ~1, (height + sign) / 2, 16);
@@ -2005,7 +2013,8 @@ int MM21ToYUY2(const uint8_t* src_y,
                int dst_stride_yuy2,
                int width,
                int height) {
-  if (!src_y || !src_uv || !dst_yuy2 || width <= 0) {
+  if (!src_y || !src_uv || !dst_yuy2 || width <= 0 || height == 0 ||
+      height == INT_MIN) {
     return -1;
   }
 

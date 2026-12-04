@@ -868,8 +868,8 @@ void ScaleAddRow_16_C(const uint16_t* src_ptr,
 // pixels.  Up to 256 rows of 8 bit samples fit in 16 bit sums, and up to 256
 // pixels the 16.16 reciprocal of the box area is accurate to within 1/256.
 int ScaleBoxIsLarge(int dx, int dy) {
-  int64_t boxwidth = ((int64_t)dx + 0xffff) >> 16;
-  int64_t boxheight = ((int64_t)dy + 0xffff) >> 16;
+  uint64_t boxwidth = ((uint64_t)(uint32_t)dx + 0xffffu) >> 16;
+  uint64_t boxheight = ((uint64_t)(uint32_t)dy + 0xffffu) >> 16;
   return boxwidth * boxheight > 256;
 }
 
@@ -910,12 +910,14 @@ void ScaleAddCols_Large_C(int dst_width,
                           const uint32_t* src_ptr,
                           uint8_t* dst_ptr) {
   int i, j, c;
+  uint64_t ux = (uint32_t)x;
+  uint64_t udx = (uint32_t)dx;
   for (i = 0; i < dst_width; ++i) {
-    int ix = x >> 16;
+    int ix = (int)(ux >> 16);
     int boxwidth;
     uint64_t area;
-    x += dx;
-    boxwidth = (x >> 16) - ix;
+    ux += udx;
+    boxwidth = (int)(ux >> 16) - ix;
     boxwidth = boxwidth < 1 ? 1 : boxwidth;
     area = (uint64_t)boxwidth * boxheight;
     for (c = 0; c < channels; ++c) {
@@ -936,12 +938,14 @@ void ScaleAddCols_Large_16_C(int dst_width,
                              const uint32_t* src_ptr,
                              uint16_t* dst_ptr) {
   int i, j, c;
+  uint64_t ux = (uint32_t)x;
+  uint64_t udx = (uint32_t)dx;
   for (i = 0; i < dst_width; ++i) {
-    int ix = x >> 16;
+    int ix = (int)(ux >> 16);
     int boxwidth;
     uint64_t area;
-    x += dx;
-    boxwidth = (x >> 16) - ix;
+    ux += udx;
+    boxwidth = (int)(ux >> 16) - ix;
     boxwidth = boxwidth < 1 ? 1 : boxwidth;
     area = (uint64_t)boxwidth * boxheight;
     for (c = 0; c < channels; ++c) {
@@ -1970,8 +1974,19 @@ void ScaleSlope(int src_width,
   assert(dst_height > 0);
   if (filtering == kFilterBox) {
     // Scale step for point sampling duplicates all pixels equally.
-    *dx = FixedDiv(Abs(src_width), dst_width);
-    *dy = FixedDiv(src_height, dst_height);
+    int abs_src_width = Abs(src_width);
+    if ((int64_t)abs_src_width >= (int64_t)dst_width * 32768) {
+      *dx = (int)(((uint64_t)(uint32_t)abs_src_width << 16) /
+                  (uint32_t)dst_width);
+    } else {
+      *dx = FixedDiv(abs_src_width, dst_width);
+    }
+    if ((int64_t)src_height >= (int64_t)dst_height * 32768) {
+      *dy = (int)(((uint64_t)(uint32_t)src_height << 16) /
+                  (uint32_t)dst_height);
+    } else {
+      *dy = FixedDiv(src_height, dst_height);
+    }
     *x = 0;
     *y = 0;
   } else if (filtering == kFilterBilinear) {

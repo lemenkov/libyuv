@@ -24,7 +24,8 @@ extern "C" {
 
 static inline HVX_Vector LoadAligned_HVX(const void* ptr) {
   HVX_Vector v;
-  memcpy(&v, (const HVX_Vector*)ptr, sizeof(v));
+  memcpy(&v, (const HVX_Vector*)((uintptr_t)ptr & ~(uintptr_t)127),
+         sizeof(v));
   return v;
 }
 
@@ -52,6 +53,9 @@ static inline HVX_Vector LoadPartial_HVX(const void* ptr, int n_bytes) {
 }
 
 static inline void StorePartial_HVX(void* ptr, HVX_Vector v, int n_bytes) {
+  if (n_bytes <= 0) {
+    return;
+  }
   if (n_bytes >= 128) {
     StoreU_HVX(ptr, v);
     return;

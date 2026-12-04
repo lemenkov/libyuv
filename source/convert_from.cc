@@ -1200,13 +1200,15 @@ int ConvertFromI420(const uint8_t* y,
     // Single plane formats
     case FOURCC_YUY2:
       r = I420ToYUY2(y, y_stride, u, u_stride, v, v_stride, dst_sample,
-                     dst_sample_stride ? dst_sample_stride : width * 2, width,
-                     height);
+                     dst_sample_stride ? dst_sample_stride
+                                       : ((width + 1) & ~1) * 2,
+                     width, height);
       break;
     case FOURCC_UYVY:
       r = I420ToUYVY(y, y_stride, u, u_stride, v, v_stride, dst_sample,
-                     dst_sample_stride ? dst_sample_stride : width * 2, width,
-                     height);
+                     dst_sample_stride ? dst_sample_stride
+                                       : ((width + 1) & ~1) * 2,
+                     width, height);
       break;
     case FOURCC_RGBP:
       r = I420ToRGB565(y, y_stride, u, u_stride, v, v_stride, dst_sample,

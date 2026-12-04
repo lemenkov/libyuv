@@ -41,6 +41,9 @@ __arm_locally_streaming __arm_new("za") void TransposeWxH_SME(
     int dst_stride,
     int width,
     int height) {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
   int vl;
   asm("cntb %x0" : "=r"(vl));
 
@@ -95,7 +98,7 @@ __arm_locally_streaming __arm_new("za") void TransposeWxH_SME(
       width2 -= vl;
     } while (width2 > 0);
 
-    src += vl * src_stride;
+    src += (ptrdiff_t)vl * src_stride;
     dst += vl;
     height -= vl;
   } while (height > 0);
@@ -110,6 +113,9 @@ __arm_locally_streaming __arm_new("za") void TransposeUVWxH_SME(
     int dst_stride_b,
     int width,
     int height) {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
   int vl;
   asm("cnth %x0" : "=r"(vl));
 
@@ -171,7 +177,7 @@ __arm_locally_streaming __arm_new("za") void TransposeUVWxH_SME(
       width2 -= vl;
     } while (width2 > 0);
 
-    src += 2 * vl * src_stride;
+    src += (ptrdiff_t)(2 * vl) * src_stride;
     dst_a += 2 * vl;
     dst_b += 2 * vl;
     height -= 2 * vl;
@@ -185,6 +191,9 @@ __arm_locally_streaming __arm_new("za") void TransposeWxH_32_SME(
     int dst_stride,
     int width,
     int height) {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
   int vl;
   asm("cntw %x0" : "=r"(vl));
 
@@ -252,6 +261,9 @@ __arm_locally_streaming __arm_new("za") void TransposeWxH_16_SME(
     int dst_stride,
     int width,
     int height) {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
   int vl;
   asm("cnth %x0" : "=r"(vl));
 

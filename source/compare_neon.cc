@@ -56,7 +56,7 @@ uint32_t HammingDistance_NEON(const uint8_t* src_a,
 
       : "+r"(src_a), "+r"(src_b), "+r"(count), "=r"(diff)
       :
-      : "cc", "q0", "q1", "q2", "q3", "q4");
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q4");
   return diff;
 }
 
