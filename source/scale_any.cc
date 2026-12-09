@@ -167,6 +167,23 @@ SDODD(ScaleRowDown2Box_Odd_NEON,
       1,
       15)
 #endif
+#ifdef HAS_SCALEROWDOWN2_16_NEON
+SDANY16(ScaleRowDown2_16_Any_NEON,
+        ScaleRowDown2_16_NEON,
+        ScaleRowDown2_16_C,
+        2,
+        15)
+SDANY16(ScaleRowDown2Linear_16_Any_NEON,
+        ScaleRowDown2Linear_16_NEON,
+        ScaleRowDown2Linear_16_C,
+        2,
+        15)
+SDANY16(ScaleRowDown2Box_16_Any_NEON,
+        ScaleRowDown2Box_16_NEON,
+        ScaleRowDown2Box_16_C,
+        2,
+        7)
+#endif
 #ifdef HAS_SCALEUVROWDOWN2_NEON
 SDANY(ScaleUVRowDown2_Any_NEON,
       ScaleUVRowDown2_NEON,

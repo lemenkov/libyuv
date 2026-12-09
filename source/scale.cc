@@ -240,10 +240,20 @@ static void ScalePlaneDown2_16(int src_width,
   }
 #endif
 #if defined(HAS_SCALEROWDOWN2_16_NEON)
-  if (TestCpuFlag(kCpuHasNEON) && IS_ALIGNED(dst_width, 16)) {
-    ScaleRowDown2 = filtering == kFilterNone     ? ScaleRowDown2_16_NEON
-                    : filtering == kFilterLinear ? ScaleRowDown2Linear_16_NEON
-                                                 : ScaleRowDown2Box_16_NEON;
+  if (TestCpuFlag(kCpuHasNEON)) {
+    ScaleRowDown2 =
+        filtering == kFilterNone
+            ? ScaleRowDown2_16_Any_NEON
+            : (filtering == kFilterLinear ? ScaleRowDown2Linear_16_Any_NEON
+                                          : ScaleRowDown2Box_16_Any_NEON);
+    if (IS_ALIGNED(dst_width, 8) && filtering != kFilterNone &&
+        filtering != kFilterLinear) {
+      ScaleRowDown2 = ScaleRowDown2Box_16_NEON;
+    } else if (IS_ALIGNED(dst_width, 16)) {
+      ScaleRowDown2 = filtering == kFilterNone     ? ScaleRowDown2_16_NEON
+                      : filtering == kFilterLinear ? ScaleRowDown2Linear_16_NEON
+                                                   : ScaleRowDown2Box_16_NEON;
+    }
   }
 #endif
 #if defined(HAS_SCALEROWDOWN2_16_SME)
@@ -1222,12 +1232,6 @@ static int ScalePlaneBilinearDown(int src_width,
   int y = 0;
   int dx = 0;
   int dy = 0;
-  // TODO(fbarchard): Consider not allocating row buffer for kFilterLinear.
-  // Allocate a row buffer.
-  align_buffer_64(row, src_width);
-  if (!row)
-    return 1;
-
   const uint32_t max_y = (uint32_t)(src_height - 1) << 16;
   int j;
   void (*ScaleFilterCols)(uint8_t* dst_ptr, const uint8_t* src_ptr,
@@ -1353,19 +1357,32 @@ static int ScalePlaneBilinearDown(int src_width,
 #endif
 
   uint32_t uy = y;
+  if (filtering == kFilterLinear) {
+    for (j = 0; j < dst_height; ++j) {
+      if (uy > max_y) {
+        uy = max_y;
+      }
+      int yi = uy >> 16;
+      ScaleFilterCols(dst_ptr, src_ptr + yi * src_stride, dst_width, x, dx);
+      dst_ptr += dst_stride;
+      uy += dy;
+    }
+    return 0;
+  }
+
+  // Allocate a row buffer.
+  align_buffer_64(row, src_width);
+  if (!row)
+    return 1;
   for (j = 0; j < dst_height; ++j) {
     if (uy > max_y) {
       uy = max_y;
     }
     int yi = uy >> 16;
     const uint8_t* src = src_ptr + yi * src_stride;
-    if (filtering == kFilterLinear) {
-      ScaleFilterCols(dst_ptr, src, dst_width, x, dx);
-    } else {
-      int yf = (uy >> 8) & 255;
-      InterpolateRow(row, src, src_stride, src_width, yf);
-      ScaleFilterCols(dst_ptr, row, dst_width, x, dx);
-    }
+    int yf = (uy >> 8) & 255;
+    InterpolateRow(row, src, src_stride, src_width, yf);
+    ScaleFilterCols(dst_ptr, row, dst_width, x, dx);
     dst_ptr += dst_stride;
     uy += dy;
   }
@@ -1387,12 +1404,6 @@ static int ScalePlaneBilinearDown_16(int src_width,
   int y = 0;
   int dx = 0;
   int dy = 0;
-  // TODO(fbarchard): Consider not allocating row buffer for kFilterLinear.
-  // Allocate a row buffer.
-  align_buffer_64(row, src_width * 2);
-  if (!row)
-    return 1;
-
   const uint32_t max_y = (uint32_t)(src_height - 1) << 16;
   int j;
   void (*ScaleFilterCols)(uint16_t* dst_ptr, const uint16_t* src_ptr,
@@ -1472,19 +1483,32 @@ static int ScalePlaneBilinearDown_16(int src_width,
 #endif
 
   uint32_t uy = y;
+  if (filtering == kFilterLinear) {
+    for (j = 0; j < dst_height; ++j) {
+      if (uy > max_y) {
+        uy = max_y;
+      }
+      int yi = uy >> 16;
+      ScaleFilterCols(dst_ptr, src_ptr + yi * src_stride, dst_width, x, dx);
+      dst_ptr += dst_stride;
+      uy += dy;
+    }
+    return 0;
+  }
+
+  // Allocate a row buffer.
+  align_buffer_64(row, src_width * 2);
+  if (!row)
+    return 1;
   for (j = 0; j < dst_height; ++j) {
     if (uy > max_y) {
       uy = max_y;
     }
     int yi = uy >> 16;
     const uint16_t* src = src_ptr + yi * src_stride;
-    if (filtering == kFilterLinear) {
-      ScaleFilterCols(dst_ptr, src, dst_width, x, dx);
-    } else {
-      int yf = (uy >> 8) & 255;
-      InterpolateRow((uint16_t*)row, src, src_stride, src_width, yf);
-      ScaleFilterCols(dst_ptr, (uint16_t*)row, dst_width, x, dx);
-    }
+    int yf = (uy >> 8) & 255;
+    InterpolateRow((uint16_t*)row, src, src_stride, src_width, yf);
+    ScaleFilterCols(dst_ptr, (uint16_t*)row, dst_width, x, dx);
     dst_ptr += dst_stride;
     uy += dy;
   }
@@ -3021,9 +3045,9 @@ static int NVScale(const uint8_t* src_y,
   int dst_uv_width;
   int dst_uv_height;
 
-  if (!src_y || !src_uv || src_width <= 0 || src_height == 0 ||
-      src_height == INT_MIN || !dst_y || !dst_uv || dst_width <= 0 ||
-      dst_height <= 0) {
+  if (!src_y || !src_uv || src_width <= 0 || src_width > 32768 ||
+      src_height == 0 || src_height < -32768 || src_height > 32768 || !dst_y ||
+      !dst_uv || dst_width <= 0 || dst_height <= 0) {
     return -1;
   }
   src_uv_width = SUBSAMPLE(src_width, subsample_x, subsample_x);
@@ -3070,9 +3094,9 @@ static int PxxxScale(const uint16_t* src_y,
   size_t src_uv_bytes;
   size_t dst_uv_bytes;
 
-  if (!src_y || !src_uv || src_width <= 0 || src_height == 0 ||
-      src_height == INT_MIN || !dst_y || !dst_uv || dst_width <= 0 ||
-      dst_height <= 0) {
+  if (!src_y || !src_uv || src_width <= 0 || src_width > 32768 ||
+      src_height == 0 || src_height < -32768 || src_height > 32768 || !dst_y ||
+      !dst_uv || dst_width <= 0 || dst_height <= 0) {
     return -1;
   }
   // ConvertToLSBPlane_16 / SplitUVPlane_16 invert dst, not src.  Point both

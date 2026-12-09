@@ -1099,21 +1099,17 @@ void ScaleARGBColsUp2_C(uint8_t* dst_argb,
                         int x,
                         int dx) {
   int j;
+  int n = dst_width >> 1;
   (void)x;
   (void)dx;
-  for (j = 0; j < dst_width - 1; j += 2) {
-    dst_argb[0] = dst_argb[4] = src_argb[0];
-    dst_argb[1] = dst_argb[5] = src_argb[1];
-    dst_argb[2] = dst_argb[6] = src_argb[2];
-    dst_argb[3] = dst_argb[7] = src_argb[3];
-    src_argb += 4;
-    dst_argb += 8;
+  for (j = 0; j < n; ++j) {
+    uint32_t v;
+    memcpy(&v, src_argb + (ptrdiff_t)j * 4, 4);
+    memcpy(dst_argb + (ptrdiff_t)j * 8, &v, 4);
+    memcpy(dst_argb + (ptrdiff_t)j * 8 + 4, &v, 4);
   }
   if (dst_width & 1) {
-    dst_argb[0] = src_argb[0];
-    dst_argb[1] = src_argb[1];
-    dst_argb[2] = src_argb[2];
-    dst_argb[3] = src_argb[3];
+    memcpy(dst_argb + (ptrdiff_t)n * 8, src_argb + (ptrdiff_t)n * 4, 4);
   }
 }
 

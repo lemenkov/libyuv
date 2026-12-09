@@ -3183,8 +3183,6 @@ void ScaleARGBCols_AVX2(uint8_t* dst_argb,
   int n = dst_width & ~7;
   int r = dst_width & 7;
   if (n > 0) {
-    SIMD_ALIGNED(int32_t xi_buf[8]);
-    SIMD_ALIGNED(uint32_t pix_buf[8]);
     __m256i vx = _mm256_add_epi32(
         _mm256_set1_epi32(x),
         _mm256_mullo_epi32(
@@ -3192,18 +3190,23 @@ void ScaleARGBCols_AVX2(uint8_t* dst_argb,
             _mm256_loadu_si256((const __m256i*)kStep0_7_Cols)));
     const __m256i vdx8 = _mm256_slli_epi32(_mm256_set1_epi32(dx), 3);
     for (int i = 0; i < n; i += 8) {
-      _mm256_storeu_si256((__m256i*)xi_buf, _mm256_srai_epi32(vx, 16));
+      __m256i vxi = _mm256_srai_epi32(vx, 16);
       vx = _mm256_add_epi32(vx, vdx8);
-      pix_buf[0] = LoadU32(src_argb + (ptrdiff_t)xi_buf[0] * 4);
-      pix_buf[1] = LoadU32(src_argb + (ptrdiff_t)xi_buf[1] * 4);
-      pix_buf[2] = LoadU32(src_argb + (ptrdiff_t)xi_buf[2] * 4);
-      pix_buf[3] = LoadU32(src_argb + (ptrdiff_t)xi_buf[3] * 4);
-      pix_buf[4] = LoadU32(src_argb + (ptrdiff_t)xi_buf[4] * 4);
-      pix_buf[5] = LoadU32(src_argb + (ptrdiff_t)xi_buf[5] * 4);
-      pix_buf[6] = LoadU32(src_argb + (ptrdiff_t)xi_buf[6] * 4);
-      pix_buf[7] = LoadU32(src_argb + (ptrdiff_t)xi_buf[7] * 4);
-      _mm256_storeu_si256((__m256i*)dst_argb,
-                          _mm256_loadu_si256((const __m256i*)pix_buf));
+      __m128i lo_xi = _mm256_castsi256_si128(vxi);
+      __m128i hi_xi = _mm256_extracti128_si256(vxi, 1);
+      __m128i lo = _mm_set_epi32(
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_extract_epi32(lo_xi, 3) * 4),
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_extract_epi32(lo_xi, 2) * 4),
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_extract_epi32(lo_xi, 1) * 4),
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_cvtsi128_si32(lo_xi) * 4));
+      __m128i hi = _mm_set_epi32(
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_extract_epi32(hi_xi, 3) * 4),
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_extract_epi32(hi_xi, 2) * 4),
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_extract_epi32(hi_xi, 1) * 4),
+          (int)LoadU32(src_argb + (ptrdiff_t)_mm_cvtsi128_si32(hi_xi) * 4));
+      _mm256_storeu_si256(
+          (__m256i*)dst_argb,
+          _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1));
       dst_argb += 32;
     }
     x = (int)((uint32_t)x + (uint32_t)n * (uint32_t)dx);
@@ -3229,14 +3232,19 @@ void ScaleARGBColsUp2_AVX2(uint8_t* dst_argb,
                            int dx) {
   (void)x;
   (void)dx;
-  while (dst_width > 0) {
+  int n = dst_width & ~7;
+  int r = dst_width & 7;
+  while (n > 0) {
     __m256i s = _mm256_permute4x64_epi64(
         _mm256_zextsi128_si256(_mm_loadu_si128((const __m128i*)src_argb)),
         0xd8);
     src_argb += 16;
     _mm256_storeu_si256((__m256i*)dst_argb, _mm256_unpacklo_epi32(s, s));
     dst_argb += 32;
-    dst_width -= 8;
+    n -= 8;
+  }
+  if (r > 0) {
+    ScaleARGBColsUp2_C(dst_argb, src_argb, r, 0, 0);
   }
 }
 #endif  // HAS_SCALEARGBCOLSUP2_AVX2

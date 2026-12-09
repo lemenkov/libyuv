@@ -192,6 +192,7 @@ extern "C" {
 #define HAS_MERGEARGBROW_SSE2
 #define HAS_MERGEXRGBROW_SSE2
 #define HAS_MIRRORSPLITUVROW_SSSE3
+#define HAS_MIRRORROW_16_SSSE3
 #define HAS_MIRRORUVROW_SSSE3
 #define HAS_NV21TOYUV24ROW_SSSE3
 #define HAS_P210TOAR30ROW_SSSE3
@@ -12513,6 +12514,8 @@ void MirrorSplitUVRow_AVX512VBMI(const uint8_t* src_uv,
                                  int width);
 void MirrorRow_16_AVX2(const uint16_t* src, uint16_t* dst, int width);
 void MirrorRow_16_Any_AVX2(const uint16_t* src, uint16_t* dst, int width);
+void MirrorRow_16_SSSE3(const uint16_t* src, uint16_t* dst, int width);
+void MirrorRow_16_Any_SSSE3(const uint16_t* src, uint16_t* dst, int width);
 
 void MirrorRow_16_WASMSIMD(const uint16_t* src, uint16_t* dst, int width);
 void MirrorRow_16_Any_WASMSIMD(const uint16_t* src, uint16_t* dst, int width);

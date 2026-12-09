@@ -4663,8 +4663,6 @@ void ScaleARGBCols_AVX2(uint8_t* dst_argb,
   int n = dst_width & ~7;
   int r = dst_width & 7;
   if (n > 0) {
-    SIMD_ALIGNED(int32_t xi_buf[8]);
-    int32_t* xi_ptr = xi_buf;
     intptr_t tmp;
     int loop_n = n;
     asm volatile(
@@ -4678,42 +4676,23 @@ void ScaleARGBCols_AVX2(uint8_t* dst_argb,
         "1:          \n"
         "vpsrad      $0x10,%%ymm2,%%ymm0           \n"
         "vpaddd      %%ymm3,%%ymm2,%%ymm2          \n"
-        "vmovdqa     %%ymm0,(%[xi])                \n"
-#if defined(__x86_64__)
-        "movslq      0x00(%[xi]),%q[tmp]           \n"
-        "vmovd       0x00(%[src],%q[tmp],4),%%xmm1 \n"
-        "movslq      0x04(%[xi]),%q[tmp]           \n"
-        "vpinsrd     $0x1,0x00(%[src],%q[tmp],4),%%xmm1,%%xmm1 \n"
-        "movslq      0x08(%[xi]),%q[tmp]           \n"
-        "vpinsrd     $0x2,0x00(%[src],%q[tmp],4),%%xmm1,%%xmm1 \n"
-        "movslq      0x0c(%[xi]),%q[tmp]           \n"
-        "vpinsrd     $0x3,0x00(%[src],%q[tmp],4),%%xmm1,%%xmm1 \n"
-        "movslq      0x10(%[xi]),%q[tmp]           \n"
-        "vmovd       0x00(%[src],%q[tmp],4),%%xmm0 \n"
-        "movslq      0x14(%[xi]),%q[tmp]           \n"
-        "vpinsrd     $0x1,0x00(%[src],%q[tmp],4),%%xmm0,%%xmm0 \n"
-        "movslq      0x18(%[xi]),%q[tmp]           \n"
-        "vpinsrd     $0x2,0x00(%[src],%q[tmp],4),%%xmm0,%%xmm0 \n"
-        "movslq      0x1c(%[xi]),%q[tmp]           \n"
-        "vpinsrd     $0x3,0x00(%[src],%q[tmp],4),%%xmm0,%%xmm0 \n"
-#else
-        "mov         0x00(%[xi]),%[tmp]            \n"
+        "vextracti128 $0x1,%%ymm0,%%xmm4           \n"
+        "vmovd       %%xmm0,%k[tmp]                \n"
         "vmovd       0x00(%[src],%[tmp],4),%%xmm1  \n"
-        "mov         0x04(%[xi]),%[tmp]            \n"
+        "vpextrd     $0x1,%%xmm0,%k[tmp]           \n"
         "vpinsrd     $0x1,0x00(%[src],%[tmp],4),%%xmm1,%%xmm1 \n"
-        "mov         0x08(%[xi]),%[tmp]            \n"
+        "vpextrd     $0x2,%%xmm0,%k[tmp]           \n"
         "vpinsrd     $0x2,0x00(%[src],%[tmp],4),%%xmm1,%%xmm1 \n"
-        "mov         0x0c(%[xi]),%[tmp]            \n"
+        "vpextrd     $0x3,%%xmm0,%k[tmp]           \n"
         "vpinsrd     $0x3,0x00(%[src],%[tmp],4),%%xmm1,%%xmm1 \n"
-        "mov         0x10(%[xi]),%[tmp]            \n"
+        "vmovd       %%xmm4,%k[tmp]                \n"
         "vmovd       0x00(%[src],%[tmp],4),%%xmm0  \n"
-        "mov         0x14(%[xi]),%[tmp]            \n"
+        "vpextrd     $0x1,%%xmm4,%k[tmp]           \n"
         "vpinsrd     $0x1,0x00(%[src],%[tmp],4),%%xmm0,%%xmm0 \n"
-        "mov         0x18(%[xi]),%[tmp]            \n"
+        "vpextrd     $0x2,%%xmm4,%k[tmp]           \n"
         "vpinsrd     $0x2,0x00(%[src],%[tmp],4),%%xmm0,%%xmm0 \n"
-        "mov         0x1c(%[xi]),%[tmp]            \n"
+        "vpextrd     $0x3,%%xmm4,%k[tmp]           \n"
         "vpinsrd     $0x3,0x00(%[src],%[tmp],4),%%xmm0,%%xmm0 \n"
-#endif
         "vinserti128 $0x1,%%xmm0,%%ymm1,%%ymm1     \n"
         "vmovdqu     %%ymm1,(%[dst])               \n"
         "lea         0x20(%[dst]),%[dst]           \n"
@@ -4721,9 +4700,9 @@ void ScaleARGBCols_AVX2(uint8_t* dst_argb,
         "jg          1b                            \n"
         "vzeroupper  \n"
         : [dst] "+r"(dst_argb), [n] "+rm"(loop_n), [tmp] "=&r"(tmp)
-        : [src] "r"(src_argb), [xi] "r"(xi_ptr), [x] "m"(x), [dx] "m"(dx),
+        : [src] "r"(src_argb), [x] "m"(x), [dx] "m"(dx),
           [kStep] "m"(kStep0_7_Cols)
-        : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+        : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
     x = (int)((uint32_t)x + (uint32_t)n * (uint32_t)dx);
   }
   for (int j = 0; j < r; ++j) {
@@ -4747,23 +4726,29 @@ void ScaleARGBColsUp2_AVX2(uint8_t* dst_argb,
                            int dx) {
   (void)x;
   (void)dx;
-  asm volatile(
-      LABELALIGN
-      "1:          \n"
-      "vmovdqu     (%1),%%xmm0                   \n"
-      "lea         0x10(%1),%1                   \n"
-      "vpermq      $0xd8,%%ymm0,%%ymm0           \n"
-      "vpunpckldq  %%ymm0,%%ymm0,%%ymm0          \n"
-      "vmovdqu     %%ymm0,(%0)                   \n"
-      "lea         0x20(%0),%0                   \n"
-      "sub         $0x8,%2                       \n"
-      "jg          1b                            \n"
-      "vzeroupper  \n"
-      : "+r"(dst_argb),  // %0
-        "+r"(src_argb),  // %1
-        "+r"(dst_width)  // %2
-      :
-      : "memory", "cc", "xmm0");
+  int n = dst_width & ~7;
+  int r = dst_width & 7;
+  if (n > 0) {
+    asm volatile(LABELALIGN
+                 "1:          \n"
+                 "vmovdqu     (%1),%%xmm0                   \n"
+                 "lea         0x10(%1),%1                   \n"
+                 "vpermq      $0xd8,%%ymm0,%%ymm0           \n"
+                 "vpunpckldq  %%ymm0,%%ymm0,%%ymm0          \n"
+                 "vmovdqu     %%ymm0,(%0)                   \n"
+                 "lea         0x20(%0),%0                   \n"
+                 "sub         $0x8,%2                       \n"
+                 "jg          1b                            \n"
+                 "vzeroupper  \n"
+                 : "+r"(dst_argb),  // %0
+                   "+r"(src_argb),  // %1
+                   "+r"(n)          // %2
+                 :
+                 : "memory", "cc", "xmm0");
+  }
+  if (r > 0) {
+    ScaleARGBColsUp2_C(dst_argb, src_argb, r, 0, 0);
+  }
 }
 #endif  // HAS_SCALEARGBCOLSUP2_AVX2
 

@@ -390,7 +390,7 @@ static ScaleARGBColsFunc GetScaleARGBCols(int dst_width,
   if (!filtering && dx == 0x8000 && x < 0x8000) {
     fn = ScaleARGBColsUp2_C;
 #if defined(HAS_SCALEARGBCOLSUP2_AVX2)
-    if (TestCpuFlag(kCpuHasAVX2) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasAVX2)) {
       fn = ScaleARGBColsUp2_AVX2;
     }
 #endif
@@ -1317,7 +1317,7 @@ int RGBScale(const uint8_t* src_rgb,
       }
     }
   }
-  if (dx == 0x10000 && (x & 0xffff) == 0) {
+  if (dx == 0x10000 && (filtering == kFilterNone || (x & 0xffff) == 0)) {
     ScaleRGBVertical(abs_src_height, dst_width, dst_height, src_stride_rgb,
                      dst_stride_rgb, src_rgb, dst_rgb, x, y, dy, filtering);
     return 0;

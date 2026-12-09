@@ -698,4 +698,44 @@ TEST_F(LibYUVScaleTest, UVScaleBox_LargeBox) {
   }
 }
 
+TEST_F(LibYUVScaleTest, UVScale_16_PointSampling_BitExact) {
+  static const struct {
+    int src_w, src_h, dst_w, dst_h;
+  } kCases[] = {
+      {34, 8, 17, 4},   // Down2 odd width
+      {32, 8, 16, 4},   // Down2 aligned
+      {68, 16, 17, 4},  // DownEven (4x) odd width
+      {64, 16, 16, 4},  // DownEven (4x) aligned
+      {51, 12, 17, 4},  // Simple (3x)
+      {17, 4, 34, 8},   // Simple Up2
+      {16, 4, 32, 8},   // Simple Up2 aligned
+      {17, 1, 13, 5},   // src_height == 1 vertical clamp
+  };
+  for (const auto& c : kCases) {
+    const int src_bytes = c.src_w * c.src_h * 4;
+    const int dst_bytes = c.dst_w * c.dst_h * 4;
+    align_buffer_page_end(src8, src_bytes);
+    align_buffer_page_end(dst_c8, dst_bytes);
+    align_buffer_page_end(dst_opt8, dst_bytes);
+    uint16_t* src = reinterpret_cast<uint16_t*>(src8);
+    uint16_t* dst_c = reinterpret_cast<uint16_t*>(dst_c8);
+    uint16_t* dst_opt = reinterpret_cast<uint16_t*>(dst_opt8);
+    MemRandomize(src8, src_bytes);
+    MaskCpuFlags(disable_cpu_flags_);
+    EXPECT_EQ(0, UVScale_16(src, c.src_w * 2, c.src_w, c.src_h, dst_c,
+                            c.dst_w * 2, c.dst_w, c.dst_h, kFilterNone));
+    MaskCpuFlags(benchmark_cpu_info_);
+    EXPECT_EQ(0, UVScale_16(src, c.src_w * 2, c.src_w, c.src_h, dst_opt,
+                            c.dst_w * 2, c.dst_w, c.dst_h, kFilterNone));
+    for (int i = 0; i < c.dst_w * c.dst_h * 2; ++i) {
+      ASSERT_EQ(dst_c[i], dst_opt[i])
+          << c.src_w << "x" << c.src_h << "->" << c.dst_w << "x" << c.dst_h
+          << " i=" << i;
+    }
+    free_aligned_buffer_page_end(src8);
+    free_aligned_buffer_page_end(dst_c8);
+    free_aligned_buffer_page_end(dst_opt8);
+  }
+}
+
 }  // namespace libyuv

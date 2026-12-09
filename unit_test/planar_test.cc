@@ -934,6 +934,33 @@ TEST_F(LibYUVPlanarTest, MirrorPlane_16_Opt) {
   free_aligned_buffer_page_end(src_pixels_8);
   free_aligned_buffer_page_end(dst_pixels_opt_8);
   free_aligned_buffer_page_end(dst_pixels_c_8);
+
+  // Exercise SSSE3 (both aligned and _Any_) directly to catch CFI mismatches
+  // even on AVX2 / AVX-512 CPUs.
+  if ((benchmark_cpu_info_ & kCpuHasX86) &&
+      (benchmark_cpu_info_ & kCpuHasSSSE3)) {
+    const int kWidths[] = {16, 17};
+    for (int w : kWidths) {
+      align_buffer_page_end(src_8, w * 2);
+      align_buffer_page_end(dst_c_8, w * 2);
+      align_buffer_page_end(dst_s_8, w * 2);
+      uint16_t* src = reinterpret_cast<uint16_t*>(src_8);
+      uint16_t* dst_c = reinterpret_cast<uint16_t*>(dst_c_8);
+      uint16_t* dst_s = reinterpret_cast<uint16_t*>(dst_s_8);
+      MemRandomize(src_8, w * 2);
+      MaskCpuFlags(disable_cpu_flags_);
+      MirrorPlane_16(src, w, dst_c, w, w, 1);
+      MaskCpuFlags(benchmark_cpu_info_ & ~(kCpuHasAVX2 | kCpuHasAVX512BW));
+      MirrorPlane_16(src, w, dst_s, w, w, 1);
+      MaskCpuFlags(benchmark_cpu_info_);
+      for (int i = 0; i < w; ++i) {
+        EXPECT_EQ(dst_c[i], dst_s[i]);
+      }
+      free_aligned_buffer_page_end(src_8);
+      free_aligned_buffer_page_end(dst_c_8);
+      free_aligned_buffer_page_end(dst_s_8);
+    }
+  }
 }
 
 TEST_F(LibYUVPlanarTest, MirrorPlane_Opt) {

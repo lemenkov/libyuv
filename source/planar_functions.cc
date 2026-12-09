@@ -3872,14 +3872,11 @@ void MirrorPlane_16(const uint16_t* src_y,
     }
   }
 #endif
-#if defined(HAS_MIRRORUVROW_SSSE3)
+#if defined(HAS_MIRRORROW_16_SSSE3)
   if (TestCpuFlag(kCpuHasSSSE3)) {
-    MirrorRow_16 = reinterpret_cast<void (*)(const uint16_t*, uint16_t*, int)>(
-        MirrorUVRow_Any_SSSE3);
+    MirrorRow_16 = MirrorRow_16_Any_SSSE3;
     if (IS_ALIGNED(width, 8)) {
-      MirrorRow_16 =
-          reinterpret_cast<void (*)(const uint16_t*, uint16_t*, int)>(
-              MirrorUVRow_SSSE3);
+      MirrorRow_16 = MirrorRow_16_SSSE3;
     }
   }
 #endif

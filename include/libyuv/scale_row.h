@@ -219,8 +219,7 @@ extern "C" {
 #define HAS_SCALEARGBROWDOWNEVENBOX_RVV
 #define HAS_SCALEROWDOWN2BOX_RVV
 #define HAS_SCALEADDROW_RVV
-// TODO: Test ScaleARGBRowDownEven_RVV and enable it
-// #define HAS_SCALEARGBROWDOWNEVEN_RVV
+#define HAS_SCALEARGBROWDOWNEVEN_RVV
 #define HAS_SCALEUVROWDOWNEVEN_RVV
 #define HAS_SCALEROWDOWN2_RVV
 #define HAS_SCALEROWDOWN2LINEAR_RVV
@@ -1318,7 +1317,7 @@ void ScaleARGBRowDownEvenBox_LASX(const uint8_t* src_argb,
                                   int dst_width);
 void ScaleARGBRowDownEven_RVV(const uint8_t* src_argb,
                               ptrdiff_t src_stride,
-                              int32_t src_stepx,
+                              int src_stepx,
                               uint8_t* dst_argb,
                               int dst_width);
 void ScaleARGBRowDownEvenBox_RVV(const uint8_t* src_argb,
@@ -1452,12 +1451,12 @@ void ScaleUVRowDownEven_NEON(const uint8_t* src_ptr,
                              int dst_width);
 void ScaleUVRowDown4_RVV(const uint8_t* src_ptr,
                          ptrdiff_t src_stride,
-                         int32_t src_stepx,
+                         int src_stepx,
                          uint8_t* dst_uv,
                          int dst_width);
 void ScaleUVRowDownEven_RVV(const uint8_t* src_ptr,
                             ptrdiff_t src_stride,
-                            int32_t src_stepx,
+                            int src_stepx,
                             uint8_t* dst_uv,
                             int dst_width);
 void ScaleUVRowDownEven_Any_AVX2(const uint8_t* src_ptr,
@@ -1740,6 +1739,18 @@ void ScaleRowDown2Box_Odd_NEON(const uint8_t* src_ptr,
                                ptrdiff_t src_stride,
                                uint8_t* dst_ptr,
                                int dst_width);
+void ScaleRowDown2_16_Any_NEON(const uint16_t* src_ptr,
+                               ptrdiff_t src_stride,
+                               uint16_t* dst_ptr,
+                               int dst_width);
+void ScaleRowDown2Linear_16_Any_NEON(const uint16_t* src_ptr,
+                                     ptrdiff_t src_stride,
+                                     uint16_t* dst_ptr,
+                                     int dst_width);
+void ScaleRowDown2Box_16_Any_NEON(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width);
 void ScaleRowDown4_Any_NEON(const uint8_t* src_ptr,
                             ptrdiff_t src_stride,
                             uint8_t* dst_ptr,

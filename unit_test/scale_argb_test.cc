@@ -819,6 +819,67 @@ TEST_F(LibYUVScaleTest, ARGBScaleClip_BoundsAndValidation) {
       ASSERT_EQ(0x5a, dst[i]);
     }
   }
+
+  // 4. Mirrored unchanged-width vertical scaling (dx == -0x10000) must not
+  // read past src_width - 1.
+  {
+    const int kW = 64;
+    const int kSrcH = 16;
+    const int kHeights[] = {8, 32};
+    align_buffer_page_end(src, kW * kSrcH * 4);
+    MemRandomize(src, kW * kSrcH * 4);
+    for (int dst_h : kHeights) {
+      align_buffer_page_end(dst_pos, kW * dst_h * 4);
+      align_buffer_page_end(dst_neg, kW * dst_h * 4);
+      align_buffer_page_end(dst_clip, kW * dst_h * 4);
+      EXPECT_EQ(0, ARGBScale(src, kW * 4, kW, kSrcH, dst_pos, kW * 4, kW, dst_h,
+                             kFilterBilinear));
+      EXPECT_EQ(0, ARGBScale(src, kW * 4, -kW, kSrcH, dst_neg, kW * 4, kW,
+                             dst_h, kFilterBilinear));
+      for (int y = 0; y < dst_h; ++y) {
+        for (int x = 0; x < kW; ++x) {
+          for (int c = 0; c < 4; ++c) {
+            ASSERT_EQ(dst_pos[(y * kW + (kW - 1 - x)) * 4 + c],
+                      dst_neg[(y * kW + x) * 4 + c]);
+          }
+        }
+      }
+      memset(dst_clip, 0x5a, kW * dst_h * 4);
+      EXPECT_EQ(0, ARGBScaleClip(src, kW * 4, -kW, kSrcH, dst_clip, kW * 4, kW,
+                                 dst_h, 7, 1, 29, dst_h - 2, kFilterBilinear));
+      for (int y = 1; y < dst_h - 1; ++y) {
+        for (int x = 7; x < 7 + 29; ++x) {
+          for (int c = 0; c < 4; ++c) {
+            ASSERT_EQ(dst_neg[(y * kW + x) * 4 + c],
+                      dst_clip[(y * kW + x) * 4 + c]);
+          }
+        }
+      }
+      free_aligned_buffer_page_end(dst_pos);
+      free_aligned_buffer_page_end(dst_neg);
+      free_aligned_buffer_page_end(dst_clip);
+    }
+    free_aligned_buffer_page_end(src);
+  }
+
+  // 5. YUVToARGBScaleClip rejects invalid source/clip bounds upfront without
+  // allocating or reading source buffers.
+  {
+    uint8_t dummy[4] = {0};
+    EXPECT_EQ(
+        -1, YUVToARGBScaleClip(dummy, 32769, dummy, 16385, dummy, 16385,
+                               FOURCC_I420, 32769, 4, dummy, 16, FOURCC_ARGB, 4,
+                               4, 0, 0, 4, 4, kFilterBilinear));
+    EXPECT_EQ(-1, YUVToARGBScaleClip(dummy, 4, dummy, 2, dummy, 2, FOURCC_I420,
+                                     4, 32769, dummy, 16, FOURCC_ARGB, 4, 4, 0,
+                                     0, 4, 4, kFilterBilinear));
+    EXPECT_EQ(-1, YUVToARGBScaleClip(dummy, 4, dummy, 2, dummy, 2, FOURCC_I420,
+                                     4, 4, dummy, 16, FOURCC_ARGB, 4, 4, 3, 0,
+                                     2, 4, kFilterBilinear));
+    EXPECT_EQ(-1, YUVToARGBScaleClip(dummy, 4, dummy, 2, dummy, 2, FOURCC_I420,
+                                     4, 4, dummy, 16, FOURCC_ARGB, 4, 4, -1, 0,
+                                     2, 4, kFilterBilinear));
+  }
 }
 
 }  // namespace libyuv

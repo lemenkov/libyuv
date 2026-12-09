@@ -8018,6 +8018,12 @@ void MirrorUVRow_SSSE3(const uint8_t* src_uv, uint8_t* dst_uv, int width) {
 }
 #endif  // HAS_MIRRORUVROW_SSSE3
 
+#ifdef HAS_MIRRORROW_16_SSSE3
+void MirrorRow_16_SSSE3(const uint16_t* src, uint16_t* dst, int width) {
+  MirrorUVRow_SSSE3((const uint8_t*)src, (uint8_t*)dst, width);
+}
+#endif  // HAS_MIRRORROW_16_SSSE3
+
 #ifdef HAS_MIRRORUVROW_AVX2
 void MirrorUVRow_AVX2(const uint8_t* src_uv, uint8_t* dst_uv, int width) {
   ptrdiff_t temp_width = (ptrdiff_t)(width);

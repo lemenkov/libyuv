@@ -1544,4 +1544,47 @@ TEST_F(LibYUVScaleTest, ScalePlaneBox_LargeBox) {
   }
 }
 
+TEST_F(LibYUVScaleTest, P010Scale_InvalidDimensions) {
+  uint16_t dummy[4] = {0};
+  EXPECT_EQ(-1, P010Scale(dummy, 32769, dummy, 32770, 32769, 4, dummy, 4, dummy,
+                          4, 4, 4, kFilterBilinear));
+  EXPECT_EQ(-1, P010Scale(dummy, 4, dummy, 4, 4, 32769, dummy, 4, dummy, 4, 4,
+                          4, kFilterBilinear));
+  EXPECT_EQ(-1, P010Scale(dummy, 4, dummy, 4, 4, -32769, dummy, 4, dummy, 4, 4,
+                          4, kFilterBilinear));
+}
+
+TEST_F(LibYUVScaleTest, ScalePlaneDown2_16_UnalignedWidths) {
+  const int kDstWidths[] = {1, 7, 8, 9, 15, 16, 17, 24, 31, 33};
+  const FilterMode kFilters[] = {kFilterNone, kFilterLinear, kFilterBilinear,
+                                 kFilterBox};
+  const int kDstH = 4;
+  for (int dst_w : kDstWidths) {
+    const int src_w = dst_w * 2;
+    const int src_h = kDstH * 2;
+    align_buffer_page_end(src8, src_w * src_h * 2);
+    align_buffer_page_end(dst_c8, dst_w * kDstH * 2);
+    align_buffer_page_end(dst_opt8, dst_w * kDstH * 2);
+    uint16_t* src = reinterpret_cast<uint16_t*>(src8);
+    uint16_t* dst_c = reinterpret_cast<uint16_t*>(dst_c8);
+    uint16_t* dst_opt = reinterpret_cast<uint16_t*>(dst_opt8);
+    MemRandomize(src8, src_w * src_h * 2);
+    for (FilterMode f : kFilters) {
+      MaskCpuFlags(disable_cpu_flags_);
+      EXPECT_EQ(0, ScalePlane_16(src, src_w, src_w, src_h, dst_c, dst_w, dst_w,
+                                 kDstH, f));
+      MaskCpuFlags(benchmark_cpu_info_);
+      EXPECT_EQ(0, ScalePlane_16(src, src_w, src_w, src_h, dst_opt, dst_w,
+                                 dst_w, kDstH, f));
+      for (int i = 0; i < dst_w * kDstH; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "dst_w=" << dst_w << " filter=" << f << " i=" << i;
+      }
+    }
+    free_aligned_buffer_page_end(src8);
+    free_aligned_buffer_page_end(dst_c8);
+    free_aligned_buffer_page_end(dst_opt8);
+  }
+}
+
 }  // namespace libyuv

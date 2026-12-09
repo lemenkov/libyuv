@@ -3979,6 +3979,9 @@ ANY11M(RGB24MirrorRow_Any_RELAXEDSIMD, RGB24MirrorRow_RELAXEDSIMD, 3, 15)
     memcpy(dst_ptr + np, vout + (MASK + 1 - r), r * BPP);                     \
   }
 
+#ifdef HAS_MIRRORROW_16_SSSE3
+ANY11MT(MirrorRow_16_Any_SSSE3, MirrorRow_16_SSSE3, uint16_t, 2, 7)
+#endif
 #ifdef HAS_MIRRORROW_16_AVX2
 ANY11MT(MirrorRow_16_Any_AVX2, MirrorRow_16_AVX2, uint16_t, 2, 15)
 #endif

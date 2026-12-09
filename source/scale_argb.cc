@@ -541,29 +541,38 @@ static int ScaleARGBBilinearDown(int src_width,
   }
 #endif
 
-  // TODO(fbarchard): Consider not allocating row buffer for kFilterLinear.
-  // Allocate a row of ARGB.
   {
+    const int64_t max_y = (int64_t)(src_height - 1) << 16;
+    int64_t y64 = y;
+    if (filtering == kFilterLinear) {
+      for (j = 0; j < dst_height; ++j) {
+        if (y64 > max_y) {
+          y64 = max_y;
+        }
+        int yi = (int)(y64 >> 16);
+        ScaleARGBFilterCols(dst_argb, src_argb + yi * src_stride, dst_width, x,
+                            dx);
+        dst_argb += dst_stride;
+        y64 += dy;
+      }
+      return 0;
+    }
+
+    // Allocate a row of ARGB.
     // clip_src_width is already in bytes (4 per ARGB pixel).
     align_buffer_64(row, clip_src_width);
     if (!row)
       return 1;
 
-    const int64_t max_y = (int64_t)(src_height - 1) << 16;
-    int64_t y64 = y;
     for (j = 0; j < dst_height; ++j) {
       if (y64 > max_y) {
         y64 = max_y;
       }
       int yi = (int)(y64 >> 16);
       const uint8_t* src = src_argb + yi * src_stride;
-      if (filtering == kFilterLinear) {
-        ScaleARGBFilterCols(dst_argb, src, dst_width, x, dx);
-      } else {
-        int yf = (int)((y64 >> 8) & 255);
-        InterpolateRow(row, src, src_stride, clip_src_width, yf);
-        ScaleARGBFilterCols(dst_argb, row, dst_width, x, dx);
-      }
+      int yf = (int)((y64 >> 8) & 255);
+      InterpolateRow(row, src, src_stride, clip_src_width, yf);
+      ScaleARGBFilterCols(dst_argb, row, dst_width, x, dx);
       dst_argb += dst_stride;
       y64 += dy;
     }
@@ -750,7 +759,7 @@ static int ScaleARGBBilinearUp(int src_width,
   if (!filtering && dx == 0x8000 && x < 0x8000) {
     ScaleARGBFilterCols = ScaleARGBColsUp2_C;
 #if defined(HAS_SCALEARGBCOLSUP2_AVX2)
-    if (TestCpuFlag(kCpuHasAVX2) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasAVX2)) {
       ScaleARGBFilterCols = ScaleARGBColsUp2_AVX2;
     }
 #endif
@@ -890,7 +899,7 @@ static void ScaleARGBSimple(int src_width,
   if (dx == 0x8000 && x < 0x8000) {
     ScaleARGBCols = ScaleARGBColsUp2_C;
 #if defined(HAS_SCALEARGBCOLSUP2_AVX2)
-    if (TestCpuFlag(kCpuHasAVX2) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasAVX2)) {
       ScaleARGBCols = ScaleARGBColsUp2_AVX2;
     }
 #endif
@@ -1006,10 +1015,29 @@ static int ScaleARGB(const uint8_t* src,
       }
     }
   }
-  if (dx == 0x10000 && (x & 0xffff) == 0) {
+  if (dx == 0x10000 && (filtering == kFilterNone || (x & 0xffff) == 0)) {
     // Arbitrary scale vertically, but unscaled horizontally.
     ScalePlaneVertical(src_height, clip_width, clip_height, src_stride,
                        dst_stride, src, dst, x, y, dy, /*bpp=*/4, filtering);
+    return 0;
+  }
+  if (dx == -0x10000 && (x & 0xffff) == 0) {
+    // Arbitrary scale vertically, mirrored 1:1 horizontally. Avoid calling
+    // ScaleARGBFilterCols at xi == src_width - 1, which reads 2 pixels.
+    int src_x = (x >> 16) - (clip_width - 1);
+    align_buffer_64(row, clip_width * 4);
+    if (!row) {
+      return 1;
+    }
+    ScalePlaneVertical(src_height, clip_width, clip_height, src_stride,
+                       dst_stride, src + (ptrdiff_t)src_x * 4, dst, 0, y, dy,
+                       /*bpp=*/4, filtering);
+    for (int j = 0; j < clip_height; ++j) {
+      uint8_t* dst_row = dst + (ptrdiff_t)j * dst_stride;
+      memcpy(row, dst_row, (size_t)clip_width * 4);
+      ARGBMirror(row, 0, dst_row, 0, clip_width, 1);
+    }
+    free_aligned_buffer_64(row);
     return 0;
   }
   if (filtering && dy < 65536) {
@@ -1100,9 +1128,11 @@ int YUVToARGBScaleClip(const uint8_t* src_y,
   (void)src_fourcc;  // TODO(fbarchard): implement and/or assert.
   (void)dst_fourcc;
   if (!src_y || !src_u || !src_v || !dst_argb || src_width <= 0 ||
-      src_width > INT_MAX / 4 || src_height == 0 || src_height == INT_MIN ||
-      dst_width <= 0 || dst_height <= 0 || clip_width <= 0 ||
-      clip_height <= 0) {
+      src_width > 32768 || src_height == 0 || src_height < -32768 ||
+      src_height > 32768 || dst_width <= 0 || dst_height <= 0 || clip_x < 0 ||
+      clip_y < 0 || clip_width <= 0 || clip_height <= 0 || clip_width > 32768 ||
+      clip_height > 32768 || clip_x > dst_width - clip_width ||
+      clip_y > dst_height - clip_height) {
     return -1;
   }
   const int abs_src_height = (src_height < 0) ? -src_height : src_height;
