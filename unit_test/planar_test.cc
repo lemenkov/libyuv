@@ -1629,31 +1629,31 @@ static int TestCopyPlane(int benchmark_width,
                          int off) {
   const int y_plane_size = benchmark_width * benchmark_height;
   align_buffer_page_end(orig_y, y_plane_size + off);
-  align_buffer_page_end(dst_c, y_plane_size);
-  align_buffer_page_end(dst_opt, y_plane_size);
+  align_buffer_page_end(dst_c, y_plane_size + off);
+  align_buffer_page_end(dst_opt, y_plane_size + off);
 
   MemRandomize(orig_y + off, y_plane_size);
-  memset(dst_c, 1, y_plane_size);
-  memset(dst_opt, 2, y_plane_size);
+  memset(dst_c, 1, y_plane_size + off);
+  memset(dst_opt, 2, y_plane_size + off);
 
   // Disable all optimizations.
   MaskCpuFlags(disable_cpu_flags);
   for (int i = 0; i < benchmark_iterations; i++) {
-    CopyPlane(orig_y + off, benchmark_width, dst_c, benchmark_width,
+    CopyPlane(orig_y + off, benchmark_width, dst_c + off, benchmark_width,
               benchmark_width, benchmark_height * invert);
   }
 
   // Enable optimizations.
   MaskCpuFlags(benchmark_cpu_info);
   for (int i = 0; i < benchmark_iterations; i++) {
-    CopyPlane(orig_y + off, benchmark_width, dst_opt, benchmark_width,
+    CopyPlane(orig_y + off, benchmark_width, dst_opt + off, benchmark_width,
               benchmark_width, benchmark_height * invert);
   }
 
   int max_diff = 0;
   for (int i = 0; i < y_plane_size; ++i) {
-    int abs_diff =
-        abs(static_cast<int>(dst_c[i]) - static_cast<int>(dst_opt[i]));
+    int abs_diff = abs(static_cast<int>(dst_c[i + off]) -
+                       static_cast<int>(dst_opt[i + off]));
     if (abs_diff > max_diff) {
       max_diff = abs_diff;
     }
@@ -1738,15 +1738,15 @@ static int TestCopyPlane_16(int benchmark_width,
                             int off) {
   const int y_plane_size = benchmark_width * benchmark_height;
   align_buffer_page_end(orig_y, (y_plane_size + off) * 2);
-  align_buffer_page_end(dst_c, y_plane_size * 2);
-  align_buffer_page_end(dst_opt, y_plane_size * 2);
+  align_buffer_page_end(dst_c, (y_plane_size + off) * 2);
+  align_buffer_page_end(dst_opt, (y_plane_size + off) * 2);
   uint16_t* orig_y_16 = reinterpret_cast<uint16_t*>(orig_y) + off;
-  uint16_t* dst_c_16 = reinterpret_cast<uint16_t*>(dst_c);
-  uint16_t* dst_opt_16 = reinterpret_cast<uint16_t*>(dst_opt);
+  uint16_t* dst_c_16 = reinterpret_cast<uint16_t*>(dst_c) + off;
+  uint16_t* dst_opt_16 = reinterpret_cast<uint16_t*>(dst_opt) + off;
 
   MemRandomize(orig_y, (y_plane_size + off) * 2);
-  memset(dst_c, 1, y_plane_size * 2);
-  memset(dst_opt, 2, y_plane_size * 2);
+  memset(dst_c, 1, (y_plane_size + off) * 2);
+  memset(dst_opt, 2, (y_plane_size + off) * 2);
 
   // Disable all optimizations.
   MaskCpuFlags(disable_cpu_flags);
@@ -9137,6 +9137,157 @@ TEST_F(LibYUVPlanarTest, ARGBRect_InvertOffset) {
   }
 
   free_aligned_buffer_page_end(buf);
+}
+
+TEST_F(LibYUVPlanarTest, CopyPlane_Alignments) {
+  const int kWidths[] = {1,   7,   31,  63,  64,  65,  127, 128, 129,
+                         255, 256, 257, 511, 512, 513, 577, 640};
+  const int kHeight = 3;
+  const int kGuard = 64;
+  const int kMaxStride = 640 + 73;
+  const int kBufSize = kGuard + 64 + kMaxStride * kHeight + kGuard;
+  const uint8_t kCanary = 0xa5;
+
+  align_buffer_page_end(src, kBufSize);
+  align_buffer_page_end(dst_c, kBufSize);
+  align_buffer_page_end(dst_opt, kBufSize);
+  MemRandomize(src, kBufSize);
+
+  for (int width : kWidths) {
+    const int stride = width + 73;
+    for (int dst_off = 0; dst_off < 64; ++dst_off) {
+      const int src_offs[3] = {dst_off, (dst_off + 7) & 63, 0};
+      for (int src_off : src_offs) {
+        memset(dst_c, kCanary, kBufSize);
+        memset(dst_opt, kCanary, kBufSize);
+
+        MaskCpuFlags(disable_cpu_flags_);
+        CopyPlane(src + kGuard + src_off, stride, dst_c + kGuard + dst_off,
+                  stride, width, kHeight);
+        MaskCpuFlags(benchmark_cpu_info_);
+        CopyPlane(src + kGuard + src_off, stride, dst_opt + kGuard + dst_off,
+                  stride, width, kHeight);
+
+        ASSERT_EQ(0, memcmp(dst_c, dst_opt, kBufSize))
+            << "width=" << width << " src_off=" << src_off
+            << " dst_off=" << dst_off;
+      }
+    }
+  }
+
+  free_aligned_buffer_page_end(src);
+  free_aligned_buffer_page_end(dst_c);
+  free_aligned_buffer_page_end(dst_opt);
+}
+
+TEST_F(LibYUVPlanarTest, CopyPlane_16_Alignments) {
+  const int kWidths[] = {1,   15,  31,  32,  33,  63,  64, 65,
+                         127, 128, 129, 255, 256, 257, 321};
+  const int kHeight = 3;
+  const int kGuard = 32;
+  const int kMaxStride = 321 + 37;
+  const int kBufElems = kGuard + 32 + kMaxStride * kHeight + kGuard;
+  const int kBufBytes = kBufElems * 2;
+  const uint8_t kCanary = 0x5a;
+
+  align_buffer_page_end_16(src, kBufElems);
+  align_buffer_page_end_16(dst_c, kBufElems);
+  align_buffer_page_end_16(dst_opt, kBufElems);
+  MemRandomize(reinterpret_cast<uint8_t*>(src), kBufBytes);
+
+  for (int width : kWidths) {
+    const int stride = width + 37;
+    for (int dst_off = 0; dst_off < 32; ++dst_off) {
+      const int src_offs[2] = {dst_off, (dst_off + 3) & 31};
+      for (int src_off : src_offs) {
+        memset(dst_c, kCanary, kBufBytes);
+        memset(dst_opt, kCanary, kBufBytes);
+
+        MaskCpuFlags(disable_cpu_flags_);
+        CopyPlane_16(src + kGuard + src_off, stride, dst_c + kGuard + dst_off,
+                     stride, width, kHeight);
+        MaskCpuFlags(benchmark_cpu_info_);
+        CopyPlane_16(src + kGuard + src_off, stride, dst_opt + kGuard + dst_off,
+                     stride, width, kHeight);
+
+        ASSERT_EQ(0, memcmp(dst_c, dst_opt, kBufBytes))
+            << "width=" << width << " src_off=" << src_off
+            << " dst_off=" << dst_off;
+      }
+    }
+  }
+
+  free_aligned_buffer_page_end_16(src);
+  free_aligned_buffer_page_end_16(dst_c);
+  free_aligned_buffer_page_end_16(dst_opt);
+}
+
+TEST_F(LibYUVPlanarTest, SetPlane_Alignments) {
+  const int kWidths[] = {1,   7,   31,  63,  64,  65,  127, 128, 129,
+                         255, 256, 257, 511, 512, 513, 577, 640};
+  const int kHeight = 3;
+  const int kGuard = 64;
+  const int kMaxStride = 640 + 73;
+  const int kBufSize = kGuard + 64 + kMaxStride * kHeight + kGuard;
+  const uint8_t kCanary = 0xa5;
+  const int kFill = 0x3c;
+
+  align_buffer_page_end(dst_c, kBufSize);
+  align_buffer_page_end(dst_opt, kBufSize);
+
+  for (int width : kWidths) {
+    const int stride = width + 73;
+    for (int dst_off = 0; dst_off < 64; ++dst_off) {
+      memset(dst_c, kCanary, kBufSize);
+      memset(dst_opt, kCanary, kBufSize);
+
+      MaskCpuFlags(disable_cpu_flags_);
+      SetPlane(dst_c + kGuard + dst_off, stride, width, kHeight, kFill);
+      MaskCpuFlags(benchmark_cpu_info_);
+      SetPlane(dst_opt + kGuard + dst_off, stride, width, kHeight, kFill);
+
+      ASSERT_EQ(0, memcmp(dst_c, dst_opt, kBufSize))
+          << "width=" << width << " dst_off=" << dst_off;
+    }
+  }
+
+  free_aligned_buffer_page_end(dst_c);
+  free_aligned_buffer_page_end(dst_opt);
+}
+
+TEST_F(LibYUVPlanarTest, ARGBRect_Alignments) {
+  const int kWidths[] = {1,  2,  3,  4,  15,  16,  17,  31,  32,
+                         33, 63, 64, 65, 127, 128, 129, 145, 192};
+  const int kHeight = 3;
+  const int kGuard = 64;
+  const int kMaxStride = 192 * 4 + 73;
+  const int kBufSize = kGuard + 64 + kMaxStride * kHeight + kGuard;
+  const uint8_t kCanary = 0xa5;
+  const uint32_t kFill = 0x12345678u;
+
+  align_buffer_page_end(dst_c, kBufSize);
+  align_buffer_page_end(dst_opt, kBufSize);
+
+  for (int width : kWidths) {
+    const int stride = width * 4 + 73;
+    for (int dst_off = 0; dst_off < 64; ++dst_off) {
+      memset(dst_c, kCanary, kBufSize);
+      memset(dst_opt, kCanary, kBufSize);
+
+      MaskCpuFlags(disable_cpu_flags_);
+      EXPECT_EQ(0, ARGBRect(dst_c + kGuard + dst_off, stride, 0, 0, width,
+                            kHeight, kFill));
+      MaskCpuFlags(benchmark_cpu_info_);
+      EXPECT_EQ(0, ARGBRect(dst_opt + kGuard + dst_off, stride, 0, 0, width,
+                            kHeight, kFill));
+
+      ASSERT_EQ(0, memcmp(dst_c, dst_opt, kBufSize))
+          << "width=" << width << " dst_off=" << dst_off;
+    }
+  }
+
+  free_aligned_buffer_page_end(dst_c);
+  free_aligned_buffer_page_end(dst_opt);
 }
 
 }  // namespace libyuv

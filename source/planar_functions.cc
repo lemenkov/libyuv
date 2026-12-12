@@ -5623,6 +5623,11 @@ int ARGBRect(uint8_t* dst_argb,
     }
   }
 #endif
+#if defined(HAS_ARGBSETROW_AVX512BW)
+  if (TestCpuFlag(kCpuHasAVX512BW)) {
+    ARGBSetRow = ARGBSetRow_AVX512BW;
+  }
+#endif
 #if defined(HAS_ARGBSETROW_LSX)
   if (TestCpuFlag(kCpuHasLSX)) {
     ARGBSetRow = ARGBSetRow_Any_LSX;

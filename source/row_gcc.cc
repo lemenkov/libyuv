@@ -12207,7 +12207,25 @@ void CopyRow_AVX(const uint8_t* src, uint8_t* dst, int width) {
 LIBYUV_TARGET_AVX512BW
 void CopyRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
   uintptr_t temp;
+  uintptr_t head;
   asm volatile(
+      "test        $0x3f,%1                      \n"
+      "jz          4f                            \n"
+      "cmp         $0x200,%2                     \n"
+      "jl          4f                            \n"
+      "mov         %1,%[head]                    \n"
+      "neg         %[head]                       \n"
+      "and         $0x3f,%[head]                 \n"
+      "mov         $-1,%[temp]                   \n"
+      "bzhi        %[head],%[temp],%[temp]       \n"
+      "kmovq       %[temp],%%k1                  \n"
+      "vmovdqu8    (%0),%%zmm0%{%%k1%}%{z%}      \n"
+      "vmovdqu8    %%zmm0,(%1)%{%%k1%}           \n"
+      "add         %[head],%0                    \n"
+      "add         %[head],%1                    \n"
+      "sub         %k[head],%2                   \n"
+
+      "4:          \n"
       "sub         $0x80,%2                      \n"
       "jl          2f                            \n"
 
@@ -12243,10 +12261,11 @@ void CopyRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
 
       "99:         \n"
       "vzeroupper  \n"
-      : "+r"(src),          // %0
-        "+r"(dst),          // %1
-        "+r"(width),        // %2
-        [temp] "=&r"(temp)  // %[temp]
+      : "+r"(src),           // %0
+        "+r"(dst),           // %1
+        "+r"(width),         // %2
+        [temp] "=&r"(temp),  // %[temp]
+        [head] "=&r"(head)   // %[head]
       :
       : "memory", "cc", "xmm0", "xmm1", "k1");
 }
@@ -12670,8 +12689,24 @@ void SetRow_AVX2(uint8_t* dst, uint8_t v8, int width) {
 LIBYUV_TARGET_AVX512BW
 void SetRow_AVX512BW(uint8_t* dst, uint8_t v8, int width) {
   uintptr_t temp;
+  uintptr_t head;
   asm volatile(
       "vpbroadcastb %k[v8],%%zmm0                \n"
+      "test        $0x3f,%0                      \n"
+      "jz          4f                            \n"
+      "cmp         $0x200,%1                     \n"
+      "jl          4f                            \n"
+      "mov         %0,%[head]                    \n"
+      "neg         %[head]                       \n"
+      "and         $0x3f,%[head]                 \n"
+      "mov         $-1,%[temp]                   \n"
+      "bzhi        %[head],%[temp],%[temp]       \n"
+      "kmovq       %[temp],%%k1                  \n"
+      "vmovdqu8    %%zmm0,(%0)%{%%k1%}           \n"
+      "add         %[head],%0                    \n"
+      "sub         %k[head],%1                   \n"
+
+      "4:          \n"
       "sub         $0x80,%1                      \n"
       "jl          2f                            \n"
 
@@ -12701,10 +12736,11 @@ void SetRow_AVX512BW(uint8_t* dst, uint8_t v8, int width) {
 
       "99:         \n"
       "vzeroupper  \n"
-      : "+r"(dst),          // %0
-        "+r"(width),        // %1
-        [temp] "=&r"(temp)  // %[temp]
-      : [v8] "r"((int)v8)   // %[v8]
+      : "+r"(dst),           // %0
+        "+r"(width),         // %1
+        [temp] "=&r"(temp),  // %[temp]
+        [head] "=&r"(head)   // %[head]
+      : [v8] "r"((int)v8)    // %[v8]
       : "memory", "cc", "xmm0", "k1");
 }
 #endif  // HAS_SETROW_AVX512BW
@@ -12789,6 +12825,84 @@ void ARGBSetRow_AVX2(uint8_t* dst_argb, uint32_t v32, int width) {
       : "memory", "cc", "xmm0");
 }
 #endif  // HAS_ARGBSETROW_AVX2
+
+#ifdef HAS_ARGBSETROW_AVX512BW
+// Fills 'width' 32-bit pixels (4 * width bytes) with v32.
+// When dst_argb is not 64-byte aligned and the row is >= 512 bytes, peels
+// head = 64 - (dst_argb & 63) bytes using k1 so all subsequent 64B stores
+// are aligned. Because head may not be a multiple of 4, rotating v32 right
+// by (head & 3) * 8 bits (equivalently rotating left by (dst_argb & 3) * 8
+// bits) shifts the repeating 4-byte pattern to match the new 64B boundary:
+//   dst & 3 | head & 3 | ror | v32 (0xAARRGGBB) | memory bytes (LE)
+//      0    |    0     |  0  | ARGB             | B G R A
+//      1    |    3     | 24  | RGBA             | A B G R
+//      2    |    2     | 16  | GBAR             | R A B G
+//      3    |    1     |  8  | BARG             | G R A B
+LIBYUV_TARGET_AVX512BW
+void ARGBSetRow_AVX512BW(uint8_t* dst_argb, uint32_t v32, int width) {
+  intptr_t bytes = (intptr_t)width * 4;
+  uintptr_t temp;
+  uintptr_t head;
+  asm volatile(
+      "vpbroadcastd %k[v32],%%zmm0               \n"
+      "test        $0x3f,%0                      \n"
+      "jz          4f                            \n"
+      "cmp         $0x200,%1                     \n"
+      "jl          4f                            \n"
+      "mov         %0,%[head]                    \n"
+      "neg         %[head]                       \n"
+      "and         $0x3f,%[head]                 \n"
+      "mov         $-1,%[temp]                   \n"
+      "bzhi        %[head],%[temp],%[temp]       \n"
+      "kmovq       %[temp],%%k1                  \n"
+      "vmovdqu8    %%zmm0,(%0)%{%%k1%}           \n"
+      "add         %[head],%0                    \n"
+      "sub         %[head],%1                    \n"
+      "and         $0x3,%k[head]                 \n"
+      "jz          4f                            \n"
+      "shl         $0x3,%k[head]                 \n"  // (head & 3) * 8 bits
+      "ror         %b[head],%k[v32]              \n"  // align v32 to new dst
+      "vpbroadcastd %k[v32],%%zmm0               \n"
+
+      "4:          \n"
+      "sub         $0x80,%1                      \n"
+      "jl          2f                            \n"
+
+      LABELALIGN
+      "1:          \n"
+      "vmovdqu8    %%zmm0,(%0)                   \n"
+      "vmovdqu8    %%zmm0,0x40(%0)               \n"
+      "lea         0x80(%0),%0                   \n"
+      "sub         $0x80,%1                      \n"
+      "jge         1b                            \n"
+
+      "2:          \n"
+      "add         $0x80,%1                      \n"
+      "jle         99f                           \n"
+      "cmp         $0x40,%1                      \n"
+      "jl          3f                            \n"
+      "vmovdqu8    %%zmm0,(%0)                   \n"
+      "lea         0x40(%0),%0                   \n"
+      "sub         $0x40,%1                      \n"
+      "jle         99f                           \n"
+
+      "3:          \n"
+      "mov         $-1,%[temp]                   \n"
+      "bzhi        %1,%[temp],%[temp]            \n"
+      "kmovq       %[temp],%%k1                  \n"
+      "vmovdqu8    %%zmm0,(%0)%{%%k1%}           \n"
+
+      "99:         \n"
+      "vzeroupper  \n"
+      : "+r"(dst_argb),      // %0
+        "+r"(bytes),         // %1
+        [v32] "+r"(v32),     // %[v32]
+        [temp] "=&r"(temp),  // %[temp]
+        [head] "=&c"(head)   // %[head]
+      :
+      : "memory", "cc", "xmm0", "k1");
+}
+#endif  // HAS_ARGBSETROW_AVX512BW
 
 #ifdef HAS_COPYROW_16_AVX2
 void CopyRow_16_AVX2(const uint16_t* src, uint16_t* dst, int width) {

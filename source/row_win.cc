@@ -7849,6 +7849,14 @@ void SetRow_AVX2(uint8_t* dst, uint8_t v8, int width) {
 LIBYUV_TARGET_AVX512BW
 void SetRow_AVX512BW(uint8_t* dst, uint8_t v8, int width) {
   const __m512i v = _mm512_set1_epi8((char)v8);
+  uintptr_t misalign = (uintptr_t)dst & 63;
+  if (misalign && width >= 512) {
+    int head = (int)(64 - misalign);
+    __mmask64 k = (__mmask64)((1ULL << head) - 1ULL);
+    _mm512_mask_storeu_epi8(dst, k, v);
+    dst += head;
+    width -= head;
+  }
   while (width >= 128) {
     _mm512_storeu_si512((__m512i*)dst, v);
     _mm512_storeu_si512((__m512i*)(dst + 64), v);
@@ -7909,6 +7917,55 @@ void ARGBSetRow_AVX2(uint8_t* dst_argb, uint32_t v32, int width) {
   _mm256_zeroupper();
 }
 #endif  // HAS_ARGBSETROW_AVX2
+
+#ifdef HAS_ARGBSETROW_AVX512BW
+// Fills 'width' 32-bit pixels (4 * width bytes) with v32.
+// When dst_argb is not 64-byte aligned and the row is >= 512 bytes, peels
+// head = 64 - (dst_argb & 63) bytes using k1 so all subsequent 64B stores
+// are aligned. Because head may not be a multiple of 4, rotating v32 right
+// by (head & 3) * 8 bits (equivalently rotating left by (dst_argb & 3) * 8
+// bits) shifts the repeating 4-byte pattern to match the new 64B boundary:
+//   dst & 3 | head & 3 | ror | v32 (0xAARRGGBB) | memory bytes (LE)
+//      0    |    0     |  0  | ARGB             | B G R A
+//      1    |    3     | 24  | RGBA             | A B G R
+//      2    |    2     | 16  | GBAR             | R A B G
+//      3    |    1     |  8  | BARG             | G R A B
+LIBYUV_TARGET_AVX512BW
+void ARGBSetRow_AVX512BW(uint8_t* dst_argb, uint32_t v32, int width) {
+  intptr_t bytes = (intptr_t)width * 4;
+  __m512i v = _mm512_set1_epi32((int)v32);
+  uintptr_t misalign = (uintptr_t)dst_argb & 63;
+  if (misalign && bytes >= 512) {
+    int head = (int)(64 - misalign);
+    __mmask64 k = (__mmask64)((1ULL << head) - 1ULL);
+    _mm512_mask_storeu_epi8(dst_argb, k, v);
+    dst_argb += head;
+    bytes -= head;
+    int rot = (head & 3) * 8;
+    if (rot) {
+      // Rotate pattern right by (head & 3) bytes to match the aligned dst.
+      v32 = (v32 >> rot) | (v32 << (32 - rot));
+      v = _mm512_set1_epi32((int)v32);
+    }
+  }
+  while (bytes >= 128) {
+    _mm512_storeu_si512((__m512i*)dst_argb, v);
+    _mm512_storeu_si512((__m512i*)(dst_argb + 64), v);
+    dst_argb += 128;
+    bytes -= 128;
+  }
+  if (bytes >= 64) {
+    _mm512_storeu_si512((__m512i*)dst_argb, v);
+    dst_argb += 64;
+    bytes -= 64;
+  }
+  if (bytes > 0) {
+    __mmask64 k = (__mmask64)((1ULL << bytes) - 1ULL);
+    _mm512_mask_storeu_epi8(dst_argb, k, v);
+  }
+  _mm256_zeroupper();
+}
+#endif  // HAS_ARGBSETROW_AVX512BW
 
 #ifdef HAS_COPYROW_16_AVX2
 LIBYUV_TARGET_AVX2
@@ -9812,6 +9869,16 @@ void Convert16To8Row_AVX512BW(const uint16_t* src_y,
 #ifdef HAS_COPYROW_AVX512BW
 LIBYUV_TARGET_AVX512BW
 void CopyRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
+  uintptr_t misalign = (uintptr_t)dst & 63;
+  if (misalign && width >= 512) {
+    int head = (int)(64 - misalign);
+    __mmask64 k = (__mmask64)((1ULL << head) - 1ULL);
+    __m512i z0 = _mm512_maskz_loadu_epi8(k, src);
+    _mm512_mask_storeu_epi8(dst, k, z0);
+    src += head;
+    dst += head;
+    width -= head;
+  }
   while (width >= 128) {
     __m512i z0 = _mm512_loadu_si512((const __m512i*)src);
     __m512i z1 = _mm512_loadu_si512((const __m512i*)(src + 64));

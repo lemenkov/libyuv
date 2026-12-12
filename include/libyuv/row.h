@@ -545,6 +545,7 @@ extern "C" {
 #define HAS_I422TOUYVYROW_AVX512BW
 #define HAS_I422TOYUY2ROW_AVX512BW
 #define HAS_SETROW_AVX512BW
+#define HAS_ARGBSETROW_AVX512BW
 #define HAS_YUY2TONVUVROW_AVX512BW
 #define HAS_ARGBMIRRORROW_AVX512BW
 #define HAS_MIRRORROW_AVX512VBMI
@@ -726,6 +727,7 @@ extern "C" {
 #define HAS_I422TOUYVYROW_AVX512BW
 #define HAS_I422TOYUY2ROW_AVX512BW
 #define HAS_SETROW_AVX512BW
+#define HAS_ARGBSETROW_AVX512BW
 #define HAS_YUY2TONVUVROW_AVX512BW
 #define HAS_ARGBMIRRORROW_AVX512BW
 #define HAS_MIRRORROW_AVX512VBMI
@@ -6527,6 +6529,7 @@ void SetRow_Any_LASX(uint8_t* dst_ptr, uint8_t v32, int width);
 void ARGBSetRow_C(uint8_t* dst_argb, uint32_t v32, int width);
 void ARGBSetRow_SSE2(uint8_t* dst_argb, uint32_t v32, int width);
 void ARGBSetRow_AVX2(uint8_t* dst_argb, uint32_t v32, int width);
+void ARGBSetRow_AVX512BW(uint8_t* dst_argb, uint32_t v32, int width);
 void ARGBSetRow_NEON(uint8_t* dst, uint32_t v32, int width);
 void ARGBSetRow_RVV(uint8_t* dst_argb, uint32_t v32, int width);
 void ARGBSetRow_Any_AVX2(uint8_t* dst_ptr, uint32_t v32, int width);
