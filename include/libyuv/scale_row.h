@@ -67,12 +67,17 @@ extern "C" {
      defined(GCC_HAS_AVX2))
 #define HAS_SCALEADDROW_AVX2
 #define HAS_SCALEADDROW_16_AVX2
+#define HAS_SCALEADDCOLS1_AVX2
+#define HAS_SCALEADDCOLS2_AVX2
 #define HAS_SCALEARGBCOLS_AVX2
 #define HAS_SCALEARGBCOLSUP2_AVX2
 #define HAS_SCALEARGBFILTERCOLS_AVX2
 #define HAS_SCALEARGBROWDOWN2_AVX2
 #define HAS_SCALEARGBROWDOWNEVEN_AVX2
+#define HAS_SCALECOLS_AVX2
+#define HAS_SCALECOLS_16_AVX2
 #define HAS_SCALECOLSUP2_AVX2
+#define HAS_SCALECOLSUP2_16_AVX2
 #define HAS_SCALEFILTERCOLS_AVX2
 #define HAS_SCALEFILTERCOLS_16_AVX2
 #define HAS_SCALEROWDOWN2_16_AVX2
@@ -975,6 +980,18 @@ void ScaleAddRow_16_Any_SSE2(const uint16_t* src_ptr,
 void ScaleAddRow_16_Any_AVX2(const uint16_t* src_ptr,
                              uint32_t* dst_ptr,
                              int src_width);
+void ScaleAddCols1_AVX2(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols2_AVX2(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
 void ScaleAddCols1_AVX512BW(int dst_width,
                             int boxheight,
                             int x,
@@ -1028,11 +1045,26 @@ void ScaleUVFilterCols_AVX512BW(uint8_t* dst_uv,
                                 int dst_width,
                                 int x,
                                 int dx);
+void ScaleCols_AVX2(uint8_t* dst_ptr,
+                    const uint8_t* src_ptr,
+                    int dst_width,
+                    int x,
+                    int dx);
+void ScaleCols_16_AVX2(uint16_t* dst_ptr,
+                       const uint16_t* src_ptr,
+                       int dst_width,
+                       int x,
+                       int dx);
 void ScaleColsUp2_AVX2(uint8_t* dst_ptr,
                        const uint8_t* src_ptr,
                        int dst_width,
                        int x,
                        int dx);
+void ScaleColsUp2_16_AVX2(uint16_t* dst_ptr,
+                          const uint16_t* src_ptr,
+                          int dst_width,
+                          int x,
+                          int dx);
 float ScaleMaxSamples_AVX2(const float* src,
                            float* dst,
                            float scale,

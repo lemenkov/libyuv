@@ -1231,21 +1231,6 @@ static void ScaleAddCols2_C(int dst_width,
   }
 }
 
-static void ScaleAddCols0_C(int dst_width,
-                            int boxheight,
-                            int x,
-                            int dx,
-                            const uint16_t* src_ptr,
-                            uint8_t* dst_ptr) {
-  int scaleval = 65536 / boxheight;
-  int i;
-  (void)dx;
-  src_ptr += (x >> 16);
-  for (i = 0; i < dst_width; ++i) {
-    *dst_ptr++ = (uint8_t)(src_ptr[i] * scaleval >> 16);
-  }
-}
-
 static void ScaleAddCols1_C(int dst_width,
                             int boxheight,
                             int x,
@@ -1298,8 +1283,7 @@ static int ScalePlaneBox(int src_width,
     uint32_t* row32 = (uint32_t*)(row16 + row16_size);
     void (*ScaleAddCols)(int dst_width, int boxheight, int x, int dx,
                          const uint16_t* src_ptr, uint8_t* dst_ptr) =
-        (dx & 0xffff) ? ScaleAddCols2_C
-                      : ((dx != 0x10000) ? ScaleAddCols1_C : ScaleAddCols0_C);
+        (dx & 0xffff) ? ScaleAddCols2_C : ScaleAddCols1_C;
     void (*ScaleAddRow)(const uint8_t* src_ptr, uint16_t* dst_ptr,
                         int src_width) = ScaleAddRow_C;
 #if defined(HAS_SCALEADDROW_SSE2)
@@ -1323,9 +1307,18 @@ static int ScalePlaneBox(int src_width,
       ScaleAddRow = ScaleAddRow_AVX512BW;
     }
 #endif
+#if defined(HAS_SCALEADDCOLS1_AVX2)
+    if (TestCpuFlag(kCpuHasAVX2) && dx > 0 && !(dx & 0xffff)) {
+      ScaleAddCols = ScaleAddCols1_AVX2;
+    }
+#endif
+#if defined(HAS_SCALEADDCOLS2_AVX2)
+    if (TestCpuFlag(kCpuHasAVX2) && dx > 0 && (dx & 0xffff)) {
+      ScaleAddCols = ScaleAddCols2_AVX2;
+    }
+#endif
 #if defined(HAS_SCALEADDCOLS1_AVX512BW)
-    if (TestCpuFlag(kCpuHasAVX512BW) && dx > 0 && !(dx & 0xffff) &&
-        dx != 0x10000) {
+    if (TestCpuFlag(kCpuHasAVX512BW) && dx > 0 && !(dx & 0xffff)) {
       ScaleAddCols = ScaleAddCols1_AVX512BW;
     }
 #endif
@@ -2097,10 +2090,15 @@ static int ScalePlaneBilinearUp(int src_width,
     ScaleFilterCols = ScaleFilterCols_WASMSIMD;
   }
 #endif
+#if defined(HAS_SCALECOLS_AVX2)
+  if (!filtering && TestCpuFlag(kCpuHasAVX2) && src_width < 32768) {
+    ScaleFilterCols = ScaleCols_AVX2;
+  }
+#endif
   if (!filtering && src_width * 2 == dst_width && x < 0x8000) {
     ScaleFilterCols = ScaleColsUp2_C;
 #if defined(HAS_SCALECOLSUP2_AVX2)
-    if (TestCpuFlag(kCpuHasAVX2) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasAVX2)) {
       ScaleFilterCols = ScaleColsUp2_AVX2;
     }
 #endif
@@ -2620,8 +2618,18 @@ static int ScalePlaneBilinearUp_16_Depth(int src_width,
   }
 #endif
 
+#if defined(HAS_SCALECOLS_16_AVX2)
+  if (!filtering && TestCpuFlag(kCpuHasAVX2) && src_width < 32768) {
+    ScaleFilterCols = ScaleCols_16_AVX2;
+  }
+#endif
   if (!filtering && src_width * 2 == dst_width && x < 0x8000) {
     ScaleFilterCols = ScaleColsUp2_16_C;
+#if defined(HAS_SCALECOLSUP2_16_AVX2)
+    if (TestCpuFlag(kCpuHasAVX2)) {
+      ScaleFilterCols = ScaleColsUp2_16_AVX2;
+    }
+#endif
   }
 
   uint32_t uy = y;
@@ -2767,10 +2775,15 @@ static void ScalePlaneSimple(int src_width,
              &dx, &dy);
   src_width = Abs(src_width);
 
+#if defined(HAS_SCALECOLS_AVX2)
+  if (TestCpuFlag(kCpuHasAVX2) && src_width < 32768) {
+    ScaleCols = ScaleCols_AVX2;
+  }
+#endif
   if (src_width * 2 == dst_width && x < 0x8000) {
     ScaleCols = ScaleColsUp2_C;
 #if defined(HAS_SCALECOLSUP2_AVX2)
-    if (TestCpuFlag(kCpuHasAVX2) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasAVX2)) {
       ScaleCols = ScaleColsUp2_AVX2;
     }
 #endif
@@ -2805,8 +2818,18 @@ static void ScalePlaneSimple_16(int src_width,
              &dx, &dy);
   src_width = Abs(src_width);
 
+#if defined(HAS_SCALECOLS_16_AVX2)
+  if (TestCpuFlag(kCpuHasAVX2) && src_width < 32768) {
+    ScaleCols = ScaleCols_16_AVX2;
+  }
+#endif
   if (src_width * 2 == dst_width && x < 0x8000) {
     ScaleCols = ScaleColsUp2_16_C;
+#if defined(HAS_SCALECOLSUP2_16_AVX2)
+    if (TestCpuFlag(kCpuHasAVX2)) {
+      ScaleCols = ScaleColsUp2_16_AVX2;
+    }
+#endif
   }
 
   uint32_t uy = y;

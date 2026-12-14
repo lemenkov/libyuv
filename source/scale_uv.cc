@@ -2053,6 +2053,27 @@ static int ScaleUVBilinearDown_16(int src_width,
 
 // Scale UV up with bilinear interpolation.
 #if HAS_SCALEUVBILINEARUP
+#if defined(HAS_SCALECOLS_16_AVX2)
+static void ScaleUVCols_Via16_AVX2(uint8_t* dst_uv,
+                                   const uint8_t* src_uv,
+                                   int dst_width,
+                                   int x,
+                                   int dx) {
+  ScaleCols_16_AVX2((uint16_t*)dst_uv, (const uint16_t*)src_uv, dst_width, x,
+                    dx);
+}
+#endif
+#if defined(HAS_SCALECOLSUP2_16_AVX2)
+static void ScaleUVColsUp2_Via16_AVX2(uint8_t* dst_uv,
+                                      const uint8_t* src_uv,
+                                      int dst_width,
+                                      int x,
+                                      int dx) {
+  ScaleColsUp2_16_AVX2((uint16_t*)dst_uv, (const uint16_t*)src_uv, dst_width, x,
+                       dx);
+}
+#endif
+
 static int ScaleUVBilinearUp(int src_width,
                              int src_height,
                              int dst_width,
@@ -2187,8 +2208,20 @@ static int ScaleUVBilinearUp(int src_width,
     ScaleUVFilterCols = ScaleUVFilterCols_WASMSIMD;
   }
 #endif
+#if defined(HAS_SCALECOLS_16_AVX2)
+  if (!filtering && TestCpuFlag(kCpuHasAVX2) && src_width < 32768 &&
+      (((uintptr_t)src_uv | (uintptr_t)src_stride) & 1) == 0) {
+    ScaleUVFilterCols = ScaleUVCols_Via16_AVX2;
+  }
+#endif
   if (!filtering && src_width * 2 == dst_width && x < 0x8000) {
     ScaleUVFilterCols = ScaleUVColsUp2_C;
+#if defined(HAS_SCALECOLSUP2_16_AVX2)
+    if (TestCpuFlag(kCpuHasAVX2) &&
+        (((uintptr_t)src_uv | (uintptr_t)src_stride) & 1) == 0) {
+      ScaleUVFilterCols = ScaleUVColsUp2_Via16_AVX2;
+    }
+#endif
   }
 
   if (uy > max_y) {
@@ -2824,8 +2857,27 @@ static void ScaleUVSimple(int src_width,
   const int64_t max_y = (int64_t)(src_height - 1) << 16;
   void (*ScaleUVCols)(uint8_t* dst_uv, const uint8_t* src_uv, int dst_width,
                       int x, int dx) = ScaleUVCols_C;
+#if defined(HAS_SCALECOLS_16_AVX2) || defined(HAS_SCALECOLSUP2_16_AVX2)
+  // An 8-bit UV pixel is 2 bytes, identical to uint16_t for point sampling
+  // when pointers and strides are 2-byte aligned.
+  const int aligned_uv = (((uintptr_t)src_uv | (uintptr_t)dst_uv |
+                           (uintptr_t)src_stride | (uintptr_t)dst_stride) &
+                          1) == 0;
+#endif
+#if defined(HAS_SCALECOLS_16_AVX2)
+  if (aligned_uv && TestCpuFlag(kCpuHasAVX2) && src_width < 32768) {
+    ScaleUVCols = ScaleUVCols_Via16_AVX2;
+  }
+#else
+  (void)src_width;
+#endif
   if (dx == 0x8000 && x < 0x8000) {
     ScaleUVCols = ScaleUVColsUp2_C;
+#if defined(HAS_SCALECOLSUP2_16_AVX2)
+    if (aligned_uv && TestCpuFlag(kCpuHasAVX2)) {
+      ScaleUVCols = ScaleUVColsUp2_Via16_AVX2;
+    }
+#endif
   }
 
   int64_t y64 = y;

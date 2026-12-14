@@ -1199,4 +1199,257 @@ TEST_F(LibYUVScaleTest, ScalePlaneDown2_Exact) {
   }
 }
 
+TEST_F(LibYUVScaleTest, ScalePlaneBox_AddCols_Exact) {
+  // Exercise integer-dx (ScaleAddCols1: bw=2..25) and fractional-dx
+  // (ScaleAddCols2: minbw=1..9) across tail widths, guard-page boundaries,
+  // extreme 0xff pixels at bw*bh=255, and both AVX2-only and full CPU flags.
+  const int kDstWidths[] = {1,  2,  3,  4,  5,  7,  8,  9, 15,
+                            16, 17, 31, 32, 33, 63, 64, 65};
+  const int kSavedFlags = MaskCpuFlags(-1);
+  int test_flags[2] = {kSavedFlags, kSavedFlags};
+  int num_flag_sets = 1;
+  if ((kSavedFlags & kCpuHasX86) && (kSavedFlags & kCpuHasAVX512BW)) {
+    test_flags[1] = kSavedFlags & ~kCpuHasAVX512BW;
+    num_flag_sets = 2;
+  }
+
+  // Integer boxwidths: bw = 2, 3, 4, 5, 6, 7, 8, 9, 17, 25 (with sh=6, dh=2
+  // so dy=3.0 triggers ScalePlaneBox even when bw=2).
+  const int kIntBoxWidths[] = {2, 3, 4, 5, 6, 7, 8, 9, 17, 25};
+  for (int bw : kIntBoxWidths) {
+    const int kSrcH = 6;
+    const int kDstH = 2;
+    for (int dw : kDstWidths) {
+      int sw = dw * bw;
+      if (sw > 32768) {
+        continue;
+      }
+      align_buffer_page_end(src, sw * kSrcH);
+      align_buffer_page_end(dst_c, dw * kDstH);
+      align_buffer_page_end(dst_opt, dw * kDstH);
+      for (int i = 0; i < sw * kSrcH; ++i) {
+        src[i] = static_cast<uint8_t>((i * 131u + 29u) & 0xffu);
+      }
+      MaskCpuFlags(1);
+      ScalePlane(src, sw, sw, kSrcH, dst_c, dw, dw, kDstH, kFilterBox);
+      for (int fi = 0; fi < num_flag_sets; ++fi) {
+        MaskCpuFlags(test_flags[fi]);
+        ScalePlane(src, sw, sw, kSrcH, dst_opt, dw, dw, kDstH, kFilterBox);
+        MaskCpuFlags(kSavedFlags);
+        for (int i = 0; i < dw * kDstH; ++i) {
+          ASSERT_EQ(dst_c[i], dst_opt[i])
+              << "Box1 bw=" << bw << " dw=" << dw << " fi=" << fi << " i=" << i;
+        }
+      }
+      free_aligned_buffer_page_end(dst_opt);
+      free_aligned_buffer_page_end(dst_c);
+      free_aligned_buffer_page_end(src);
+    }
+  }
+
+  // Boundary check for bw=3, bh=85 (3 * 85 = 255 -> max sum 65025 <= 65535).
+  {
+    const int dw = 37;
+    const int sw = dw * 3;
+    const int sh = 85;
+    const int dh = 1;
+    align_buffer_page_end(src, sw * sh);
+    align_buffer_page_end(dst_c, dw * dh);
+    align_buffer_page_end(dst_opt, dw * dh);
+    memset(src, 0xff, sw * sh);
+    for (int i = 0; i < sw; ++i) {
+      src[i] = static_cast<uint8_t>(i & 0xffu);
+    }
+    MaskCpuFlags(1);
+    ScalePlane(src, sw, sw, sh, dst_c, dw, dw, dh, kFilterBox);
+    for (int fi = 0; fi < num_flag_sets; ++fi) {
+      MaskCpuFlags(test_flags[fi]);
+      ScalePlane(src, sw, sw, sh, dst_opt, dw, dw, dh, kFilterBox);
+      MaskCpuFlags(kSavedFlags);
+      for (int i = 0; i < dw; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "Box1 bw=3 bh=85 fi=" << fi << " i=" << i;
+      }
+    }
+    free_aligned_buffer_page_end(dst_opt);
+    free_aligned_buffer_page_end(dst_c);
+    free_aligned_buffer_page_end(src);
+  }
+
+  // Fractional boxwidths: minbw = 1, 2, 3, 4, 5, 6, 7, 8, 9.
+  const int kMinBoxWidths[] = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+  for (int minbw : kMinBoxWidths) {
+    const int kSrcH = 7;
+    const int kDstH = 2;
+    for (int dw : kDstWidths) {
+      if (dw < 2) {
+        continue;
+      }
+      int sw = dw * minbw + dw / 2 + 1;
+      if (sw <= dw * 2 && kSrcH <= kDstH * 2) {
+        continue;
+      }
+      align_buffer_page_end(src, sw * kSrcH);
+      align_buffer_page_end(dst_c, dw * kDstH);
+      align_buffer_page_end(dst_opt, dw * kDstH);
+      for (int i = 0; i < sw * kSrcH; ++i) {
+        src[i] = static_cast<uint8_t>((i * 197u + 43u) & 0xffu);
+      }
+      MaskCpuFlags(1);
+      ScalePlane(src, sw, sw, kSrcH, dst_c, dw, dw, kDstH, kFilterBox);
+      for (int fi = 0; fi < num_flag_sets; ++fi) {
+        MaskCpuFlags(test_flags[fi]);
+        ScalePlane(src, sw, sw, kSrcH, dst_opt, dw, dw, kDstH, kFilterBox);
+        MaskCpuFlags(kSavedFlags);
+        for (int i = 0; i < dw * kDstH; ++i) {
+          ASSERT_EQ(dst_c[i], dst_opt[i])
+              << "Box2 minbw=" << minbw << " sw=" << sw << " dw=" << dw
+              << " fi=" << fi << " i=" << i;
+        }
+      }
+      free_aligned_buffer_page_end(dst_opt);
+      free_aligned_buffer_page_end(dst_c);
+      free_aligned_buffer_page_end(src);
+    }
+  }
+}
+
+TEST_F(LibYUVScaleTest, ScaleColsNone_Exact) {
+  // Exercise ScaleCols, ScaleCols_16, ScaleColsUp2, ScaleColsUp2_16,
+  // UVScale (2-byte aligned and odd-aligned), and ARGBScale with kFilterNone
+  // across upscale, 2x Up2, 1.5x/2.25x/3x/5x/6.5x/8x downscale, and mirror.
+  const int kDstWidths[] = {1,  2,  3,  4,  5,  7,  8,  9, 15,
+                            16, 17, 31, 32, 33, 63, 64, 65};
+  // Pairs of (num, den) for src_width = max(1, (dw * num + den - 1) / den).
+  const int kRatios[][2] = {
+      {1, 2},   // Up2 when dw is even
+      {2, 3},   // 0.67x upscale (dx <= 1.0)
+      {3, 2},   // 1.5x downscale (dx <= 2.0)
+      {9, 4},   // 2.25x downscale (dx <= 2.333)
+      {3, 1},   // 3.0x downscale (dx <= 5.0 / 7.0)
+      {5, 1},   // 5.0x downscale
+      {13, 2},  // 6.5x downscale
+      {8, 1},   // 8.0x downscale (fallback > 7.0)
+  };
+  const int kSrcH = 4;
+  const int kDstH = 3;
+  const int kSavedFlags = MaskCpuFlags(-1);
+
+  for (size_t ri = 0; ri < sizeof(kRatios) / sizeof(kRatios[0]); ++ri) {
+    int num = kRatios[ri][0];
+    int den = kRatios[ri][1];
+    for (int dw : kDstWidths) {
+      int sw = (num == 1 && den == 2 && (dw & 1) == 0)
+                   ? (dw / 2)
+                   : ((dw * num + den - 1) / den);
+      if (sw < 1) {
+        sw = 1;
+      }
+
+      // 8-bit ScalePlane kFilterNone
+      {
+        align_buffer_page_end(src, sw * kSrcH);
+        align_buffer_page_end(dst_c, dw * kDstH);
+        align_buffer_page_end(dst_opt, dw * kDstH);
+        for (int i = 0; i < sw * kSrcH; ++i) {
+          src[i] = static_cast<uint8_t>((i * 113u + 7u) & 0xffu);
+        }
+        MaskCpuFlags(1);
+        ScalePlane(src, sw, sw, kSrcH, dst_c, dw, dw, kDstH, kFilterNone);
+        MaskCpuFlags(kSavedFlags);
+        ScalePlane(src, sw, sw, kSrcH, dst_opt, dw, dw, kDstH, kFilterNone);
+        for (int i = 0; i < dw * kDstH; ++i) {
+          ASSERT_EQ(dst_c[i], dst_opt[i]) << "Plane8 ri=" << ri << " sw=" << sw
+                                          << " dw=" << dw << " i=" << i;
+        }
+        free_aligned_buffer_page_end(dst_opt);
+        free_aligned_buffer_page_end(dst_c);
+        free_aligned_buffer_page_end(src);
+      }
+
+      // 16-bit ScalePlane_16 kFilterNone
+      {
+        align_buffer_page_end(src_b, sw * kSrcH * 2);
+        align_buffer_page_end(dst_c_b, dw * kDstH * 2);
+        align_buffer_page_end(dst_opt_b, dw * kDstH * 2);
+        uint16_t* src = reinterpret_cast<uint16_t*>(src_b);
+        uint16_t* dst_c = reinterpret_cast<uint16_t*>(dst_c_b);
+        uint16_t* dst_opt = reinterpret_cast<uint16_t*>(dst_opt_b);
+        for (int i = 0; i < sw * kSrcH; ++i) {
+          src[i] = static_cast<uint16_t>((i * 65521u + 13u) & 0xffffu);
+        }
+        MaskCpuFlags(1);
+        ScalePlane_16(src, sw, sw, kSrcH, dst_c, dw, dw, kDstH, kFilterNone);
+        MaskCpuFlags(kSavedFlags);
+        ScalePlane_16(src, sw, sw, kSrcH, dst_opt, dw, dw, kDstH, kFilterNone);
+        for (int i = 0; i < dw * kDstH; ++i) {
+          ASSERT_EQ(dst_c[i], dst_opt[i]) << "Plane16 ri=" << ri << " sw=" << sw
+                                          << " dw=" << dw << " i=" << i;
+        }
+        free_aligned_buffer_page_end(dst_opt_b);
+        free_aligned_buffer_page_end(dst_c_b);
+        free_aligned_buffer_page_end(src_b);
+      }
+
+      // 8-bit UVScale kFilterNone (both 2-byte aligned and +1 odd-aligned)
+      for (int off = 0; off <= 1; ++off) {
+        int s_stride = sw * 2 + off;
+        int d_stride = dw * 2 + off;
+        align_buffer_page_end(src, s_stride * kSrcH + off);
+        align_buffer_page_end(dst_c, d_stride * kDstH + off);
+        align_buffer_page_end(dst_opt, d_stride * kDstH + off);
+        memset(dst_c, 0xaa, d_stride * kDstH + off);
+        memset(dst_opt, 0xaa, d_stride * kDstH + off);
+        for (int i = 0; i < s_stride * kSrcH + off; ++i) {
+          src[i] = static_cast<uint8_t>((i * 151u + 31u) & 0xffu);
+        }
+        MaskCpuFlags(1);
+        UVScale(src + off, s_stride, sw, kSrcH, dst_c + off, d_stride, dw,
+                kDstH, kFilterNone);
+        MaskCpuFlags(kSavedFlags);
+        UVScale(src + off, s_stride, sw, kSrcH, dst_opt + off, d_stride, dw,
+                kDstH, kFilterNone);
+        for (int r = 0; r < kDstH; ++r) {
+          for (int c = 0; c < dw * 2; ++c) {
+            ASSERT_EQ(dst_c[off + r * d_stride + c],
+                      dst_opt[off + r * d_stride + c])
+                << "UV8 off=" << off << " ri=" << ri << " sw=" << sw
+                << " dw=" << dw << " r=" << r << " c=" << c;
+          }
+        }
+        free_aligned_buffer_page_end(dst_opt);
+        free_aligned_buffer_page_end(dst_c);
+        free_aligned_buffer_page_end(src);
+      }
+
+      // ARGBScale kFilterNone (including horizontal mirror when dw == 33)
+      for (int sign : {1, -1}) {
+        if (sign < 0 && dw != 33) {
+          continue;
+        }
+        align_buffer_page_end(src, sw * kSrcH * 4);
+        align_buffer_page_end(dst_c, dw * kDstH * 4);
+        align_buffer_page_end(dst_opt, dw * kDstH * 4);
+        for (int i = 0; i < sw * kSrcH * 4; ++i) {
+          src[i] = static_cast<uint8_t>((i * 173u + 19u) & 0xffu);
+        }
+        MaskCpuFlags(1);
+        ARGBScale(src, sw * 4, sw * sign, kSrcH, dst_c, dw * 4, dw, kDstH,
+                  kFilterNone);
+        MaskCpuFlags(kSavedFlags);
+        ARGBScale(src, sw * 4, sw * sign, kSrcH, dst_opt, dw * 4, dw, kDstH,
+                  kFilterNone);
+        for (int i = 0; i < dw * kDstH * 4; ++i) {
+          ASSERT_EQ(dst_c[i], dst_opt[i])
+              << "ARGB sign=" << sign << " ri=" << ri << " sw=" << sw
+              << " dw=" << dw << " i=" << i;
+        }
+        free_aligned_buffer_page_end(dst_opt);
+        free_aligned_buffer_page_end(dst_c);
+        free_aligned_buffer_page_end(src);
+      }
+    }
+  }
+}
+
 }  // namespace libyuv
