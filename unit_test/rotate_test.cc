@@ -23,6 +23,16 @@
 #include "libyuv/rotate_row.h"
 #endif
 
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#define MSAN_POISON(ptr, size) __msan_allocated_memory(ptr, size)
+#endif
+#endif
+#ifndef MSAN_POISON
+#define MSAN_POISON(ptr, size)
+#endif
+
 namespace libyuv {
 
 #define SUBSAMPLE(v, a) ((((v) + (a) - 1)) / (a))
@@ -1297,6 +1307,71 @@ TEST_F(LibYUVRotateTest, RotatePlane180_Width32) {
     free_aligned_buffer_page_end(src);
     free_aligned_buffer_page_end(dst_c);
     free_aligned_buffer_page_end(dst_opt);
+  }
+}
+
+// Pure byte-movement rotation must not trigger MSan on uninitialized source
+// buffers (e.g. via outlined SIMD helper calls with `noundef` vector args).
+TEST_F(LibYUVRotateTest, Rotate_Uninit_MSan) {
+  struct Size {
+    int w;
+    int h;
+  };
+  const Size kSizes[] = {{64, 64}, {62, 30}, {63, 31}, {640, 480}};
+  const RotationMode kModes[] = {kRotate90, kRotate180, kRotate270};
+  MaskCpuFlags(benchmark_cpu_info_);
+  for (const Size& sz : kSizes) {
+    const int w = sz.w;
+    const int h = sz.h;
+    const int hw = (w + 1) / 2;
+    const int hh = (h + 1) / 2;
+    const int y_size = w * h;
+    const int uv_size = hw * hh;
+    align_buffer_page_end(src_y, y_size);
+    align_buffer_page_end(src_u, uv_size);
+    align_buffer_page_end(src_v, uv_size);
+    align_buffer_page_end(src_uv, uv_size * 2);
+    align_buffer_page_end(dst_y, y_size);
+    align_buffer_page_end(dst_u, uv_size);
+    align_buffer_page_end(dst_v, uv_size);
+    memset(src_y, 0, y_size);
+    memset(src_u, 0, uv_size);
+    memset(src_v, 0, uv_size);
+    memset(src_uv, 0, uv_size * 2);
+    MSAN_POISON(src_y, y_size);
+    MSAN_POISON(src_u, uv_size);
+    MSAN_POISON(src_v, uv_size);
+    MSAN_POISON(src_uv, uv_size * 2);
+    for (RotationMode mode : kModes) {
+      const int dw = (mode == kRotate180) ? w : h;
+      const int dhw = (mode == kRotate180) ? hw : hh;
+      EXPECT_EQ(0, RotatePlane(src_y, w, dst_y, dw, w, h, mode));
+      EXPECT_EQ(0, I420Rotate(src_y, w, src_u, hw, src_v, hw, dst_y, dw, dst_u,
+                              dhw, dst_v, dhw, w, h, mode));
+      EXPECT_EQ(0, NV12ToI420Rotate(src_y, w, src_uv, hw * 2, dst_y, dw, dst_u,
+                                    dhw, dst_v, dhw, w, h, mode));
+    }
+    free_aligned_buffer_page_end(src_y);
+    free_aligned_buffer_page_end(src_u);
+    free_aligned_buffer_page_end(src_v);
+    free_aligned_buffer_page_end(src_uv);
+    free_aligned_buffer_page_end(dst_y);
+    free_aligned_buffer_page_end(dst_u);
+    free_aligned_buffer_page_end(dst_v);
+  }
+
+  const Size kSizes16[] = {{64, 64}, {35, 35}};
+  for (const Size& sz : kSizes16) {
+    const int w = sz.w;
+    const int h = sz.h;
+    align_buffer_page_end_16(src16, w * h);
+    align_buffer_page_end_16(dst16, w * h);
+    memset(src16, 0, w * h * 2);
+    MSAN_POISON(src16, w * h * 2);
+    EXPECT_EQ(0, RotatePlane_16(src16, w, dst16, h, w, h, kRotate90));
+    EXPECT_EQ(0, RotatePlane_16(src16, w, dst16, h, w, h, kRotate270));
+    free_aligned_buffer_page_end_16(src16);
+    free_aligned_buffer_page_end_16(dst16);
   }
 }
 

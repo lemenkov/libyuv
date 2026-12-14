@@ -52,8 +52,8 @@ void TransposePlane(const uint8_t* src,
   void (*TransposeWxH_fn)(const uint8_t* src, int src_stride, uint8_t* dst,
                           int dst_stride, int width, int height) = NULL;
 #endif
-#if defined(HAS_TRANSPOSEWX16_AVX2) || defined(HAS_TRANSPOSEWX16_AVX512BW) || \
-    defined(HAS_TRANSPOSEWX16_LASX) || defined(HAS_TRANSPOSEWX16_WASMSIMD)
+#if defined(HAS_TRANSPOSEWX16_AVX2) || defined(HAS_TRANSPOSEWX16_LASX) || \
+    defined(HAS_TRANSPOSEWX16_WASMSIMD)
   void (*TransposeWx16)(const uint8_t* src, int src_stride, uint8_t* dst,
                         int dst_stride, int width) = NULL;
 #elif defined(HAS_TRANSPOSEWX16_NEON)
@@ -118,11 +118,6 @@ void TransposePlane(const uint8_t* src,
     }
   }
 #endif
-#if defined(HAS_TRANSPOSEWX16_AVX512BW)
-  if (TestCpuFlag(kCpuHasAVX512BW)) {
-    TransposeWx16 = TransposeWx16_AVX512BW;
-  }
-#endif
 #if defined(HAS_TRANSPOSEWXH_ACEV1)
   if (TestCpuFlag(kCpuHasACEV1)) {
     TransposeWxH_fn = TransposeWxH_ACEV1;
@@ -176,9 +171,8 @@ void TransposePlane(const uint8_t* src,
     return;
   }
 #endif
-#if defined(HAS_TRANSPOSEWX16_AVX2) || defined(HAS_TRANSPOSEWX16_AVX512BW) || \
-    defined(HAS_TRANSPOSEWX16_LASX) || defined(HAS_TRANSPOSEWX16_NEON) ||     \
-    defined(HAS_TRANSPOSEWX16_WASMSIMD)
+#if defined(HAS_TRANSPOSEWX16_AVX2) || defined(HAS_TRANSPOSEWX16_LASX) || \
+    defined(HAS_TRANSPOSEWX16_NEON) || defined(HAS_TRANSPOSEWX16_WASMSIMD)
   // Work across the source in 16x16 tiles
   if (TransposeWx16) {
     while (i >= 16) {
@@ -444,9 +438,8 @@ void SplitTransposeUV(const uint8_t* src,
                             int dst_stride_a, uint8_t* dst_b, int dst_stride_b,
                             int width, int height) = NULL;
 #endif
-#if defined(HAS_TRANSPOSEUVWX16_AVX2) ||     \
-    defined(HAS_TRANSPOSEUVWX16_AVX512BW) || \
-    defined(HAS_TRANSPOSEUVWX16_LASX) || defined(HAS_TRANSPOSEUVWX16_WASMSIMD)
+#if defined(HAS_TRANSPOSEUVWX16_AVX2) || defined(HAS_TRANSPOSEUVWX16_LASX) || \
+    defined(HAS_TRANSPOSEUVWX16_WASMSIMD)
   void (*TransposeUVWx16)(const uint8_t* src, int src_stride, uint8_t* dst_a,
                           int dst_stride_a, uint8_t* dst_b, int dst_stride_b,
                           int width) = NULL;
@@ -526,11 +519,6 @@ void SplitTransposeUV(const uint8_t* src,
     }
   }
 #endif
-#if defined(HAS_TRANSPOSEUVWX16_AVX512BW)
-  if (TestCpuFlag(kCpuHasAVX512BW)) {
-    TransposeUVWx16 = TransposeUVWx16_AVX512BW;
-  }
-#endif
 #if defined(HAS_TRANSPOSEUVWXH_ACEV1)
   if (TestCpuFlag(kCpuHasACEV1)) {
     TransposeUVWxH_fn = TransposeUVWxH_ACEV1;
@@ -561,9 +549,8 @@ void SplitTransposeUV(const uint8_t* src,
     return;
   }
 #endif
-#if defined(HAS_TRANSPOSEUVWX16_AVX2) ||     \
-    defined(HAS_TRANSPOSEUVWX16_AVX512BW) || \
-    defined(HAS_TRANSPOSEUVWX16_LASX) || defined(HAS_TRANSPOSEUVWX16_WASMSIMD)
+#if defined(HAS_TRANSPOSEUVWX16_AVX2) || defined(HAS_TRANSPOSEUVWX16_LASX) || \
+    defined(HAS_TRANSPOSEUVWX16_WASMSIMD)
   // Work through the source in 16x16 tiles.
   if (TransposeUVWx16) {
     while (i >= 16) {

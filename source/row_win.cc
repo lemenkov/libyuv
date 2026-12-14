@@ -68,8 +68,15 @@ extern "C" {
 // relies only on standard C memory/array semantics rather than target-specific
 // LLVM intrinsic modeling. In non-MSan builds, call the native AVX-512
 // intrinsics directly.
+//
+// Force inlining (LIBYUV_ALWAYS_INLINE) on helpers that pass or return SIMD
+// pixel vectors by value. Unlike row_gcc.cc (inline assembly, not built under
+// MSan), Clang marks outlined vector arguments and returns `noundef`, so MSan
+// builds with raised inline cost thresholds otherwise trap on uninitialized
+// lanes (e.g. unused XRGB alpha or uninitialized tail bytes) even though the
+// helper body itself propagates shadow lane-by-lane.
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i PermutexvarEpi8(__m512i idx, __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i PermutexvarEpi8(__m512i idx, __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint8_t idx_arr[64];
   uint8_t v_arr[64];
@@ -86,9 +93,9 @@ static inline __m512i PermutexvarEpi8(__m512i idx, __m512i v) {
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i MaskzPermutexvarEpi8(__mmask64 k,
-                                           __m512i idx,
-                                           __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i MaskzPermutexvarEpi8(__mmask64 k,
+                                                         __m512i idx,
+                                                         __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint8_t idx_arr[64];
   uint8_t v_arr[64];
@@ -105,7 +112,9 @@ static inline __m512i MaskzPermutexvarEpi8(__mmask64 k,
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i Permutex2varEpi8(__m512i a, __m512i idx, __m512i b) {
+static LIBYUV_ALWAYS_INLINE __m512i Permutex2varEpi8(__m512i a,
+                                                     __m512i idx,
+                                                     __m512i b) {
 #if defined(LIBYUV_MSAN)
   uint8_t a_arr[64];
   uint8_t b_arr[64];
@@ -125,10 +134,10 @@ static inline __m512i Permutex2varEpi8(__m512i a, __m512i idx, __m512i b) {
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i MaskzPermutex2varEpi8(__mmask64 k,
-                                            __m512i a,
-                                            __m512i idx,
-                                            __m512i b) {
+static LIBYUV_ALWAYS_INLINE __m512i MaskzPermutex2varEpi8(__mmask64 k,
+                                                          __m512i a,
+                                                          __m512i idx,
+                                                          __m512i b) {
 #if defined(LIBYUV_MSAN)
   uint8_t a_arr[64];
   uint8_t b_arr[64];
@@ -152,10 +161,10 @@ static inline __m512i MaskzPermutex2varEpi8(__mmask64 k,
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i MaskPermutexvarEpi8(__m512i src,
-                                          __mmask64 k,
-                                          __m512i idx,
-                                          __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i MaskPermutexvarEpi8(__m512i src,
+                                                        __mmask64 k,
+                                                        __m512i idx,
+                                                        __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint8_t src_arr[64];
   uint8_t idx_arr[64];
@@ -174,7 +183,7 @@ static inline __m512i MaskPermutexvarEpi8(__m512i src,
 }
 
 LIBYUV_TARGET_AVX512BW
-static inline __m512i PermutexvarEpi16(__m512i idx, __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i PermutexvarEpi16(__m512i idx, __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint16_t idx_arr[32];
   uint16_t v_arr[32];
@@ -191,7 +200,7 @@ static inline __m512i PermutexvarEpi16(__m512i idx, __m512i v) {
 }
 
 LIBYUV_TARGET_AVX512BW
-static inline __m512i PermutexvarEpi32(__m512i idx, __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i PermutexvarEpi32(__m512i idx, __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint32_t idx_arr[16];
   uint32_t v_arr[16];
@@ -208,7 +217,7 @@ static inline __m512i PermutexvarEpi32(__m512i idx, __m512i v) {
 }
 
 LIBYUV_TARGET_AVX512BW
-static inline __m512i PermutexvarEpi64(__m512i idx, __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i PermutexvarEpi64(__m512i idx, __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint64_t idx_arr[8];
   uint64_t v_arr[8];
@@ -225,7 +234,7 @@ static inline __m512i PermutexvarEpi64(__m512i idx, __m512i v) {
 }
 
 LIBYUV_TARGET_AVX512BW
-static inline __m512i CvttpsEpi32(__m512 v) {
+static LIBYUV_ALWAYS_INLINE __m512i CvttpsEpi32(__m512 v) {
 #if defined(LIBYUV_MSAN)
   float v_arr[16];
   int32_t out_arr[16];
@@ -5365,15 +5374,16 @@ void SplitRGBRow_AVX512VBMI(const uint8_t* src_rgb,
 #endif  // HAS_SPLITRGBROW_AVX512VBMI
 
 #if defined(HAS_SPLITARGBROW_AVX512BW) || defined(HAS_SPLITXRGBROW_AVX512BW)
-// Split up to 32 ARGB.  dst_a may be NULL.
+// Split up to 32 ARGB.  dst_a may be NULL.  Always-inline for MSan (avoids
+// `noundef` checks on pixel vector arguments if outlined).
 LIBYUV_TARGET_AVX512BW
-static inline void SplitARGB32_AVX512BW(__m512i argb0,
-                                        __m512i argb1,
-                                        uint8_t* dst_r,
-                                        uint8_t* dst_g,
-                                        uint8_t* dst_b,
-                                        uint8_t* dst_a,
-                                        __mmask32 k) {
+static LIBYUV_ALWAYS_INLINE void SplitARGB32_AVX512BW(__m512i argb0,
+                                                      __m512i argb1,
+                                                      uint8_t* dst_r,
+                                                      uint8_t* dst_g,
+                                                      uint8_t* dst_b,
+                                                      uint8_t* dst_a,
+                                                      __mmask32 k) {
   const __m512i shuf = _mm512_broadcast_i32x4(
       _mm_setr_epi8(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15));
   const __m512i perm_bg = _mm512_setr_epi32(0, 4, 8, 12, 16, 20, 24, 28, 1, 5,
@@ -5448,12 +5458,13 @@ void SplitXRGBRow_AVX512BW(const uint8_t* src_argb,
 
 #if defined(HAS_MERGEARGBROW_AVX512VBMI) || defined(HAS_MERGEXRGBROW_AVX512VBMI)
 // Merge up to 32 pixels: B,G in the halves of bg and R,A in the halves of ra.
+// Always-inline for MSan (avoids `noundef` checks on pixel vector arguments).
 LIBYUV_TARGET_AVX512VBMI
-static inline void MergeARGB32_AVX512VBMI(__m512i bg,
-                                          __m512i ra,
-                                          __m512i alpha,
-                                          uint8_t* dst_argb,
-                                          __mmask32 k) {
+static LIBYUV_ALWAYS_INLINE void MergeARGB32_AVX512VBMI(__m512i bg,
+                                                        __m512i ra,
+                                                        __m512i alpha,
+                                                        uint8_t* dst_argb,
+                                                        __mmask32 k) {
   // Interleave 2 planes of 32 bytes.  Lanes are transposed so in-lane unpacks
   // produce pixels in order.
 #define MERGEARGB_PERM(i) i, i + 32, i + 1, i + 33, i + 2, i + 34, i + 3, i + 35
@@ -5637,11 +5648,12 @@ void MergeXR64Row_AVX512BW(const uint16_t* src_r,
     defined(HAS_MERGEXRGB16TO8ROW_AVX512BW) || \
     defined(HAS_MERGEXR30ROW_AVX512BW) || defined(HAS_MERGEUVROW_16_AVX512BW)
 // Interleave words of up to 32 pixels and write them as 32 bit pixels.
+// Always-inline for MSan (avoids `noundef` checks on pixel vector arguments).
 LIBYUV_TARGET_AVX512BW
-static inline void MergeWords32_AVX512BW(__m512i lo,
-                                         __m512i hi,
-                                         void* dst,
-                                         __mmask32 k) {
+static LIBYUV_ALWAYS_INLINE void MergeWords32_AVX512BW(__m512i lo,
+                                                       __m512i hi,
+                                                       void* dst,
+                                                       __mmask32 k) {
   // Transpose qwords so in-lane unpacks produce pixels in order.
   const __m512i perm = _mm512_setr_epi64(0, 4, 1, 5, 2, 6, 3, 7);
   lo = PermutexvarEpi64(perm, lo);

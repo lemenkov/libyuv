@@ -1973,6 +1973,7 @@ extern "C" {
 #define SIMD_ALIGNED(var) __declspec(align(16)) var
 #endif
 #define LIBYUV_NOINLINE __declspec(noinline)
+#define LIBYUV_ALWAYS_INLINE __forceinline
 typedef __declspec(align(16)) int16_t vec16[8];
 typedef __declspec(align(16)) int32_t vec32[4];
 typedef __declspec(align(16)) float vecf32[4];
@@ -1995,6 +1996,7 @@ typedef __declspec(align(32)) uint8_t ulvec8[32];
 #define SIMD_ALIGNED(var) var __attribute__((aligned(16)))
 #endif
 #define LIBYUV_NOINLINE __attribute__((noinline))
+#define LIBYUV_ALWAYS_INLINE inline __attribute__((always_inline))
 typedef int16_t __attribute__((vector_size(16))) vec16;
 typedef int32_t __attribute__((vector_size(16))) vec32;
 typedef float __attribute__((vector_size(16))) vecf32;
@@ -2011,6 +2013,7 @@ typedef uint8_t __attribute__((vector_size(32))) ulvec8;
 #else
 #define SIMD_ALIGNED(var) var
 #define LIBYUV_NOINLINE
+#define LIBYUV_ALWAYS_INLINE inline
 typedef int16_t vec16[8];
 typedef int32_t vec32[4];
 typedef float vecf32[4];

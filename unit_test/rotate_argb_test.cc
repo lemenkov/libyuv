@@ -15,6 +15,16 @@
 #include "libyuv/planar_functions.h"
 #include "libyuv/rotate_argb.h"
 
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#define MSAN_POISON(ptr, size) __msan_allocated_memory(ptr, size)
+#endif
+#endif
+#ifndef MSAN_POISON
+#define MSAN_POISON(ptr, size)
+#endif
+
 namespace libyuv {
 
 static void TestRotateBpp(int src_width,
@@ -742,6 +752,38 @@ TEST_F(LibYUVRotateTest, AR30Rotate_AllModes) {
   }
   free_aligned_buffer_page_end(src);
   free_aligned_buffer_page_end(dst);
+}
+
+// Pure byte-movement rotation must not trigger MSan on uninitialized source
+// buffers (exercises ARGB and RGB24 SIMD transpose helpers).
+TEST_F(LibYUVRotateTest, ARGBAndRGBRotate_Uninit_MSan) {
+  struct Size {
+    int w;
+    int h;
+  };
+  const Size kSizes[] = {{64, 64}, {31, 19}};
+  const RotationMode kModes[] = {kRotate90, kRotate270};
+  MaskCpuFlags(benchmark_cpu_info_);
+  for (const Size& sz : kSizes) {
+    const int w = sz.w;
+    const int h = sz.h;
+    align_buffer_page_end(src_argb, w * h * 4);
+    align_buffer_page_end(dst_argb, w * h * 4);
+    align_buffer_page_end(src_rgb, w * h * 3);
+    align_buffer_page_end(dst_rgb, w * h * 3);
+    memset(src_argb, 0, w * h * 4);
+    memset(src_rgb, 0, w * h * 3);
+    MSAN_POISON(src_argb, w * h * 4);
+    MSAN_POISON(src_rgb, w * h * 3);
+    for (RotationMode mode : kModes) {
+      EXPECT_EQ(0, ARGBRotate(src_argb, w * 4, dst_argb, h * 4, w, h, mode));
+      EXPECT_EQ(0, RGBRotate(src_rgb, w * 3, dst_rgb, h * 3, w, h, mode));
+    }
+    free_aligned_buffer_page_end(src_argb);
+    free_aligned_buffer_page_end(dst_argb);
+    free_aligned_buffer_page_end(src_rgb);
+    free_aligned_buffer_page_end(dst_rgb);
+  }
 }
 
 }  // namespace libyuv

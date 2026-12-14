@@ -362,153 +362,6 @@ void TransposeUVWx16_AVX2(const uint8_t* src,
 }
 #endif  // defined(HAS_TRANSPOSEUVWX16_AVX2)
 
-#if defined(HAS_TRANSPOSEWX16_AVX512BW) || defined(HAS_TRANSPOSEUVWX16_AVX512BW)
-// Dword permutes to gather 16 rows of a column from 4 lanes.
-static const uint32_t kPermdTranspose_AVX512BW[32] = {
-    0, 4, 8, 12, 2, 6, 10, 14, 16, 20, 24, 28, 18, 22, 26, 30,
-    1, 5, 9, 13, 3, 7, 11, 15, 17, 21, 25, 29, 19, 23, 27, 31};
-
-// Load 16 masked bytes from rows p, p + s4, p + s4 * 2, p + s4 * 3 into
-// lanes 0..3.
-#define LOAD4ROWS_AVX512BW(p, s4, k)                                \
-  _mm512_inserti32x4(                                               \
-      _mm512_inserti32x4(                                           \
-          _mm512_inserti32x4(                                       \
-              _mm512_castsi128_si512(_mm_maskz_loadu_epi8(k, (p))), \
-              _mm_maskz_loadu_epi8(k, (p) + (s4)), 1),              \
-          _mm_maskz_loadu_epi8(k, (p) + (s4) * 2), 2),              \
-      _mm_maskz_loadu_epi8(k, (p) + (s4) * 3), 3)
-
-// Store 16 destination rows. Lane n of o0/o2 is for dst_a and lane n of
-// o1/o3 is for dst_b.
-LIBYUV_TARGET_AVX512BW
-static void Store16x16_AVX512BW(__m512i o0,
-                                __m512i o1,
-                                __m512i o2,
-                                __m512i o3,
-                                uint8_t* dst_a,
-                                ptrdiff_t sa,
-                                uint8_t* dst_b,
-                                ptrdiff_t sb) {
-  _mm_storeu_si128((__m128i*)(dst_a), _mm512_castsi512_si128(o0));
-  _mm_storeu_si128((__m128i*)(dst_b), _mm512_castsi512_si128(o1));
-  _mm_storeu_si128((__m128i*)(dst_a + sa), _mm512_extracti32x4_epi32(o0, 1));
-  _mm_storeu_si128((__m128i*)(dst_b + sb), _mm512_extracti32x4_epi32(o1, 1));
-  _mm_storeu_si128((__m128i*)(dst_a + sa * 2), _mm512_castsi512_si128(o2));
-  _mm_storeu_si128((__m128i*)(dst_b + sb * 2), _mm512_castsi512_si128(o3));
-  _mm_storeu_si128((__m128i*)(dst_a + sa * 3),
-                   _mm512_extracti32x4_epi32(o2, 1));
-  _mm_storeu_si128((__m128i*)(dst_b + sb * 3),
-                   _mm512_extracti32x4_epi32(o3, 1));
-  _mm_storeu_si128((__m128i*)(dst_a + sa * 4),
-                   _mm512_extracti32x4_epi32(o0, 2));
-  _mm_storeu_si128((__m128i*)(dst_b + sb * 4),
-                   _mm512_extracti32x4_epi32(o1, 2));
-  _mm_storeu_si128((__m128i*)(dst_a + sa * 5),
-                   _mm512_extracti32x4_epi32(o0, 3));
-  _mm_storeu_si128((__m128i*)(dst_b + sb * 5),
-                   _mm512_extracti32x4_epi32(o1, 3));
-  _mm_storeu_si128((__m128i*)(dst_a + sa * 6),
-                   _mm512_extracti32x4_epi32(o2, 2));
-  _mm_storeu_si128((__m128i*)(dst_b + sb * 6),
-                   _mm512_extracti32x4_epi32(o3, 2));
-  _mm_storeu_si128((__m128i*)(dst_a + sa * 7),
-                   _mm512_extracti32x4_epi32(o2, 3));
-  _mm_storeu_si128((__m128i*)(dst_b + sb * 7),
-                   _mm512_extracti32x4_epi32(o3, 3));
-}
-
-// Transpose 16x16 bytes using 4 lanes of AVX512BW with tail masking.
-// Source row r is in lane r / 4 of register r % 4.
-// Can be used for 8-bit planar transpose (dst_a = even rows, dst_b = odd rows)
-// or 16-bit UV split transpose (dst_a = U plane, dst_b = V plane).
-// TODO(fbarchard): Consider removing in favor of TransposeWx16_Byte_AVX2,
-// which is within 10% of AVX512BW on most CPUs.
-LIBYUV_TARGET_AVX512BW
-static void TransposeWx16_Byte_AVX512BW(const uint8_t* src,
-                                        int src_stride,
-                                        uint8_t* dst_a,
-                                        int dst_stride_a,
-                                        uint8_t* dst_b,
-                                        int dst_stride_b,
-                                        int byte_width) {
-  const ptrdiff_t s = src_stride;
-  const ptrdiff_t sa = dst_stride_a;
-  const ptrdiff_t sb = dst_stride_b;
-  const __m512i perm0 = _mm512_loadu_si512(kPermdTranspose_AVX512BW);
-  const __m512i perm1 = _mm512_loadu_si512(kPermdTranspose_AVX512BW + 16);
-  while (byte_width > 0) {
-    const int n = byte_width < 16 ? byte_width : 16;
-    const __mmask16 k = (__mmask16)((1u << n) - 1);
-    __m512i z0 = LOAD4ROWS_AVX512BW(src, s * 4, k);
-    __m512i z1 = LOAD4ROWS_AVX512BW(src + s, s * 4, k);
-    __m512i z2 = LOAD4ROWS_AVX512BW(src + s * 2, s * 4, k);
-    __m512i z3 = LOAD4ROWS_AVX512BW(src + s * 3, s * 4, k);
-
-    __m512i a0 = _mm512_unpacklo_epi8(z0, z1);
-    __m512i a1 = _mm512_unpackhi_epi8(z0, z1);
-    __m512i a2 = _mm512_unpacklo_epi8(z2, z3);
-    __m512i a3 = _mm512_unpackhi_epi8(z2, z3);
-    __m512i b0 = _mm512_unpacklo_epi16(a0, a2);
-    __m512i b1 = _mm512_unpackhi_epi16(a0, a2);
-    __m512i b2 = _mm512_unpacklo_epi16(a1, a3);
-    __m512i b3 = _mm512_unpackhi_epi16(a1, a3);
-    __m512i o0 = _mm512_permutex2var_epi32(b0, perm0, b2);
-    __m512i o1 = _mm512_permutex2var_epi32(b0, perm1, b2);
-    __m512i o2 = _mm512_permutex2var_epi32(b1, perm0, b3);
-    __m512i o3 = _mm512_permutex2var_epi32(b1, perm1, b3);
-
-    if (n == 16) {
-      Store16x16_AVX512BW(o0, o1, o2, o3, dst_a, sa, dst_b, sb);
-      dst_a += sa * 8;
-      dst_b += sb * 8;
-    } else {
-      // Remainder: 1 to 15 bytes. Store 1 destination row per byte.
-      SIMD_ALIGNED(uint8_t temp[16 * 16]);
-      int i;
-      Store16x16_AVX512BW(o0, o1, o2, o3, temp, 32, temp + 16, 32);
-      for (i = 0; i < n; ++i) {
-        uint8_t* dst = (i & 1) ? dst_b + sb * (i >> 1) : dst_a + sa * (i >> 1);
-        _mm_storeu_si128((__m128i*)dst,
-                         _mm_load_si128((const __m128i*)(temp + i * 16)));
-      }
-    }
-    src += 16;
-    byte_width -= 16;
-  }
-  _mm256_zeroupper();
-}
-#undef LOAD4ROWS_AVX512BW
-#endif  // defined(HAS_TRANSPOSEWX16_AVX512BW) ||
-        // defined(HAS_TRANSPOSEUVWX16_AVX512BW)
-
-#if defined(HAS_TRANSPOSEWX16_AVX512BW)
-LIBYUV_TARGET_AVX512BW
-void TransposeWx16_AVX512BW(const uint8_t* src,
-                            int src_stride,
-                            uint8_t* dst,
-                            int dst_stride,
-                            int width) {
-  TransposeWx16_Byte_AVX512BW(src, src_stride, dst, dst_stride * 2,
-                              dst + (width > 1 ? dst_stride : 0),
-                              dst_stride * 2, width);
-}
-#endif  // defined(HAS_TRANSPOSEWX16_AVX512BW)
-
-#if defined(HAS_TRANSPOSEUVWX16_AVX512BW)
-LIBYUV_TARGET_AVX512BW
-void TransposeUVWx16_AVX512BW(const uint8_t* src,
-                              int src_stride,
-                              uint8_t* dst_a,
-                              int dst_stride_a,
-                              uint8_t* dst_b,
-                              int dst_stride_b,
-                              int width) {
-  TransposeWx16_Byte_AVX512BW(src, src_stride, dst_a, dst_stride_a, dst_b,
-                              dst_stride_b, width * 2);
-}
-#endif  // defined(HAS_TRANSPOSEUVWX16_AVX512BW)
-
 #if defined(HAS_TRANSPOSEWX8_16_SSE2)
 LIBYUV_TARGET_SSE2
 void TransposeWx8_16_SSE2(const uint16_t* src,
@@ -1017,9 +870,13 @@ void TransposeWx8_32_AVX2(const uint8_t* src,
 
 #if defined(HAS_TRANSPOSEWXH_32_AVX2)
 // Load n (1..3) 32-bit pixels into low lanes of __m128i with zeroed upper
-// lanes (safe at buffer boundaries and MemorySanitizer-clean).
+// lanes (safe at buffer boundaries and MemorySanitizer-clean). Force inlining
+// so MSan does not emit a `noundef` check on the returned vector when moving
+// uninitialized bytes (rotate_gcc.cc uses inline asm and is not built under
+// MSan).
 LIBYUV_TARGET_AVX2
-static __m128i LoadPartialRow_32_AVX2(const uint8_t* p, int n) {
+static LIBYUV_ALWAYS_INLINE __m128i LoadPartialRow_32_AVX2(const uint8_t* p,
+                                                           int n) {
   if (n == 1) {
     int v;
     memcpy(&v, p, 4);
@@ -1461,8 +1318,14 @@ void TransposeRGBWx8_AVX2(const uint8_t* src,
 #endif  // defined(HAS_TRANSPOSERGBWX8_AVX2)
 
 #if defined(HAS_TRANSPOSERGBWX16_AVX512VBMI)
+// Force inlining on helpers that pass or return SIMD vectors by value. Unlike
+// rotate_gcc.cc (inline assembly, not built under MSan), Clang marks outlined
+// vector arguments and returns `noundef`, so MSan builds with raised inline
+// cost thresholds otherwise trap on uninitialized bytes during pure transpose.
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i Permutex2varEpi8(__m512i a, __m512i idx, __m512i b) {
+static LIBYUV_ALWAYS_INLINE __m512i Permutex2varEpi8(__m512i a,
+                                                     __m512i idx,
+                                                     __m512i b) {
 #if defined(LIBYUV_MSAN)
   uint8_t a_arr[64], b_arr[64], i_arr[64], o_arr[64];
   _mm512_storeu_si512((__m512i*)a_arr, a);
@@ -1479,7 +1342,7 @@ static inline __m512i Permutex2varEpi8(__m512i a, __m512i idx, __m512i b) {
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i Load48_VBMI(const uint8_t* p) {
+static LIBYUV_ALWAYS_INLINE __m512i Load48_VBMI(const uint8_t* p) {
   __m256i lo = _mm256_loadu_si256((const __m256i*)p);
   __m128i hi = _mm_loadu_si128((const __m128i*)(p + 32));
   __m512i z = _mm512_inserti64x4(_mm512_setzero_si512(), lo, 0);
@@ -1487,7 +1350,7 @@ static inline __m512i Load48_VBMI(const uint8_t* p) {
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline void Store48_VBMI(uint8_t* p, __m512i v) {
+static LIBYUV_ALWAYS_INLINE void Store48_VBMI(uint8_t* p, __m512i v) {
   _mm256_storeu_si256((__m256i*)p, _mm512_castsi512_si256(v));
   _mm_storeu_si128((__m128i*)(p + 32), _mm512_extracti32x4_epi32(v, 2));
 }

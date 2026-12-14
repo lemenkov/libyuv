@@ -153,6 +153,16 @@ from an intermediate stack-allocated `ARGB` row buffer (or delegate to existing
         lane-by-lane. Use the `CvttpsEpi32` helper in `row_win.cc`, which uses
         a portable lane-by-lane C loop under `LIBYUV_MSAN` and
         `_mm512_cvttps_epi32` otherwise.
+    *   **Force-inline SIMD-vector helpers (`LIBYUV_ALWAYS_INLINE`)**: Mark
+        `static` helpers in `*_win.cc` that pass or return pixel-data SIMD
+        vectors (`__m128*`, `__m256*`, `__m512*`) by value with
+        `static LIBYUV_ALWAYS_INLINE` (defined in `include/libyuv/row.h`), not
+        plain `static` or `static inline`. Clang attaches `noundef` to outlined
+        vector parameters and return values, so MSan builds with raised inlining
+        cost thresholds (e.g. `-mllvm -inline-instr-cost=20`) emit
+        `__msan_warning_noreturn` on uninitialized lanes during pure byte
+        movement or unused-alpha (`XRGB`) reads. This does not apply to
+        `*_gcc.cc`, which uses inline assembly and is not built under MSan.
 
 ### AArch64
 

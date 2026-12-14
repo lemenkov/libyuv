@@ -1710,8 +1710,13 @@ static const uint8_t kPackEvenBytes[64] = {
 // propagation relies only on standard C memory/array semantics rather than
 // target-specific LLVM intrinsic modeling. In non-MSan builds, call the native
 // AVX-512 intrinsic directly.
+//
+// Force inlining (LIBYUV_ALWAYS_INLINE) so MSan builds with raised inline cost
+// thresholds do not outline these helpers and emit `noundef` checks on vector
+// arguments/returns (unlike scale_gcc.cc, which uses inline assembly and is
+// not built under MSan).
 LIBYUV_TARGET_AVX512BW
-static inline __m512i PermutexvarEpi16(__m512i idx, __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i PermutexvarEpi16(__m512i idx, __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint16_t idx_arr[32];
   uint16_t v_arr[32];
@@ -1728,7 +1733,9 @@ static inline __m512i PermutexvarEpi16(__m512i idx, __m512i v) {
 }
 
 LIBYUV_TARGET_AVX512BW
-static inline __m512i Permutex2varEpi16(__m512i a, __m512i idx, __m512i b) {
+static LIBYUV_ALWAYS_INLINE __m512i Permutex2varEpi16(__m512i a,
+                                                      __m512i idx,
+                                                      __m512i b) {
 #if defined(LIBYUV_MSAN)
   uint16_t a_arr[32];
   uint16_t b_arr[32];
@@ -1748,7 +1755,9 @@ static inline __m512i Permutex2varEpi16(__m512i a, __m512i idx, __m512i b) {
 }
 
 LIBYUV_TARGET_AVX512BW
-static inline __m512i Permutex2varEpi32(__m512i a, __m512i idx, __m512i b) {
+static LIBYUV_ALWAYS_INLINE __m512i Permutex2varEpi32(__m512i a,
+                                                      __m512i idx,
+                                                      __m512i b) {
 #if defined(LIBYUV_MSAN)
   uint32_t a_arr[16];
   uint32_t b_arr[16];
@@ -1768,7 +1777,7 @@ static inline __m512i Permutex2varEpi32(__m512i a, __m512i idx, __m512i b) {
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i PermutexvarEpi8(__m512i idx, __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i PermutexvarEpi8(__m512i idx, __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint8_t idx_arr[64];
   uint8_t v_arr[64];
@@ -1785,7 +1794,9 @@ static inline __m512i PermutexvarEpi8(__m512i idx, __m512i v) {
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i Permutex2varEpi8(__m512i a, __m512i idx, __m512i b) {
+static LIBYUV_ALWAYS_INLINE __m512i Permutex2varEpi8(__m512i a,
+                                                     __m512i idx,
+                                                     __m512i b) {
 #if defined(LIBYUV_MSAN)
   uint8_t a_arr[64];
   uint8_t b_arr[64];
@@ -1805,10 +1816,10 @@ static inline __m512i Permutex2varEpi8(__m512i a, __m512i idx, __m512i b) {
 }
 
 LIBYUV_TARGET_AVX512VBMI
-static inline __m512i MaskPermutexvarEpi32(__m512i src,
-                                           __mmask16 k,
-                                           __m512i idx,
-                                           __m512i v) {
+static LIBYUV_ALWAYS_INLINE __m512i MaskPermutexvarEpi32(__m512i src,
+                                                         __mmask16 k,
+                                                         __m512i idx,
+                                                         __m512i v) {
 #if defined(LIBYUV_MSAN)
   uint32_t src_arr[16];
   uint32_t idx_arr[16];
