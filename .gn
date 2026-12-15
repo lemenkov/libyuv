@@ -31,6 +31,8 @@ check_targets = [ "//libyuv/*" ]
 exec_script_allowlist = build_dotfile_settings.exec_script_allowlist +
                         [ "//build_overrides/build.gni" ]
 
+expand_directory_allowlist = build_dotfile_settings.expand_directory_allowlist
+
 default_args = {
   android_static_analysis = "off"
   mac_sdk_min = "10.12"
