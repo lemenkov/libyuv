@@ -294,9 +294,14 @@ def ci_builder(name, os, category, short_name = None):
     properties = get_build_properties("ci")
 
     dimensions["pool"] = "luci.flex.ci"
+    if os == "android":
+        # Chromium's default_min_sdk_version is API 29 (Android 10 / Q);
+        # avoid Android 9 walleye bots in luci.flex.ci that fail with
+        # missing __tls_get_addr.
+        dimensions["device_os"] = "Q"
     properties["builder_group"] = "client.libyuv"
 
-    triggered_by = ["master-gitiles-trigger" if os != "android" else "Android Debug"]
+    triggered_by = ["master-gitiles-trigger"]
     libyuv_ci_view(name, category, short_name)
     return libyuv_ci_builder(name, dimensions, properties, triggered_by)
 
@@ -337,14 +342,11 @@ luci.builder(
     ),
 )
 
-ci_builder("Android ARM64 Debug", "linux", "Android|Builder", "dbg")
-ci_builder("Android Debug", "linux", "Android|Builder", "dbg")
-ci_builder("Android Release", "linux", "Android|Builder", "rel")
+ci_builder("Android ARM64 Debug", "android", "Android|ARM 64", "dbg")
+ci_builder("Android Debug", "android", "Android|ARM 32", "dbg")
+ci_builder("Android Release", "android", "Android|ARM 32", "rel")
 ci_builder("Android32 x86 Debug", "linux", "Android|Builder|x86", "dbg")
 ci_builder("Android64 x64 Debug", "linux", "Android|Builder|x64", "dbg")
-ci_builder("Android Tester ARM32 Debug (Nexus 5X)", "android", "Android|Tester|ARM 32", "dbg")
-ci_builder("Android Tester ARM32 Release (Nexus 5X)", "android", "Android|Tester|ARM 32", "rel")
-ci_builder("Android Tester ARM64 Debug (Nexus 5X)", "android", "Android|Tester|ARM 64", "dbg")
 ci_builder("Linux Asan", "linux", "Linux", "asan")
 ci_builder("Linux MSan", "linux", "Linux", "msan")
 ci_builder("Linux Tsan v2", "linux", "Linux", "tsan")
