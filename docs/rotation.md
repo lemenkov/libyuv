@@ -87,7 +87,7 @@ SIMD transpose and mirror row functions on every CPU. `AR30Mirror` and
                   uint8_t* dst_rgb, int dst_stride_rgb,
                   int src_width, int src_height, enum RotationMode mode);
 
-Rotates 24-bit (3 bytes per pixel) packed formats including RGB24, RAW, and YUV24. Arbitrary byte strides are supported (strides need not be multiples of 3 or 4). `RGBRotate` handles `kRotate0` via `CopyPlane`, `kRotate180` via `RGB24Mirror` with negative height, and `kRotate90`/`kRotate270` via an internal 24-bit transpose. Source and destination should not overlap (`RGBRotate` does not rotate in place). Passing a negative `src_height` vertically flips the source prior to rotation.
+Rotates 24-bit (3 bytes per pixel) packed formats including RGB24, RAW, and YUV24. Arbitrary byte strides are supported (strides need not be multiples of 3 or 4). `RGBRotate` handles `kRotate0` via `CopyPlane`, `kRotate180` via `RGB24Mirror` with negative height, and `kRotate90`/`kRotate270` via an internal 24-bit transpose. Rotate by 180 can be done in place, but 90 and 270 can not. Passing a negative `src_height` vertically flips the source prior to rotation.
 
 # Mirror - Horizontal Flip
 

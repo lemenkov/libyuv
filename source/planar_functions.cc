@@ -23,37 +23,10 @@ namespace libyuv {
 extern "C" {
 #endif
 
-// Copy a plane of data
-LIBYUV_API
-void CopyPlane(const uint8_t* src_y,
-               int src_stride_y,
-               uint8_t* dst_y,
-               int dst_stride_y,
-               int width,
-               int height) {
-  int y;
-  void (*CopyRow)(const uint8_t* src, uint8_t* dst, int width) = CopyRow_C;
-  if (width <= 0 || height == 0 || height == INT_MIN) {
-    return;
-  }
-  // Negative height means invert the image.
-  if (height < 0) {
-    height = -height;
-    dst_y = dst_y + (ptrdiff_t)(height - 1) * dst_stride_y;
-    dst_stride_y = -dst_stride_y;
-  }
-  // Coalesce rows.
-  if (src_stride_y == width && dst_stride_y == width &&
-      (ptrdiff_t)width * height <= INT_MAX) {
-    width *= height;
-    height = 1;
-    src_stride_y = dst_stride_y = 0;
-  }
-  // Nothing to do.
-  if (src_y == dst_y && src_stride_y == dst_stride_y) {
-    return;
-  }
+typedef void (*CopyRowFn)(const uint8_t* src, uint8_t* dst, int width);
 
+static CopyRowFn GetCopyRow(int width) {
+  CopyRowFn CopyRow = CopyRow_C;
 #if defined(HAS_COPYROW_SSE2)
   if (TestCpuFlag(kCpuHasSSE2)) {
     CopyRow = IS_ALIGNED(width, 32) ? CopyRow_SSE2 : CopyRow_Any_SSE2;
@@ -114,6 +87,41 @@ void CopyPlane(const uint8_t* src_y,
     CopyRow = IS_ALIGNED(width, 64) ? CopyRow_WASMSIMD : CopyRow_Any_WASMSIMD;
   }
 #endif
+  (void)width;
+  return CopyRow;
+}
+
+// Copy a plane of data
+LIBYUV_API
+void CopyPlane(const uint8_t* src_y,
+               int src_stride_y,
+               uint8_t* dst_y,
+               int dst_stride_y,
+               int width,
+               int height) {
+  int y;
+  CopyRowFn CopyRow;
+  if (width <= 0 || height == 0 || height == INT_MIN) {
+    return;
+  }
+  // Negative height means invert the image.
+  if (height < 0) {
+    height = -height;
+    dst_y = dst_y + (ptrdiff_t)(height - 1) * dst_stride_y;
+    dst_stride_y = -dst_stride_y;
+  }
+  // Coalesce rows.
+  if (src_stride_y == width && dst_stride_y == width &&
+      (ptrdiff_t)width * height <= INT_MAX) {
+    width *= height;
+    height = 1;
+    src_stride_y = dst_stride_y = 0;
+  }
+  // Nothing to do.
+  if (src_y == dst_y && src_stride_y == dst_stride_y) {
+    return;
+  }
+  CopyRow = GetCopyRow(width);
 
   // Copy plane
   for (y = 0; y < height; ++y) {
@@ -3702,26 +3710,188 @@ int UYVYToY(const uint8_t* src_uyvy,
   return 0;
 }
 
-// Mirror a plane of data.
-// See Also I400Mirror
-LIBYUV_API
-void MirrorPlane(const uint8_t* src_y,
-                 int src_stride_y,
-                 uint8_t* dst_y,
-                 int dst_stride_y,
-                 int width,
-                 int height) {
+typedef void (*MirrorRowFn)(const uint8_t* src, uint8_t* dst, int width);
+typedef void (*MirrorRow16Fn)(const uint16_t* src, uint16_t* dst, int width);
+
+enum { kMirrorInPlaceBufBytes = 8192 };
+
+static void SwapMirrorRowsBytes(uint8_t* top,
+                                uint8_t* bot,
+                                int width,
+                                int limit,
+                                int bpp,
+                                int chunk_pixels,
+                                uint8_t* row_buf,
+                                MirrorRowFn MirrorChunk,
+                                MirrorRowFn MirrorTail,
+                                CopyRowFn CopyChunk,
+                                CopyRowFn CopyTail) {
+  int x = 0;
+  while (x < limit) {
+    int chunk = limit - x;
+    MirrorRowFn MirrorFn = MirrorChunk;
+    CopyRowFn CopyFn = CopyChunk;
+    int rx;
+    if (chunk > chunk_pixels) {
+      chunk = chunk_pixels;
+    } else if (chunk < chunk_pixels) {
+      MirrorFn = MirrorTail;
+      CopyFn = CopyTail;
+    }
+    rx = width - x - chunk;
+    CopyFn(top + (ptrdiff_t)x * bpp, row_buf, chunk * bpp);
+    MirrorFn(bot + (ptrdiff_t)rx * bpp, top + (ptrdiff_t)x * bpp, chunk);
+    MirrorFn(row_buf, bot + (ptrdiff_t)rx * bpp, chunk);
+    x += chunk;
+  }
+}
+
+LIBYUV_NOINLINE
+static void MirrorPlaneBytesInPlace(uint8_t* dst,
+                                    int dst_stride,
+                                    int width,
+                                    int height,
+                                    int invert,
+                                    int bpp,
+                                    MirrorRowFn (*GetRowFn)(int)) {
+  SIMD_ALIGNED(uint8_t row_buf[kMirrorInPlaceBufBytes]);
+  int chunk_pixels = (kMirrorInPlaceBufBytes / (bpp * 64)) * 64;
+  int half_width = width >> 1;
   int y;
-  void (*MirrorRow)(const uint8_t* src, uint8_t* dst, int width) = MirrorRow_C;
-  if (width <= 0 || height == 0 || height == INT_MIN) {
-    return;
+  if (!invert) {
+    if (half_width > 0) {
+      int half_rem = half_width % chunk_pixels;
+      MirrorRowFn MirrorChunk =
+          half_width >= chunk_pixels ? GetRowFn(chunk_pixels) : NULL;
+      MirrorRowFn MirrorHalfTail = half_rem ? GetRowFn(half_rem) : NULL;
+      CopyRowFn CopyChunk =
+          half_width >= chunk_pixels ? GetCopyRow(chunk_pixels * bpp) : NULL;
+      CopyRowFn CopyHalfTail = half_rem ? GetCopyRow(half_rem * bpp) : NULL;
+      for (y = 0; y < height; ++y) {
+        SwapMirrorRowsBytes(dst, dst, width, half_width, bpp, chunk_pixels,
+                            row_buf, MirrorChunk, MirrorHalfTail, CopyChunk,
+                            CopyHalfTail);
+        dst += dst_stride;
+      }
+    }
+  } else {
+    int half_height = height >> 1;
+    int max_limit = half_height > 0 ? width : half_width;
+    MirrorRowFn MirrorChunk =
+        max_limit >= chunk_pixels ? GetRowFn(chunk_pixels) : NULL;
+    CopyRowFn CopyChunk =
+        max_limit >= chunk_pixels ? GetCopyRow(chunk_pixels * bpp) : NULL;
+    if (half_height > 0) {
+      int full_rem = width % chunk_pixels;
+      MirrorRowFn MirrorFullTail = full_rem ? GetRowFn(full_rem) : NULL;
+      CopyRowFn CopyFullTail = full_rem ? GetCopyRow(full_rem * bpp) : NULL;
+      uint8_t* dst_bot = dst + (ptrdiff_t)(height - 1) * dst_stride;
+      for (y = 0; y < half_height; ++y) {
+        SwapMirrorRowsBytes(dst, dst_bot, width, width, bpp, chunk_pixels,
+                            row_buf, MirrorChunk, MirrorFullTail, CopyChunk,
+                            CopyFullTail);
+        dst += dst_stride;
+        dst_bot -= dst_stride;
+      }
+    }
+    if ((height & 1) && half_width > 0) {
+      int half_rem = half_width % chunk_pixels;
+      MirrorRowFn MirrorHalfTail = half_rem ? GetRowFn(half_rem) : NULL;
+      CopyRowFn CopyHalfTail = half_rem ? GetCopyRow(half_rem * bpp) : NULL;
+      SwapMirrorRowsBytes(dst, dst, width, half_width, bpp, chunk_pixels,
+                          row_buf, MirrorChunk, MirrorHalfTail, CopyChunk,
+                          CopyHalfTail);
+    }
   }
-  // Negative height means invert the image.
-  if (height < 0) {
-    height = -height;
-    src_y = src_y + (ptrdiff_t)(height - 1) * src_stride_y;
-    src_stride_y = -src_stride_y;
+}
+
+static void SwapMirrorRows16(uint16_t* top,
+                             uint16_t* bot,
+                             int width,
+                             int limit,
+                             int chunk_pixels,
+                             uint16_t* row_buf,
+                             MirrorRow16Fn MirrorChunk,
+                             MirrorRow16Fn MirrorTail,
+                             CopyRowFn CopyChunk,
+                             CopyRowFn CopyTail) {
+  int x = 0;
+  while (x < limit) {
+    int chunk = limit - x;
+    MirrorRow16Fn MirrorFn = MirrorChunk;
+    CopyRowFn CopyFn = CopyChunk;
+    int rx;
+    if (chunk > chunk_pixels) {
+      chunk = chunk_pixels;
+    } else if (chunk < chunk_pixels) {
+      MirrorFn = MirrorTail;
+      CopyFn = CopyTail;
+    }
+    rx = width - x - chunk;
+    CopyFn((const uint8_t*)(top + x), (uint8_t*)row_buf, chunk * 2);
+    MirrorFn(bot + rx, top + x, chunk);
+    MirrorFn(row_buf, bot + rx, chunk);
+    x += chunk;
   }
+}
+
+LIBYUV_NOINLINE
+static void MirrorPlane16InPlace(uint16_t* dst,
+                                 int dst_stride,
+                                 int width,
+                                 int height,
+                                 int invert,
+                                 MirrorRow16Fn (*GetRowFn)(int)) {
+  SIMD_ALIGNED(uint16_t row_buf[kMirrorInPlaceBufBytes / 2]);
+  int chunk_pixels = (kMirrorInPlaceBufBytes / (2 * 64)) * 64;
+  int half_width = width >> 1;
+  int y;
+  if (!invert) {
+    if (half_width > 0) {
+      int half_rem = half_width % chunk_pixels;
+      MirrorRow16Fn MirrorChunk =
+          half_width >= chunk_pixels ? GetRowFn(chunk_pixels) : NULL;
+      MirrorRow16Fn MirrorHalfTail = half_rem ? GetRowFn(half_rem) : NULL;
+      CopyRowFn CopyChunk =
+          half_width >= chunk_pixels ? GetCopyRow(chunk_pixels * 2) : NULL;
+      CopyRowFn CopyHalfTail = half_rem ? GetCopyRow(half_rem * 2) : NULL;
+      for (y = 0; y < height; ++y) {
+        SwapMirrorRows16(dst, dst, width, half_width, chunk_pixels, row_buf,
+                         MirrorChunk, MirrorHalfTail, CopyChunk, CopyHalfTail);
+        dst += dst_stride;
+      }
+    }
+  } else {
+    int half_height = height >> 1;
+    int max_limit = half_height > 0 ? width : half_width;
+    MirrorRow16Fn MirrorChunk =
+        max_limit >= chunk_pixels ? GetRowFn(chunk_pixels) : NULL;
+    CopyRowFn CopyChunk =
+        max_limit >= chunk_pixels ? GetCopyRow(chunk_pixels * 2) : NULL;
+    if (half_height > 0) {
+      int full_rem = width % chunk_pixels;
+      MirrorRow16Fn MirrorFullTail = full_rem ? GetRowFn(full_rem) : NULL;
+      CopyRowFn CopyFullTail = full_rem ? GetCopyRow(full_rem * 2) : NULL;
+      uint16_t* dst_bot = dst + (ptrdiff_t)(height - 1) * dst_stride;
+      for (y = 0; y < half_height; ++y) {
+        SwapMirrorRows16(dst, dst_bot, width, width, chunk_pixels, row_buf,
+                         MirrorChunk, MirrorFullTail, CopyChunk, CopyFullTail);
+        dst += dst_stride;
+        dst_bot -= dst_stride;
+      }
+    }
+    if ((height & 1) && half_width > 0) {
+      int half_rem = half_width % chunk_pixels;
+      MirrorRow16Fn MirrorHalfTail = half_rem ? GetRowFn(half_rem) : NULL;
+      CopyRowFn CopyHalfTail = half_rem ? GetCopyRow(half_rem * 2) : NULL;
+      SwapMirrorRows16(dst, dst, width, half_width, chunk_pixels, row_buf,
+                       MirrorChunk, MirrorHalfTail, CopyChunk, CopyHalfTail);
+    }
+  }
+}
+
+static MirrorRowFn GetMirrorRow(int width) {
+  MirrorRowFn MirrorRow = MirrorRow_C;
 #if defined(HAS_MIRRORROW_NEON)
   if (TestCpuFlag(kCpuHasNEON)) {
     MirrorRow = MirrorRow_Any_NEON;
@@ -3808,6 +3978,42 @@ void MirrorPlane(const uint8_t* src_y,
     MirrorRow = MirrorRow_RVV;
   }
 #endif
+  (void)width;
+  return MirrorRow;
+}
+
+// Mirror a plane of data.
+// See Also I400Mirror
+LIBYUV_API
+void MirrorPlane(const uint8_t* src_y,
+                 int src_stride_y,
+                 uint8_t* dst_y,
+                 int dst_stride_y,
+                 int width,
+                 int height) {
+  int y;
+  MirrorRowFn MirrorRow;
+  if (!src_y || !dst_y || width <= 0 || height == 0 || height == INT_MIN) {
+    return;
+  }
+  // Negative height means invert the image.
+  if (height < 0) {
+    height = -height;
+    src_y = src_y + (ptrdiff_t)(height - 1) * src_stride_y;
+    src_stride_y = -src_stride_y;
+  }
+  if (src_y == dst_y && (height == 1 || src_stride_y == dst_stride_y)) {
+    MirrorPlaneBytesInPlace(dst_y, dst_stride_y, width, height, 0, 1,
+                            GetMirrorRow);
+    return;
+  }
+  if (dst_stride_y != INT_MIN && src_stride_y == -dst_stride_y &&
+      src_y == dst_y + (ptrdiff_t)(height - 1) * dst_stride_y) {
+    MirrorPlaneBytesInPlace(dst_y, dst_stride_y, width, height, 1, 1,
+                            GetMirrorRow);
+    return;
+  }
+  MirrorRow = GetMirrorRow(width);
 
   // Mirror plane
   for (y = 0; y < height; ++y) {
@@ -3817,26 +4023,8 @@ void MirrorPlane(const uint8_t* src_y,
   }
 }
 
-// Mirror a plane of 16-bit data.
-LIBYUV_API
-void MirrorPlane_16(const uint16_t* src_y,
-                    int src_stride_y,
-                    uint16_t* dst_y,
-                    int dst_stride_y,
-                    int width,
-                    int height) {
-  int y;
-  void (*MirrorRow_16)(const uint16_t* src, uint16_t* dst, int width) =
-      MirrorRow_16_C;
-  if (width <= 0 || height == 0 || height == INT_MIN) {
-    return;
-  }
-  // Negative height means invert the image.
-  if (height < 0) {
-    height = -height;
-    src_y = src_y + (ptrdiff_t)(height - 1) * src_stride_y;
-    src_stride_y = -src_stride_y;
-  }
+static MirrorRow16Fn GetMirrorRow_16(int width) {
+  MirrorRow16Fn MirrorRow_16 = MirrorRow_16_C;
 #if defined(HAS_MIRRORROW_16_NEON)
   if (TestCpuFlag(kCpuHasNEON)) {
     MirrorRow_16 = MirrorRow_16_Any_NEON;
@@ -3918,6 +4106,41 @@ void MirrorPlane_16(const uint16_t* src_y,
     MirrorRow_16 = MirrorRow_16_HVX;
   }
 #endif
+  (void)width;
+  return MirrorRow_16;
+}
+
+// Mirror a plane of 16-bit data.
+LIBYUV_API
+void MirrorPlane_16(const uint16_t* src_y,
+                    int src_stride_y,
+                    uint16_t* dst_y,
+                    int dst_stride_y,
+                    int width,
+                    int height) {
+  int y;
+  MirrorRow16Fn MirrorRow_16;
+  if (!src_y || !dst_y || width <= 0 || height == 0 || height == INT_MIN) {
+    return;
+  }
+  // Negative height means invert the image.
+  if (height < 0) {
+    height = -height;
+    src_y = src_y + (ptrdiff_t)(height - 1) * src_stride_y;
+    src_stride_y = -src_stride_y;
+  }
+  if (src_y == dst_y && (height == 1 || src_stride_y == dst_stride_y)) {
+    MirrorPlane16InPlace(dst_y, dst_stride_y, width, height, 0,
+                         GetMirrorRow_16);
+    return;
+  }
+  if (dst_stride_y != INT_MIN && src_stride_y == -dst_stride_y &&
+      src_y == dst_y + (ptrdiff_t)(height - 1) * dst_stride_y) {
+    MirrorPlane16InPlace(dst_y, dst_stride_y, width, height, 1,
+                         GetMirrorRow_16);
+    return;
+  }
+  MirrorRow_16 = GetMirrorRow_16(width);
 
   // Mirror plane
   for (y = 0; y < height; ++y) {
@@ -3927,26 +4150,8 @@ void MirrorPlane_16(const uint16_t* src_y,
   }
 }
 
-// Mirror a plane of UV data.
-LIBYUV_API
-void MirrorUVPlane(const uint8_t* src_uv,
-                   int src_stride_uv,
-                   uint8_t* dst_uv,
-                   int dst_stride_uv,
-                   int width,
-                   int height) {
-  int y;
-  void (*MirrorUVRow)(const uint8_t* src, uint8_t* dst, int width) =
-      MirrorUVRow_C;
-  if (width <= 0 || height == 0 || height == INT_MIN) {
-    return;
-  }
-  // Negative height means invert the image.
-  if (height < 0) {
-    height = -height;
-    src_uv = src_uv + (ptrdiff_t)(height - 1) * src_stride_uv;
-    src_stride_uv = -src_stride_uv;
-  }
+static MirrorRowFn GetMirrorUVRow(int width) {
+  MirrorRowFn MirrorUVRow = MirrorUVRow_C;
 #if defined(HAS_MIRRORUVROW_NEON)
   if (TestCpuFlag(kCpuHasNEON)) {
     MirrorUVRow = MirrorUVRow_Any_NEON;
@@ -4028,6 +4233,41 @@ void MirrorUVPlane(const uint8_t* src_uv,
     MirrorUVRow = MirrorUVRow_HVX;
   }
 #endif
+  (void)width;
+  return MirrorUVRow;
+}
+
+// Mirror a plane of UV data.
+LIBYUV_API
+void MirrorUVPlane(const uint8_t* src_uv,
+                   int src_stride_uv,
+                   uint8_t* dst_uv,
+                   int dst_stride_uv,
+                   int width,
+                   int height) {
+  int y;
+  MirrorRowFn MirrorUVRow;
+  if (!src_uv || !dst_uv || width <= 0 || height == 0 || height == INT_MIN) {
+    return;
+  }
+  // Negative height means invert the image.
+  if (height < 0) {
+    height = -height;
+    src_uv = src_uv + (ptrdiff_t)(height - 1) * src_stride_uv;
+    src_stride_uv = -src_stride_uv;
+  }
+  if (src_uv == dst_uv && (height == 1 || src_stride_uv == dst_stride_uv)) {
+    MirrorPlaneBytesInPlace(dst_uv, dst_stride_uv, width, height, 0, 2,
+                            GetMirrorUVRow);
+    return;
+  }
+  if (dst_stride_uv != INT_MIN && src_stride_uv == -dst_stride_uv &&
+      src_uv == dst_uv + (ptrdiff_t)(height - 1) * dst_stride_uv) {
+    MirrorPlaneBytesInPlace(dst_uv, dst_stride_uv, width, height, 1, 2,
+                            GetMirrorUVRow);
+    return;
+  }
+  MirrorUVRow = GetMirrorUVRow(width);
 
   // MirrorUV plane
   for (y = 0; y < height; ++y) {
@@ -4141,27 +4381,8 @@ int NV12Mirror(const uint8_t* src_y,
   return 0;
 }
 
-// ARGB mirror.
-LIBYUV_API
-int ARGBMirror(const uint8_t* src_argb,
-               int src_stride_argb,
-               uint8_t* dst_argb,
-               int dst_stride_argb,
-               int width,
-               int height) {
-  int y;
-  void (*ARGBMirrorRow)(const uint8_t* src, uint8_t* dst, int width) =
-      ARGBMirrorRow_C;
-  if (!src_argb || !dst_argb || width <= 0 || height == 0 ||
-      height == INT_MIN) {
-    return -1;
-  }
-  // Negative height means invert the image.
-  if (height < 0) {
-    height = -height;
-    src_argb = src_argb + (ptrdiff_t)(height - 1) * src_stride_argb;
-    src_stride_argb = -src_stride_argb;
-  }
+static MirrorRowFn GetARGBMirrorRow(int width) {
+  MirrorRowFn ARGBMirrorRow = ARGBMirrorRow_C;
 #if defined(HAS_ARGBMIRRORROW_NEON)
   if (TestCpuFlag(kCpuHasNEON)) {
     ARGBMirrorRow = ARGBMirrorRow_Any_NEON;
@@ -4235,6 +4456,43 @@ int ARGBMirror(const uint8_t* src_argb,
     ARGBMirrorRow = ARGBMirrorRow_HVX;
   }
 #endif
+  (void)width;
+  return ARGBMirrorRow;
+}
+
+// ARGB mirror.
+LIBYUV_API
+int ARGBMirror(const uint8_t* src_argb,
+               int src_stride_argb,
+               uint8_t* dst_argb,
+               int dst_stride_argb,
+               int width,
+               int height) {
+  int y;
+  MirrorRowFn ARGBMirrorRow;
+  if (!src_argb || !dst_argb || width <= 0 || height == 0 ||
+      height == INT_MIN) {
+    return -1;
+  }
+  // Negative height means invert the image.
+  if (height < 0) {
+    height = -height;
+    src_argb = src_argb + (ptrdiff_t)(height - 1) * src_stride_argb;
+    src_stride_argb = -src_stride_argb;
+  }
+  if (src_argb == dst_argb &&
+      (height == 1 || src_stride_argb == dst_stride_argb)) {
+    MirrorPlaneBytesInPlace(dst_argb, dst_stride_argb, width, height, 0, 4,
+                            GetARGBMirrorRow);
+    return 0;
+  }
+  if (dst_stride_argb != INT_MIN && src_stride_argb == -dst_stride_argb &&
+      src_argb == dst_argb + (ptrdiff_t)(height - 1) * dst_stride_argb) {
+    MirrorPlaneBytesInPlace(dst_argb, dst_stride_argb, width, height, 1, 4,
+                            GetARGBMirrorRow);
+    return 0;
+  }
+  ARGBMirrorRow = GetARGBMirrorRow(width);
 
   // Mirror plane
   for (y = 0; y < height; ++y) {
@@ -4245,27 +4503,8 @@ int ARGBMirror(const uint8_t* src_argb,
   return 0;
 }
 
-// RGB24 mirror.
-LIBYUV_API
-int RGB24Mirror(const uint8_t* src_rgb24,
-                int src_stride_rgb24,
-                uint8_t* dst_rgb24,
-                int dst_stride_rgb24,
-                int width,
-                int height) {
-  int y;
-  void (*RGB24MirrorRow)(const uint8_t* src, uint8_t* dst, int width) =
-      RGB24MirrorRow_C;
-  if (!src_rgb24 || !dst_rgb24 || width <= 0 || height == 0 ||
-      height == INT_MIN) {
-    return -1;
-  }
-  // Negative height means invert the image.
-  if (height < 0) {
-    height = -height;
-    src_rgb24 = src_rgb24 + (ptrdiff_t)(height - 1) * src_stride_rgb24;
-    src_stride_rgb24 = -src_stride_rgb24;
-  }
+static MirrorRowFn GetRGB24MirrorRow(int width) {
+  MirrorRowFn RGB24MirrorRow = RGB24MirrorRow_C;
 #if defined(HAS_RGB24MIRRORROW_NEON)
   if (TestCpuFlag(kCpuHasNEON)) {
     RGB24MirrorRow = RGB24MirrorRow_Any_NEON;
@@ -4347,6 +4586,43 @@ int RGB24Mirror(const uint8_t* src_rgb24,
     RGB24MirrorRow = RGB24MirrorRow_HVX;
   }
 #endif
+  (void)width;
+  return RGB24MirrorRow;
+}
+
+// RGB24 mirror.
+LIBYUV_API
+int RGB24Mirror(const uint8_t* src_rgb24,
+                int src_stride_rgb24,
+                uint8_t* dst_rgb24,
+                int dst_stride_rgb24,
+                int width,
+                int height) {
+  int y;
+  MirrorRowFn RGB24MirrorRow;
+  if (!src_rgb24 || !dst_rgb24 || width <= 0 || height == 0 ||
+      height == INT_MIN) {
+    return -1;
+  }
+  // Negative height means invert the image.
+  if (height < 0) {
+    height = -height;
+    src_rgb24 = src_rgb24 + (ptrdiff_t)(height - 1) * src_stride_rgb24;
+    src_stride_rgb24 = -src_stride_rgb24;
+  }
+  if (src_rgb24 == dst_rgb24 &&
+      (height == 1 || src_stride_rgb24 == dst_stride_rgb24)) {
+    MirrorPlaneBytesInPlace(dst_rgb24, dst_stride_rgb24, width, height, 0, 3,
+                            GetRGB24MirrorRow);
+    return 0;
+  }
+  if (dst_stride_rgb24 != INT_MIN && src_stride_rgb24 == -dst_stride_rgb24 &&
+      src_rgb24 == dst_rgb24 + (ptrdiff_t)(height - 1) * dst_stride_rgb24) {
+    MirrorPlaneBytesInPlace(dst_rgb24, dst_stride_rgb24, width, height, 1, 3,
+                            GetRGB24MirrorRow);
+    return 0;
+  }
+  RGB24MirrorRow = GetRGB24MirrorRow(width);
 
   // Mirror plane
   for (y = 0; y < height; ++y) {

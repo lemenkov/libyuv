@@ -10,7 +10,6 @@
 
 #include "libyuv/rotate.h"
 
-#include <assert.h>
 #include <limits.h>
 
 #include "libyuv/convert.h"
@@ -233,175 +232,11 @@ void RotatePlane180(const uint8_t* src,
                     int dst_stride,
                     int width,
                     int height) {
-  // Swap top and bottom row and mirror the content. Uses a temporary row.
-  align_buffer_64(row, width);
-  assert(row);
-  if (!row)
+  // Rotate by 180 is a vertical flip (negative height) and horizontal mirror.
+  if (!src || !dst || width <= 0 || height == 0 || height == INT_MIN) {
     return;
-  const uint8_t* src_bot = src + (ptrdiff_t)src_stride * (height - 1);
-  uint8_t* dst_bot = dst + (ptrdiff_t)dst_stride * (height - 1);
-  int half_height = (height + 1) >> 1;
-  int y;
-  void (*MirrorRow)(const uint8_t* src, uint8_t* dst, int width) = MirrorRow_C;
-  void (*CopyRow)(const uint8_t* src, uint8_t* dst, int width) = CopyRow_C;
-#if defined(HAS_MIRRORROW_NEON)
-  if (TestCpuFlag(kCpuHasNEON)) {
-    MirrorRow = MirrorRow_Any_NEON;
-    if (IS_ALIGNED(width, 32)) {
-      MirrorRow = MirrorRow_NEON;
-    }
   }
-#endif
-#if defined(HAS_MIRRORROW_SVE2)
-  if (TestCpuFlag(kCpuHasSVE2)) {
-    MirrorRow = MirrorRow_SVE2;
-  }
-#endif
-#if defined(HAS_MIRRORROW_SME)
-  if (TestCpuFlag(kCpuHasSME)) {
-    MirrorRow = MirrorRow_SME;
-  }
-#endif
-#if defined(HAS_MIRRORROW_SSSE3)
-  if (TestCpuFlag(kCpuHasSSSE3)) {
-    MirrorRow = MirrorRow_Any_SSSE3;
-    if (IS_ALIGNED(width, 16)) {
-      MirrorRow = MirrorRow_SSSE3;
-    }
-  }
-#endif
-#if defined(HAS_MIRRORROW_AVX2)
-  if (TestCpuFlag(kCpuHasAVX2)) {
-    MirrorRow = MirrorRow_Any_AVX2;
-    if (IS_ALIGNED(width, 32)) {
-      MirrorRow = MirrorRow_AVX2;
-    }
-  }
-#endif
-#if defined(HAS_MIRRORROW_AVX512BW)
-  if (TestCpuFlag(kCpuHasAVX512BW)) {
-    MirrorRow = MirrorRow_AVX512BW;
-  }
-#endif
-#if defined(HAS_MIRRORROW_AVX512VBMI)
-  if (TestCpuFlag(kCpuHasAVX512VBMI)) {
-    MirrorRow = MirrorRow_AVX512VBMI;
-  }
-#endif
-#if defined(HAS_MIRRORROW_LSX)
-  if (TestCpuFlag(kCpuHasLSX)) {
-    MirrorRow = MirrorRow_Any_LSX;
-    if (IS_ALIGNED(width, 16)) {
-      MirrorRow = MirrorRow_LSX;
-    }
-  }
-#endif
-#if defined(HAS_MIRRORROW_LASX)
-  if (TestCpuFlag(kCpuHasLASX)) {
-    MirrorRow = MirrorRow_Any_LASX;
-    if (IS_ALIGNED(width, 32)) {
-      MirrorRow = MirrorRow_LASX;
-    }
-  }
-#endif
-#if defined(HAS_MIRRORROW_WASMSIMD)
-  if (TestCpuFlag(kCpuHasWASMSIMD)) {
-    MirrorRow = MirrorRow_Any_WASMSIMD;
-    if (IS_ALIGNED(width, 16)) {
-      MirrorRow = MirrorRow_WASMSIMD;
-    }
-  }
-#endif
-#if defined(HAS_MIRRORROW_RELAXEDSIMD)
-  if (TestCpuFlag(kCpuHasRELAXEDSIMD)) {
-    MirrorRow = MirrorRow_Any_RELAXEDSIMD;
-    if (IS_ALIGNED(width, 16)) {
-      MirrorRow = MirrorRow_RELAXEDSIMD;
-    }
-  }
-#endif
-#if defined(HAS_MIRRORROW_HVX)
-  if (TestCpuFlag(kCpuHasHVX)) {
-    MirrorRow = MirrorRow_HVX;
-  }
-#endif
-#if defined(HAS_MIRRORROW_RVV)
-  if (TestCpuFlag(kCpuHasRVV)) {
-    MirrorRow = MirrorRow_RVV;
-  }
-#endif
-#if defined(HAS_COPYROW_SSE2)
-  if (TestCpuFlag(kCpuHasSSE2)) {
-    CopyRow = IS_ALIGNED(width, 32) ? CopyRow_SSE2 : CopyRow_Any_SSE2;
-  }
-#endif
-#if defined(HAS_COPYROW_ERMS)
-  if (TestCpuFlag(kCpuHasERMS)) {
-    CopyRow = CopyRow_ERMS;
-  }
-#endif
-#if defined(HAS_COPYROW_AVX)
-  if (TestCpuFlag(kCpuHasAVX)) {
-    CopyRow = IS_ALIGNED(width, 64) ? CopyRow_AVX : CopyRow_Any_AVX;
-  }
-#endif
-#if defined(HAS_COPYROW_AVX512BW)
-  if (TestCpuFlag(kCpuHasAVX512BW)) {
-    CopyRow = CopyRow_AVX512BW;
-  }
-#endif
-#if defined(HAS_COPYROW_NEON)
-  if (TestCpuFlag(kCpuHasNEON)) {
-    CopyRow = IS_ALIGNED(width, 32) ? CopyRow_NEON : CopyRow_Any_NEON;
-  }
-#endif
-#if defined(HAS_COPYROW_SVE2)
-  if (TestCpuFlag(kCpuHasSVE2)) {
-    CopyRow = CopyRow_SVE2;
-  }
-#endif
-#if defined(HAS_COPYROW_SME)
-  if (TestCpuFlag(kCpuHasSME)) {
-    CopyRow = CopyRow_SME;
-  }
-#endif
-#if defined(HAS_COPYROW_RVV)
-  if (TestCpuFlag(kCpuHasRVV)) {
-    CopyRow = CopyRow_RVV;
-  }
-#endif
-#if defined(HAS_COPYROW_HVX)
-  if (TestCpuFlag(kCpuHasHVX)) {
-    CopyRow = CopyRow_HVX;
-  }
-#endif
-#if defined(HAS_COPYROW_LSX)
-  if (TestCpuFlag(kCpuHasLSX)) {
-    CopyRow = IS_ALIGNED(width, 16) ? CopyRow_LSX : CopyRow_Any_LSX;
-  }
-#endif
-#if defined(HAS_COPYROW_LASX)
-  if (TestCpuFlag(kCpuHasLASX)) {
-    CopyRow = IS_ALIGNED(width, 32) ? CopyRow_LASX : CopyRow_Any_LASX;
-  }
-#endif
-#if defined(HAS_COPYROW_WASMSIMD)
-  if (TestCpuFlag(kCpuHasWASMSIMD)) {
-    CopyRow = IS_ALIGNED(width, 64) ? CopyRow_WASMSIMD : CopyRow_Any_WASMSIMD;
-  }
-#endif
-
-  // Odd height will harmlessly mirror the middle row twice.
-  for (y = 0; y < half_height; ++y) {
-    CopyRow(src, row, width);        // Copy top row into buffer
-    MirrorRow(src_bot, dst, width);  // Mirror bottom row into top row
-    MirrorRow(row, dst_bot, width);  // Mirror buffer into bottom row
-    src += src_stride;
-    dst += dst_stride;
-    src_bot -= src_stride;
-    dst_bot -= dst_stride;
-  }
-  free_aligned_buffer_64(row);
+  MirrorPlane(src, src_stride, dst, dst_stride, width, -height);
 }
 
 static void TransposeUVWxH(const uint8_t* src,

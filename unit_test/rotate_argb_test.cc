@@ -8,11 +8,13 @@
  *  be found in the AUTHORS file in the root of the source tree.
  */
 
+#include <limits.h>
 #include <stdlib.h>
 
 #include "../unit_test/unit_test.h"
 #include "libyuv/cpu_id.h"
 #include "libyuv/planar_functions.h"
+#include "libyuv/rotate.h"
 #include "libyuv/rotate_argb.h"
 
 #if defined(__has_feature)
@@ -783,6 +785,477 @@ TEST_F(LibYUVRotateTest, ARGBAndRGBRotate_Uninit_MSan) {
     free_aligned_buffer_page_end(dst_argb);
     free_aligned_buffer_page_end(src_rgb);
     free_aligned_buffer_page_end(dst_rgb);
+  }
+}
+
+TEST_F(LibYUVRotateTest, Rotate180AndMirror_InPlace_AllTypes) {
+  const int kWidths[] = {1,    2,    15,   16,   31,   32,    63,   64,   2047,
+                         2048, 2049, 2687, 2688, 2689, 4095,  4096, 4097, 4098,
+                         5376, 8191, 8192, 8193, 8194, 16384, 16386};
+  const int kHeights[] = {1, 2, 3, 4, 5};
+  const int kCpuModes[] = {disable_cpu_flags_, benchmark_cpu_info_};
+
+  for (int cpu_mode : kCpuModes) {
+    MaskCpuFlags(cpu_mode);
+    for (int width : kWidths) {
+      for (int height : kHeights) {
+        // 8-bit: RotatePlane (kRotate180, +/-height) and MirrorPlane.
+        {
+          const int stride = width + 7;
+          const int size = stride * height;
+          align_buffer_page_end(src, size);
+          align_buffer_page_end(dst_disjoint, size);
+          align_buffer_page_end(buf_inplace, size);
+          for (int i = 0; i < size; ++i) {
+            src[i] = static_cast<uint8_t>((i * 37 + 13) & 0xff);
+          }
+
+          // Disjoint + in-place RotatePlane180 (+height).
+          memset(dst_disjoint, 0x5a, size);
+          memcpy(buf_inplace, src, size);
+          ASSERT_EQ(0, RotatePlane(src, stride, dst_disjoint, stride, width,
+                                   height, kRotate180));
+          ASSERT_EQ(0, RotatePlane(buf_inplace, stride, buf_inplace, stride,
+                                   width, height, kRotate180));
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              uint8_t expected =
+                  src[(height - 1 - y) * stride + (width - 1 - x)];
+              ASSERT_EQ(expected, dst_disjoint[y * stride + x]);
+              ASSERT_EQ(expected, buf_inplace[y * stride + x]);
+            }
+            for (int x = width; x < stride; ++x) {
+              ASSERT_EQ(0x5a, dst_disjoint[y * stride + x]);
+              ASSERT_EQ(src[y * stride + x], buf_inplace[y * stride + x]);
+            }
+          }
+
+          // In-place RotatePlane180 (-height) and MirrorPlane (+height).
+          memcpy(buf_inplace, src, size);
+          ASSERT_EQ(0, RotatePlane(buf_inplace, stride, buf_inplace, stride,
+                                   width, -height, kRotate180));
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              ASSERT_EQ(src[y * stride + (width - 1 - x)],
+                        buf_inplace[y * stride + x]);
+            }
+          }
+          MirrorPlane(buf_inplace, stride, buf_inplace, stride, width, height);
+          ASSERT_EQ(0, memcmp(src, buf_inplace, size));
+
+          free_aligned_buffer_page_end(src);
+          free_aligned_buffer_page_end(dst_disjoint);
+          free_aligned_buffer_page_end(buf_inplace);
+        }
+
+        // 16-bit: RotatePlane_16 (kRotate180, +/-height) and MirrorPlane_16.
+        {
+          const int stride = width + 5;
+          const int size = stride * height;
+          align_buffer_page_end_16(src, size);
+          align_buffer_page_end_16(dst_disjoint, size);
+          align_buffer_page_end_16(buf_inplace, size);
+          for (int i = 0; i < size; ++i) {
+            src[i] = static_cast<uint16_t>((i * 257 + 19) & 0xffff);
+          }
+
+          memset(dst_disjoint, 0x5a, size * sizeof(uint16_t));
+          memcpy(buf_inplace, src, size * sizeof(uint16_t));
+          ASSERT_EQ(0, RotatePlane_16(src, stride, dst_disjoint, stride, width,
+                                      height, kRotate180));
+          ASSERT_EQ(0, RotatePlane_16(buf_inplace, stride, buf_inplace, stride,
+                                      width, height, kRotate180));
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              uint16_t expected =
+                  src[(height - 1 - y) * stride + (width - 1 - x)];
+              ASSERT_EQ(expected, dst_disjoint[y * stride + x]);
+              ASSERT_EQ(expected, buf_inplace[y * stride + x]);
+            }
+            for (int x = width; x < stride; ++x) {
+              ASSERT_EQ(0x5a5a, dst_disjoint[y * stride + x]);
+              ASSERT_EQ(src[y * stride + x], buf_inplace[y * stride + x]);
+            }
+          }
+
+          memcpy(buf_inplace, src, size * sizeof(uint16_t));
+          MirrorPlane_16(buf_inplace, stride, buf_inplace, stride, width,
+                         height);
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              ASSERT_EQ(src[y * stride + (width - 1 - x)],
+                        buf_inplace[y * stride + x]);
+            }
+          }
+          MirrorPlane_16(buf_inplace, stride, buf_inplace, stride, width,
+                         -height);
+          ASSERT_EQ(0, RotatePlane_16(buf_inplace, stride, buf_inplace, stride,
+                                      width, -height, kRotate180));
+          // Mirror (+h), Mirror (-h), Rotate180 (-h) nets a 180-degree rotate.
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              ASSERT_EQ(src[(height - 1 - y) * stride + (width - 1 - x)],
+                        buf_inplace[y * stride + x]);
+            }
+          }
+
+          free_aligned_buffer_page_end_16(src);
+          free_aligned_buffer_page_end_16(dst_disjoint);
+          free_aligned_buffer_page_end_16(buf_inplace);
+        }
+
+        // UV (2 bpp): MirrorUVPlane (+/-height) in-place.
+        {
+          const int stride = width * 2 + 6;
+          const int size = stride * height;
+          align_buffer_page_end(src, size);
+          align_buffer_page_end(buf_inplace, size);
+          for (int i = 0; i < size; ++i) {
+            src[i] = static_cast<uint8_t>((i * 53 + 7) & 0xff);
+          }
+
+          memcpy(buf_inplace, src, size);
+          MirrorUVPlane(buf_inplace, stride, buf_inplace, stride, width,
+                        -height);
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              int sx = (height - 1 - y) * stride + (width - 1 - x) * 2;
+              int dx = y * stride + x * 2;
+              ASSERT_EQ(src[sx], buf_inplace[dx]);
+              ASSERT_EQ(src[sx + 1], buf_inplace[dx + 1]);
+            }
+          }
+          MirrorUVPlane(buf_inplace, stride, buf_inplace, stride, width,
+                        -height);
+          ASSERT_EQ(0, memcmp(src, buf_inplace, size));
+
+          MirrorUVPlane(buf_inplace, stride, buf_inplace, stride, width,
+                        height);
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              int sx = y * stride + (width - 1 - x) * 2;
+              int dx = y * stride + x * 2;
+              ASSERT_EQ(src[sx], buf_inplace[dx]);
+              ASSERT_EQ(src[sx + 1], buf_inplace[dx + 1]);
+            }
+          }
+
+          free_aligned_buffer_page_end(src);
+          free_aligned_buffer_page_end(buf_inplace);
+        }
+
+        // 24-bit (RGB24): RGBRotate (kRotate180, +/-height) and
+        // RGB24Mirror (+/-height).
+        {
+          const int stride = width * 3 + 5;
+          const int size = stride * height;
+          align_buffer_page_end(src, size);
+          align_buffer_page_end(buf_inplace, size);
+          for (int i = 0; i < size; ++i) {
+            src[i] = static_cast<uint8_t>((i * 29 + 3) & 0xff);
+          }
+
+          memcpy(buf_inplace, src, size);
+          ASSERT_EQ(0, RGBRotate(buf_inplace, stride, buf_inplace, stride,
+                                 width, height, kRotate180));
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              int sx = (height - 1 - y) * stride + (width - 1 - x) * 3;
+              int dx = y * stride + x * 3;
+              ASSERT_EQ(src[sx], buf_inplace[dx]);
+              ASSERT_EQ(src[sx + 1], buf_inplace[dx + 1]);
+              ASSERT_EQ(src[sx + 2], buf_inplace[dx + 2]);
+            }
+          }
+          ASSERT_EQ(0, RGB24Mirror(buf_inplace, stride, buf_inplace, stride,
+                                   width, -height));
+          ASSERT_EQ(0, memcmp(src, buf_inplace, size));
+
+          ASSERT_EQ(0, RGBRotate(buf_inplace, stride, buf_inplace, stride,
+                                 width, -height, kRotate180));
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              int sx = y * stride + (width - 1 - x) * 3;
+              int dx = y * stride + x * 3;
+              ASSERT_EQ(src[sx], buf_inplace[dx]);
+              ASSERT_EQ(src[sx + 1], buf_inplace[dx + 1]);
+              ASSERT_EQ(src[sx + 2], buf_inplace[dx + 2]);
+            }
+          }
+          ASSERT_EQ(0, RGB24Mirror(buf_inplace, stride, buf_inplace, stride,
+                                   width, height));
+          ASSERT_EQ(0, memcmp(src, buf_inplace, size));
+
+          free_aligned_buffer_page_end(src);
+          free_aligned_buffer_page_end(buf_inplace);
+        }
+
+        // 32-bit (ARGB): ARGBRotate (kRotate180, +/-height) and
+        // ARGBMirror (+/-height).
+        {
+          const int stride = width * 4 + 8;
+          const int size = stride * height;
+          align_buffer_page_end(src, size);
+          align_buffer_page_end(buf_inplace, size);
+          for (int i = 0; i < size; ++i) {
+            src[i] = static_cast<uint8_t>((i * 41 + 11) & 0xff);
+          }
+
+          memcpy(buf_inplace, src, size);
+          ASSERT_EQ(0, ARGBRotate(buf_inplace, stride, buf_inplace, stride,
+                                  width, height, kRotate180));
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              int sx = (height - 1 - y) * stride + (width - 1 - x) * 4;
+              int dx = y * stride + x * 4;
+              ASSERT_EQ(0, memcmp(src + sx, buf_inplace + dx, 4));
+            }
+          }
+          ASSERT_EQ(0, ARGBMirror(buf_inplace, stride, buf_inplace, stride,
+                                  width, -height));
+          ASSERT_EQ(0, memcmp(src, buf_inplace, size));
+
+          ASSERT_EQ(0, ARGBRotate(buf_inplace, stride, buf_inplace, stride,
+                                  width, -height, kRotate180));
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              int sx = y * stride + (width - 1 - x) * 4;
+              int dx = y * stride + x * 4;
+              ASSERT_EQ(0, memcmp(src + sx, buf_inplace + dx, 4));
+            }
+          }
+          ASSERT_EQ(0, ARGBMirror(buf_inplace, stride, buf_inplace, stride,
+                                  width, height));
+          ASSERT_EQ(0, memcmp(src, buf_inplace, size));
+
+          free_aligned_buffer_page_end(src);
+          free_aligned_buffer_page_end(buf_inplace);
+        }
+      }
+    }
+  }
+}
+
+TEST_F(LibYUVRotateTest, Rotate180AndMirror_InPlace_EdgeCases) {
+  const int kCpuModes[] = {disable_cpu_flags_, benchmark_cpu_info_};
+  const int kWidths[] = {1, 2, 17, 64};
+  const int kHeights[] = {1, 2, 3, 4};
+
+  // Invalid arguments should return -1 (or leave dst untouched for void APIs).
+  {
+    uint8_t src[16];
+    uint8_t dst[16];
+    uint16_t src16[16];
+    uint16_t dst16[16];
+    memset(src, 0x11, sizeof(src));
+    memset(dst, 0x5a, sizeof(dst));
+    memset(src16, 0x11, sizeof(src16));
+    memset(dst16, 0x5a, sizeof(dst16));
+
+    const int kBadWidths[] = {0, -1};
+    const int kBadHeights[] = {0, INT_MIN};
+    EXPECT_EQ(-1, ARGBMirror(NULL, 4, dst, 4, 1, 1));
+    EXPECT_EQ(-1, ARGBMirror(src, 4, NULL, 4, 1, 1));
+    EXPECT_EQ(-1, RGB24Mirror(NULL, 3, dst, 3, 1, 1));
+    EXPECT_EQ(-1, RGB24Mirror(src, 3, NULL, 3, 1, 1));
+    MirrorPlane(NULL, 4, dst, 4, 4, 1);
+    MirrorPlane(src, 4, NULL, 4, 4, 1);
+    MirrorPlane_16(NULL, 4, dst16, 4, 4, 1);
+    MirrorPlane_16(src16, 4, NULL, 4, 4, 1);
+    MirrorUVPlane(NULL, 8, dst, 8, 4, 1);
+    MirrorUVPlane(src, 8, NULL, 8, 4, 1);
+    RotatePlane180(NULL, 4, dst, 4, 4, 1);
+    RotatePlane180(src, 4, NULL, 4, 4, 1);
+
+    for (int bw : kBadWidths) {
+      EXPECT_EQ(-1, ARGBMirror(src, 4, dst, 4, bw, 1));
+      EXPECT_EQ(-1, RGB24Mirror(src, 3, dst, 3, bw, 1));
+      MirrorPlane(src, 4, dst, 4, bw, 1);
+      MirrorPlane_16(src16, 4, dst16, 4, bw, 1);
+      MirrorUVPlane(src, 8, dst, 8, bw, 1);
+      RotatePlane180(src, 4, dst, 4, bw, 1);
+    }
+    for (int bh : kBadHeights) {
+      EXPECT_EQ(-1, ARGBMirror(src, 4, dst, 4, 1, bh));
+      EXPECT_EQ(-1, RGB24Mirror(src, 3, dst, 3, 1, bh));
+      MirrorPlane(src, 4, dst, 4, 1, bh);
+      MirrorPlane_16(src16, 4, dst16, 4, 1, bh);
+      MirrorUVPlane(src, 8, dst, 8, 1, bh);
+      RotatePlane180(src, 4, dst, 4, 1, bh);
+    }
+    for (size_t i = 0; i < sizeof(dst); ++i) {
+      ASSERT_EQ(0x5a, dst[i]);
+    }
+    for (size_t i = 0; i < 16; ++i) {
+      ASSERT_EQ(0x5a5a, dst16[i]);
+    }
+  }
+
+  for (int cpu_mode : kCpuModes) {
+    MaskCpuFlags(cpu_mode);
+    for (int width : kWidths) {
+      for (int height : kHeights) {
+        const int stride = width + 5;
+        const int size = stride * height;
+        align_buffer_page_end(src, size);
+        align_buffer_page_end(dst, size);
+        align_buffer_page_end(buf, size);
+        for (int i = 0; i < size; ++i) {
+          src[i] = static_cast<uint8_t>((i * 61 + 17) & 0xff);
+        }
+
+        // Direct RotatePlane180 (+height and -height, disjoint and in-place).
+        memcpy(buf, src, size);
+        RotatePlane180(src, stride, dst, stride, width, height);
+        RotatePlane180(buf, stride, buf, stride, width, height);
+        for (int y = 0; y < height; ++y) {
+          for (int x = 0; x < width; ++x) {
+            uint8_t expected = src[(height - 1 - y) * stride + (width - 1 - x)];
+            ASSERT_EQ(expected, dst[y * stride + x]);
+            ASSERT_EQ(expected, buf[y * stride + x]);
+          }
+          for (int x = width; x < stride; ++x) {
+            ASSERT_EQ(src[y * stride + x], buf[y * stride + x]);
+          }
+        }
+        RotatePlane180(src, stride, dst, stride, width, -height);
+        memcpy(buf, src, size);
+        RotatePlane180(buf, stride, buf, stride, width, -height);
+        for (int y = 0; y < height; ++y) {
+          for (int x = 0; x < width; ++x) {
+            uint8_t expected = src[y * stride + (width - 1 - x)];
+            ASSERT_EQ(expected, dst[y * stride + x]);
+            ASSERT_EQ(expected, buf[y * stride + x]);
+          }
+        }
+
+        // Negative-stride in-place cases: opposite strides and both negative.
+        memcpy(buf, src, size);
+        MirrorPlane(buf + (height - 1) * stride, -stride, buf, stride, width,
+                    height);
+        for (int y = 0; y < height; ++y) {
+          for (int x = 0; x < width; ++x) {
+            ASSERT_EQ(src[(height - 1 - y) * stride + (width - 1 - x)],
+                      buf[y * stride + x]);
+          }
+        }
+        MirrorPlane(buf, stride, buf + (height - 1) * stride, -stride, width,
+                    height);
+        ASSERT_EQ(0, memcmp(src, buf, size));
+
+        MirrorPlane(buf + (height - 1) * stride, -stride,
+                    buf + (height - 1) * stride, -stride, width, height);
+        for (int y = 0; y < height; ++y) {
+          for (int x = 0; x < width; ++x) {
+            ASSERT_EQ(src[y * stride + (width - 1 - x)], buf[y * stride + x]);
+          }
+        }
+        MirrorPlane(buf + (height - 1) * stride, -stride,
+                    buf + (height - 1) * stride, -stride, width, -height);
+        MirrorPlane(buf, stride, buf, stride, width, -height);
+        MirrorPlane(buf, stride, buf, stride, width, height);
+        ASSERT_EQ(0, memcmp(src, buf, size));
+
+        // Negative-stride in-place for RotatePlane180 (both strides negative).
+        RotatePlane180(buf + (height - 1) * stride, -stride,
+                       buf + (height - 1) * stride, -stride, width, height);
+        RotatePlane180(buf, stride, buf, stride, width, height);
+        ASSERT_EQ(0, memcmp(src, buf, size));
+
+        free_aligned_buffer_page_end(src);
+        free_aligned_buffer_page_end(dst);
+        free_aligned_buffer_page_end(buf);
+
+        // Tightly packed (stride == width * bpp) for all 5 formats.
+        const int kBpps[] = {1, 2, 2, 3, 4};
+        for (int fmt = 0; fmt < 5; ++fmt) {
+          const int bpp = kBpps[fmt];
+          const int packed_stride = width * bpp;
+          const int packed_size = packed_stride * height;
+          align_buffer_page_end(p_src, packed_size);
+          align_buffer_page_end(p_buf, packed_size);
+          for (int i = 0; i < packed_size; ++i) {
+            p_src[i] = static_cast<uint8_t>((i * 73 + fmt * 19 + 5) & 0xff);
+          }
+          memcpy(p_buf, p_src, packed_size);
+          if (fmt == 0) {
+            MirrorPlane(p_buf, packed_stride, p_buf, packed_stride, width,
+                        -height);
+          } else if (fmt == 1) {
+            MirrorPlane_16(reinterpret_cast<uint16_t*>(p_buf), width,
+                           reinterpret_cast<uint16_t*>(p_buf), width, width,
+                           -height);
+          } else if (fmt == 2) {
+            MirrorUVPlane(p_buf, packed_stride, p_buf, packed_stride, width,
+                          -height);
+          } else if (fmt == 3) {
+            ASSERT_EQ(0, RGB24Mirror(p_buf, packed_stride, p_buf, packed_stride,
+                                     width, -height));
+          } else {
+            ASSERT_EQ(0, ARGBMirror(p_buf, packed_stride, p_buf, packed_stride,
+                                    width, -height));
+          }
+          for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+              ASSERT_EQ(0, memcmp(p_src + (height - 1 - y) * packed_stride +
+                                      (width - 1 - x) * bpp,
+                                  p_buf + y * packed_stride + x * bpp, bpp));
+            }
+          }
+          free_aligned_buffer_page_end(p_src);
+          free_aligned_buffer_page_end(p_buf);
+        }
+      }
+
+      // height == 1 with src_stride != dst_stride (in-place).
+      {
+        const int row_bytes = width * 4;
+        const int buf_bytes = row_bytes * 2;
+        align_buffer_page_end(src, row_bytes);
+        align_buffer_page_end(buf, buf_bytes);
+        for (int i = 0; i < row_bytes; ++i) {
+          src[i] = static_cast<uint8_t>((i * 47 + 23) & 0xff);
+        }
+        memset(buf, 0x5a, buf_bytes);
+        uint8_t* row1 = buf + row_bytes;
+        memcpy(row1, src, row_bytes);
+        MirrorPlane(row1, width, row1, 0, width, 1);
+        for (int x = 0; x < width; ++x) {
+          ASSERT_EQ(src[width - 1 - x], row1[x]);
+        }
+        memcpy(row1, src, row_bytes);
+        MirrorPlane(row1, width, row1, -width, width, 1);
+        for (int x = 0; x < width; ++x) {
+          ASSERT_EQ(src[width - 1 - x], row1[x]);
+        }
+        memcpy(row1, src, row_bytes);
+        ASSERT_EQ(0, ARGBMirror(row1, row_bytes, row1, -row_bytes, width, -1));
+        for (int x = 0; x < width; ++x) {
+          ASSERT_EQ(0, memcmp(src + (width - 1 - x) * 4, row1 + x * 4, 4));
+        }
+        memcpy(row1, src, row_bytes);
+        ASSERT_EQ(0, RGB24Mirror(row1, width * 3, row1, 0, width, 1));
+        for (int x = 0; x < width; ++x) {
+          ASSERT_EQ(0, memcmp(src + (width - 1 - x) * 3, row1 + x * 3, 3));
+        }
+        memcpy(row1, src, row_bytes);
+        MirrorUVPlane(row1, width * 2, row1, 0, width, -1);
+        for (int x = 0; x < width; ++x) {
+          ASSERT_EQ(0, memcmp(src + (width - 1 - x) * 2, row1 + x * 2, 2));
+        }
+        memcpy(row1, src, row_bytes);
+        MirrorPlane_16(reinterpret_cast<uint16_t*>(row1), width,
+                       reinterpret_cast<uint16_t*>(row1), -width, width, 1);
+        for (int x = 0; x < width; ++x) {
+          ASSERT_EQ(0, memcmp(src + (width - 1 - x) * 2, row1 + x * 2, 2));
+        }
+        for (int i = 0; i < row_bytes; ++i) {
+          ASSERT_EQ(0x5a, buf[i]);
+        }
+        free_aligned_buffer_page_end(src);
+        free_aligned_buffer_page_end(buf);
+      }
+    }
   }
 }
 
