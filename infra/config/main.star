@@ -45,9 +45,8 @@ luci.project(
         acl.entry(acl.LOGDOG_READER, groups = ["all"]),
         acl.entry(acl.LOGDOG_WRITER, groups = ["luci-logdog-chromium-writers"]),
         acl.entry(acl.SCHEDULER_READER, groups = ["all"]),
-        acl.entry(acl.SCHEDULER_OWNER, groups = ["project-libyuv-admins"]),
+        acl.entry(acl.SCHEDULER_OPERATOR, groups = ["project-libyuv-admins"]),
         acl.entry(acl.BUILDBUCKET_READER, groups = ["all"]),
-        acl.entry(acl.BUILDBUCKET_OWNER, groups = ["project-libyuv-admins"]),
     ],
     bindings = [
         luci.binding(
@@ -162,8 +161,14 @@ luci.cq_group(
 
 # Generates cr-buildbucket.cfg
 
+# Granted on every bucket except `cron`.
+_ADMIN_BUCKET_ACLS = [
+    acl.entry(acl.BUILDBUCKET_OWNER, groups = ["project-libyuv-admins"]),
+]
+
 luci.bucket(
     name = "ci",
+    acls = _ADMIN_BUCKET_ACLS,
     constraints = luci.bucket_constraints(
         pools = ["luci.flex.ci"],
     ),
@@ -171,6 +176,7 @@ luci.bucket(
 luci.bucket(
     name = "ci.shadow",
     shadows = "ci",
+    acls = _ADMIN_BUCKET_ACLS,
     constraints = luci.bucket_constraints(
         pools = ["luci.flex.ci"],
         service_accounts = [
@@ -193,7 +199,7 @@ luci.bucket(
 )
 luci.bucket(
     name = "try",
-    acls = [
+    acls = _ADMIN_BUCKET_ACLS + [
         acl.entry(acl.BUILDBUCKET_TRIGGERER, groups = [
             "project-libyuv-tryjob-access",
             "service-account-cq",
@@ -209,6 +215,7 @@ luci.bucket(
 luci.bucket(
     name = "try.shadow",
     shadows = "try",
+    acls = _ADMIN_BUCKET_ACLS,
     constraints = luci.bucket_constraints(
         pools = ["luci.flex.try"],
         service_accounts = [
@@ -229,6 +236,7 @@ luci.bucket(
     ],
     dynamic = True,
 )
+
 luci.bucket(
     name = "cron",
 )
