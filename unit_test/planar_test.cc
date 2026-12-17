@@ -9141,7 +9141,7 @@ TEST_F(LibYUVPlanarTest, ARGBRect_InvertOffset) {
 
 TEST_F(LibYUVPlanarTest, CopyPlane_Alignments) {
   const int kWidths[] = {1,   7,   31,  63,  64,  65,  127, 128, 129,
-                         255, 256, 257, 511, 512, 513, 577, 640};
+                         255, 256, 257, 511, 512, 513, 576, 577, 640};
   const int kHeight = 3;
   const int kGuard = 64;
   const int kMaxStride = 640 + 73;
@@ -9153,27 +9153,39 @@ TEST_F(LibYUVPlanarTest, CopyPlane_Alignments) {
   align_buffer_page_end(dst_opt, kBufSize);
   MemRandomize(src, kBufSize);
 
-  for (int width : kWidths) {
-    const int stride = width + 73;
-    for (int dst_off = 0; dst_off < 64; ++dst_off) {
-      const int src_offs[3] = {dst_off, (dst_off + 7) & 63, 0};
-      for (int src_off : src_offs) {
-        memset(dst_c, kCanary, kBufSize);
-        memset(dst_opt, kCanary, kBufSize);
+  int cpu_configs[2] = {benchmark_cpu_info_, 0};
+  int num_configs = 1;
+#if defined(__x86_64__) || defined(_M_X64)
+  if ((benchmark_cpu_info_ & kCpuHasAVX512BW) &&
+      (benchmark_cpu_info_ & kCpuHasAVX)) {
+    cpu_configs[num_configs++] = benchmark_cpu_info_ & ~kCpuHasAVX512BW;
+  }
+#endif
 
-        MaskCpuFlags(disable_cpu_flags_);
-        CopyPlane(src + kGuard + src_off, stride, dst_c + kGuard + dst_off,
-                  stride, width, kHeight);
-        MaskCpuFlags(benchmark_cpu_info_);
-        CopyPlane(src + kGuard + src_off, stride, dst_opt + kGuard + dst_off,
-                  stride, width, kHeight);
+  for (int ci = 0; ci < num_configs; ++ci) {
+    for (int width : kWidths) {
+      const int stride = width + 73;
+      for (int dst_off = 0; dst_off < 64; ++dst_off) {
+        const int src_offs[3] = {dst_off, (dst_off + 7) & 63, 0};
+        for (int src_off : src_offs) {
+          memset(dst_c, kCanary, kBufSize);
+          memset(dst_opt, kCanary, kBufSize);
 
-        ASSERT_EQ(0, memcmp(dst_c, dst_opt, kBufSize))
-            << "width=" << width << " src_off=" << src_off
-            << " dst_off=" << dst_off;
+          MaskCpuFlags(disable_cpu_flags_);
+          CopyPlane(src + kGuard + src_off, stride, dst_c + kGuard + dst_off,
+                    stride, width, kHeight);
+          MaskCpuFlags(cpu_configs[ci]);
+          CopyPlane(src + kGuard + src_off, stride, dst_opt + kGuard + dst_off,
+                    stride, width, kHeight);
+
+          ASSERT_EQ(0, memcmp(dst_c, dst_opt, kBufSize))
+              << "ci=" << ci << " width=" << width << " src_off=" << src_off
+              << " dst_off=" << dst_off;
+        }
       }
     }
   }
+  MaskCpuFlags(benchmark_cpu_info_);
 
   free_aligned_buffer_page_end(src);
   free_aligned_buffer_page_end(dst_c);

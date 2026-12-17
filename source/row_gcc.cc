@@ -12184,6 +12184,40 @@ void CopyRow_SSE2(const uint8_t* src, uint8_t* dst, int width) {
 
 #ifdef HAS_COPYROW_AVX
 void CopyRow_AVX(const uint8_t* src, uint8_t* dst, int width) {
+  if (((uintptr_t)dst & 31) != 0 && width >= 512) {
+    intptr_t count = width;
+    uintptr_t head = (-(uintptr_t)dst) & 31;
+    asm volatile(
+        "vmovdqu     (%0),%%ymm0                   \n"
+        "vmovdqu     %%ymm0,(%1)                   \n"
+        "add         %[head],%0                    \n"
+        "add         %[head],%1                    \n"
+        "sub         %[head],%2                    \n"
+        "sub         $0x40,%2                      \n"
+
+        LABELALIGN
+        "1:          \n"
+        "vmovdqu     (%0),%%ymm0                   \n"
+        "vmovdqu     0x20(%0),%%ymm1               \n"
+        "lea         0x40(%0),%0                   \n"
+        "vmovdqu     %%ymm0,(%1)                   \n"
+        "vmovdqu     %%ymm1,0x20(%1)               \n"
+        "lea         0x40(%1),%1                   \n"
+        "sub         $0x40,%2                      \n"
+        "jge         1b                            \n"
+
+        "vmovdqu     (%0,%2),%%ymm0                \n"
+        "vmovdqu     0x20(%0,%2),%%ymm1            \n"
+        "vmovdqu     %%ymm0,(%1,%2)                \n"
+        "vmovdqu     %%ymm1,0x20(%1,%2)            \n"
+        "vzeroupper  \n"
+        : "+r"(src),    // %0
+          "+r"(dst),    // %1
+          "+r"(count)   // %2
+        : [head] "r"(head)
+        : "memory", "cc", "xmm0", "xmm1");
+    return;
+  }
   asm volatile(
       "1:          \n"
       "vmovdqu     (%0),%%ymm0                   \n"

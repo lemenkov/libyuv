@@ -10600,6 +10600,32 @@ void ARGBToUVMatrixRow_AVX512BW(const uint8_t* src_argb,
 #ifdef HAS_COPYROW_AVX
 LIBYUV_TARGET_AVX
 void CopyRow_AVX(const uint8_t* src, uint8_t* dst, int width) {
+  uintptr_t misalign = (uintptr_t)dst & 31;
+  if (misalign && width >= 512) {
+    uintptr_t head = 32 - misalign;
+    __m256i y0 = _mm256_loadu_si256((const __m256i*)src);
+    _mm256_storeu_si256((__m256i*)dst, y0);
+    src += head;
+    dst += head;
+    width -= (int)head;
+    while (width >= 64) {
+      __m256i a0 = _mm256_loadu_si256((const __m256i*)src);
+      __m256i a1 = _mm256_loadu_si256((const __m256i*)(src + 32));
+      _mm256_storeu_si256((__m256i*)dst, a0);
+      _mm256_storeu_si256((__m256i*)(dst + 32), a1);
+      src += 64;
+      dst += 64;
+      width -= 64;
+    }
+    if (width > 0) {
+      __m256i t0 = _mm256_loadu_si256((const __m256i*)(src + width - 64));
+      __m256i t1 = _mm256_loadu_si256((const __m256i*)(src + width - 32));
+      _mm256_storeu_si256((__m256i*)(dst + width - 64), t0);
+      _mm256_storeu_si256((__m256i*)(dst + width - 32), t1);
+    }
+    _mm256_zeroupper();
+    return;
+  }
   do {
     __m256i y0 = _mm256_loadu_si256((const __m256i*)src);
     __m256i y1 = _mm256_loadu_si256((const __m256i*)(src + 32));
