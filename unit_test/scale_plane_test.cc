@@ -1452,4 +1452,159 @@ TEST_F(LibYUVScaleTest, ScaleColsNone_Exact) {
   }
 }
 
+TEST_F(LibYUVScaleTest, ScalePlane_16_Down4_Down34_Down38_BitExact) {
+  const int kSavedFlags = benchmark_cpu_info_;
+  const FilterMode kFilters[] = {kFilterNone, kFilterLinear, kFilterBilinear,
+                                 kFilterBox};
+  const uint16_t kEdges[] = {0u, 1u, 2u, 32767u, 32768u, 65534u, 65535u};
+  // ScalePlaneDown4_16 (1/4), ScalePlaneDown34_16 (3/4),
+  // ScalePlaneDown38_16 (3/8).
+  struct Case {
+    int num;
+    int den;
+    int widths[12];
+    int nwidths;
+  };
+  const Case kCases[] = {
+      {1, 4, {1, 2, 7, 8, 9, 15, 16, 33, 64, 65, 192, 193}, 12},
+      {3, 4, {3, 6, 9, 12, 15, 18, 24, 33, 66, 192, 195}, 11},
+      {3, 8, {3, 6, 9, 12, 15, 18, 24, 33, 66, 192, 195}, 11},
+  };
+  const int kHeights[] = {1, 2, 3, 4, 5, 7};
+  for (const Case& c : kCases) {
+    for (int wi = 0; wi < c.nwidths; ++wi) {
+      int dw = c.widths[wi];
+      int sw = (dw / c.num) * c.den;
+      for (int dh : kHeights) {
+        int sh = (dh * c.den + c.num - 1) / c.num;
+        if (c.num == 1 && c.den == 4) {
+          sh = dh * 4;
+        } else if (dh % c.num != 0) {
+          continue;
+        } else {
+          sh = (dh / c.num) * c.den;
+        }
+        align_buffer_page_end(src_b, sw * sh * 2);
+        align_buffer_page_end(dst_c_b, dw * dh * 2);
+        align_buffer_page_end(dst_opt_b, dw * dh * 2);
+        uint16_t* src = reinterpret_cast<uint16_t*>(src_b);
+        uint16_t* dst_c = reinterpret_cast<uint16_t*>(dst_c_b);
+        uint16_t* dst_opt = reinterpret_cast<uint16_t*>(dst_opt_b);
+        for (int i = 0; i < sw * sh; ++i) {
+          src[i] = (i < 28)
+                       ? kEdges[i % 7]
+                       : static_cast<uint16_t>((i * 40503u + 12345u) & 0xffffu);
+        }
+        for (FilterMode f : kFilters) {
+          MaskCpuFlags(1);
+          ScalePlane_16(src, sw, sw, sh, dst_c, dw, dw, dh, f);
+          MaskCpuFlags(kSavedFlags);
+          ScalePlane_16(src, sw, sw, sh, dst_opt, dw, dw, dh, f);
+          for (int i = 0; i < dw * dh; ++i) {
+            ASSERT_EQ(dst_c[i], dst_opt[i])
+                << "ratio=" << c.num << "/" << c.den << " sw=" << sw
+                << " sh=" << sh << " dw=" << dw << " dh=" << dh << " f=" << f
+                << " i=" << i;
+          }
+        }
+        free_aligned_buffer_page_end(dst_opt_b);
+        free_aligned_buffer_page_end(dst_c_b);
+        free_aligned_buffer_page_end(src_b);
+      }
+    }
+  }
+}
+
+TEST_F(LibYUVScaleTest, ScalePlaneBox_16_And_Large_BitExact) {
+  const int kSavedFlags = benchmark_cpu_info_;
+  // Integer dx (ScaleAddCols1_16: bw=2,3,4,5,6,8,9,13) and fractional dx
+  // (ScaleAddCols2_16: minbw=1..10), plus large box (>256 pixels/box).
+  struct BoxCase {
+    int sw;
+    int sh;
+    int dw;
+    int dh;
+  };
+  const BoxCase kCases[] = {
+      // ScaleAddCols1_16 (integer dx)
+      {4, 5, 4, 1},      // dx=1 (bw=1)
+      {34, 6, 17, 2},    // dx=2
+      {99, 9, 33, 3},    // dx=3
+      {6, 5, 2, 1},      // dx=3 (narrow tail)
+      {100, 10, 25, 2},  // dx=4 (dy=5 avoids ScalePlaneDown4_16)
+      {85, 10, 17, 2},   // dx=5
+      {114, 12, 19, 2},  // dx=6
+      {136, 16, 17, 2},  // dx=8
+      {117, 18, 13, 2},  // dx=9
+      {169, 13, 13, 1},  // dx=13
+      // ScaleAddCols2_16 (fractional dx)
+      {3, 5, 4, 1},      // dx=0.75 (minbw=0)
+      {7, 5, 2, 1},      // dx=3.5 (narrow tail)
+      {50, 9, 33, 3},    // dx=1.515 (minbw=1)
+      {75, 10, 31, 4},   // dx=2.419 (minbw=2)
+      {110, 12, 31, 3},  // dx=3.548 (minbw=3)
+      {140, 15, 29, 3},  // dx=4.827 (minbw=4)
+      {170, 14, 27, 2},  // dx=6.296 (minbw=6)
+      {220, 16, 29, 2},  // dx=7.586 (minbw=7)
+      {250, 16, 29, 2},  // dx=8.620 (minbw=8)
+      {310, 18, 29, 2},  // dx=10.689 (minbw=10)
+      {17, 9, 5, 3},     // narrow width
+      {5, 5, 1, 1},      // 1x1 dst
+      // Large box (boxwidth * boxheight > 256)
+      {512, 260, 16, 8},
+      {530, 270, 17, 9},
+      {300, 300, 7, 5},
+  };
+  for (const BoxCase& c : kCases) {
+    // 16-bit ScalePlane_16
+    {
+      align_buffer_page_end(src_b, c.sw * c.sh * 2);
+      align_buffer_page_end(dst_c_b, c.dw * c.dh * 2);
+      align_buffer_page_end(dst_opt_b, c.dw * c.dh * 2);
+      uint16_t* src = reinterpret_cast<uint16_t*>(src_b);
+      uint16_t* dst_c = reinterpret_cast<uint16_t*>(dst_c_b);
+      uint16_t* dst_opt = reinterpret_cast<uint16_t*>(dst_opt_b);
+      for (int i = 0; i < c.sw * c.sh; ++i) {
+        src[i] = (i % 19 == 0)
+                     ? 65535u
+                     : static_cast<uint16_t>((i * 40503u + 17u) & 0xffffu);
+      }
+      MaskCpuFlags(1);
+      ScalePlane_16(src, c.sw, c.sw, c.sh, dst_c, c.dw, c.dw, c.dh, kFilterBox);
+      MaskCpuFlags(kSavedFlags);
+      ScalePlane_16(src, c.sw, c.sw, c.sh, dst_opt, c.dw, c.dw, c.dh,
+                    kFilterBox);
+      for (int i = 0; i < c.dw * c.dh; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "Box16 sw=" << c.sw << " sh=" << c.sh << " dw=" << c.dw
+            << " dh=" << c.dh << " i=" << i;
+      }
+      free_aligned_buffer_page_end(dst_opt_b);
+      free_aligned_buffer_page_end(dst_c_b);
+      free_aligned_buffer_page_end(src_b);
+    }
+    // 8-bit ScalePlane (exercises ScaleAddCols_Large_AVX2 on large cases)
+    if (c.sw >= 300) {
+      align_buffer_page_end(src, c.sw * c.sh);
+      align_buffer_page_end(dst_c, c.dw * c.dh);
+      align_buffer_page_end(dst_opt, c.dw * c.dh);
+      for (int i = 0; i < c.sw * c.sh; ++i) {
+        src[i] = static_cast<uint8_t>((i * 131u + 29u) & 0xffu);
+      }
+      MaskCpuFlags(1);
+      ScalePlane(src, c.sw, c.sw, c.sh, dst_c, c.dw, c.dw, c.dh, kFilterBox);
+      MaskCpuFlags(kSavedFlags);
+      ScalePlane(src, c.sw, c.sw, c.sh, dst_opt, c.dw, c.dw, c.dh, kFilterBox);
+      for (int i = 0; i < c.dw * c.dh; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "Box8Large sw=" << c.sw << " sh=" << c.sh << " dw=" << c.dw
+            << " dh=" << c.dh << " i=" << i;
+      }
+      free_aligned_buffer_page_end(dst_opt);
+      free_aligned_buffer_page_end(dst_c);
+      free_aligned_buffer_page_end(src);
+    }
+  }
+}
+
 }  // namespace libyuv

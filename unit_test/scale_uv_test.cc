@@ -833,4 +833,96 @@ TEST_F(LibYUVScaleTest, SplitMergeMultiply16_EdgeWidths) {
   free_aligned_buffer_page_end(msb_opt8);
 }
 
+TEST_F(LibYUVScaleTest, UVScale_DownEvenBox_And_LargeBox_BitExact) {
+  const int kSavedFlags = benchmark_cpu_info_;
+  // ScaleUVRowDownEvenBox (8-bit UV, even col_step >= 4, Linear & Bilinear).
+  const int kSteps[] = {4, 6, 8};
+  const int kWidths[] = {1, 2, 7, 8, 9, 15, 16, 17, 33};
+  const FilterMode kEvenFilters[] = {kFilterNone, kFilterLinear,
+                                     kFilterBilinear};
+  for (int step : kSteps) {
+    for (int dw : kWidths) {
+      int sw = dw * step;
+      int dh = 4;
+      int sh = dh * step;
+      align_buffer_page_end(src, sw * sh * 2);
+      align_buffer_page_end(dst_c, dw * dh * 2);
+      align_buffer_page_end(dst_opt, dw * dh * 2);
+      MemRandomize(src, sw * sh * 2);
+      for (FilterMode f : kEvenFilters) {
+        MaskCpuFlags(1);
+        ASSERT_EQ(0, UVScale(src, sw * 2, sw, sh, dst_c, dw * 2, dw, dh, f));
+        MaskCpuFlags(kSavedFlags);
+        ASSERT_EQ(0, UVScale(src, sw * 2, sw, sh, dst_opt, dw * 2, dw, dh, f));
+        for (int i = 0; i < dw * dh * 2; ++i) {
+          ASSERT_EQ(dst_c[i], dst_opt[i])
+              << "UVDownEven step=" << step << " dw=" << dw << " f=" << f
+              << " i=" << i;
+        }
+      }
+      free_aligned_buffer_page_end(dst_opt);
+      free_aligned_buffer_page_end(dst_c);
+      free_aligned_buffer_page_end(src);
+    }
+  }
+
+  // Large box (channels == 2) for both 8-bit UVScale and 16-bit UVScale_16.
+  struct LargeCase {
+    int sw;
+    int sh;
+    int dw;
+    int dh;
+  };
+  const LargeCase kLarge[] = {
+      {320, 280, 10, 8},
+      {310, 270, 13, 7},
+      {260, 260, 5, 5},
+  };
+  for (const LargeCase& c : kLarge) {
+    // 8-bit UVScale kFilterBox
+    {
+      align_buffer_page_end(src, c.sw * c.sh * 2);
+      align_buffer_page_end(dst_c, c.dw * c.dh * 2);
+      align_buffer_page_end(dst_opt, c.dw * c.dh * 2);
+      MemRandomize(src, c.sw * c.sh * 2);
+      MaskCpuFlags(1);
+      ASSERT_EQ(0, UVScale(src, c.sw * 2, c.sw, c.sh, dst_c, c.dw * 2, c.dw,
+                           c.dh, kFilterBox));
+      MaskCpuFlags(kSavedFlags);
+      ASSERT_EQ(0, UVScale(src, c.sw * 2, c.sw, c.sh, dst_opt, c.dw * 2, c.dw,
+                           c.dh, kFilterBox));
+      for (int i = 0; i < c.dw * c.dh * 2; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "UVLarge8 sw=" << c.sw << " dw=" << c.dw << " i=" << i;
+      }
+      free_aligned_buffer_page_end(dst_opt);
+      free_aligned_buffer_page_end(dst_c);
+      free_aligned_buffer_page_end(src);
+    }
+    // 16-bit UVScale_16 kFilterBox
+    {
+      align_buffer_page_end(src_b, c.sw * c.sh * 4);
+      align_buffer_page_end(dst_c_b, c.dw * c.dh * 4);
+      align_buffer_page_end(dst_opt_b, c.dw * c.dh * 4);
+      uint16_t* src = reinterpret_cast<uint16_t*>(src_b);
+      uint16_t* dst_c = reinterpret_cast<uint16_t*>(dst_c_b);
+      uint16_t* dst_opt = reinterpret_cast<uint16_t*>(dst_opt_b);
+      MemRandomize(src_b, c.sw * c.sh * 4);
+      MaskCpuFlags(1);
+      ASSERT_EQ(0, UVScale_16(src, c.sw * 2, c.sw, c.sh, dst_c, c.dw * 2, c.dw,
+                              c.dh, kFilterBox));
+      MaskCpuFlags(kSavedFlags);
+      ASSERT_EQ(0, UVScale_16(src, c.sw * 2, c.sw, c.sh, dst_opt, c.dw * 2,
+                              c.dw, c.dh, kFilterBox));
+      for (int i = 0; i < c.dw * c.dh * 2; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "UVLarge16 sw=" << c.sw << " dw=" << c.dw << " i=" << i;
+      }
+      free_aligned_buffer_page_end(dst_opt_b);
+      free_aligned_buffer_page_end(dst_c_b);
+      free_aligned_buffer_page_end(src_b);
+    }
+  }
+}
+
 }  // namespace libyuv

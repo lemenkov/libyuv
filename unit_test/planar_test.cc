@@ -34,7 +34,6 @@
 // row.h defines SIMD_ALIGNED, overriding unit_test.h
 // TODO(fbarchard): Remove row.h from unittests.  Test public functions.
 #include "libyuv/row.h"
-#include "libyuv/scale_row.h" /* For ScaleSumSamples_Neon */
 #endif
 
 #if defined(__has_feature)
@@ -4952,354 +4951,6 @@ TEST_F(LibYUVPlanarTest, Convert8To16Row_Opt) {
 }
 #endif  // HAS_CONVERT8TO16ROW_AVX512BW || HAS_CONVERT8TO16ROW_AVX2
 
-float TestScaleMaxSamples(int benchmark_width,
-                          int benchmark_height,
-                          int benchmark_iterations,
-                          float scale,
-                          bool opt) {
-  int i, j;
-  float max_c, max_opt = 0.f;
-  // NEON does multiple of 8, so round count up
-  const int kPixels = (benchmark_width * benchmark_height + 7) & ~7;
-  align_buffer_page_end(orig_y, kPixels * 4 * 3 + 48);
-  uint8_t* dst_c = orig_y + kPixels * 4 + 16;
-  uint8_t* dst_opt = orig_y + kPixels * 4 * 2 + 32;
-
-  // Randomize works but may contain some denormals affecting performance.
-  // MemRandomize(orig_y, kPixels * 4);
-  // large values are problematic.  audio is really -1 to 1.
-  for (i = 0; i < kPixels; ++i) {
-    (reinterpret_cast<float*>(orig_y))[i] = sinf(static_cast<float>(i) * 0.1f);
-  }
-  memset(dst_c, 0, kPixels * 4);
-  memset(dst_opt, 1, kPixels * 4);
-
-  max_c = ScaleMaxSamples_C(reinterpret_cast<float*>(orig_y),
-                            reinterpret_cast<float*>(dst_c), scale, kPixels);
-
-  for (j = 0; j < benchmark_iterations; j++) {
-    if (opt) {
-#ifdef HAS_SCALEMAXSAMPLES_NEON
-      if (TestCpuFlag(kCpuHasNEON)) {
-        max_opt = ScaleMaxSamples_NEON(reinterpret_cast<float*>(orig_y),
-                                       reinterpret_cast<float*>(dst_opt), scale,
-                                       kPixels);
-      } else {
-        max_opt = ScaleMaxSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#elif defined(HAS_SCALEMAXSAMPLES_AVX2)
-      if (TestCpuFlag(kCpuHasAVX2)) {
-        max_opt = ScaleMaxSamples_AVX2(reinterpret_cast<float*>(orig_y),
-                                       reinterpret_cast<float*>(dst_opt), scale,
-                                       kPixels);
-      } else {
-        max_opt = ScaleMaxSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#elif defined(HAS_SCALEMAXSAMPLES_LASX) || defined(HAS_SCALEMAXSAMPLES_LSX)
-#ifdef HAS_SCALEMAXSAMPLES_LASX
-      if (TestCpuFlag(kCpuHasLASX)) {
-        max_opt = ScaleMaxSamples_LASX(reinterpret_cast<float*>(orig_y),
-                                       reinterpret_cast<float*>(dst_opt), scale,
-                                       kPixels);
-      } else
-#endif
-#ifdef HAS_SCALEMAXSAMPLES_LSX
-          if (TestCpuFlag(kCpuHasLSX)) {
-        max_opt = ScaleMaxSamples_LSX(reinterpret_cast<float*>(orig_y),
-                                      reinterpret_cast<float*>(dst_opt), scale,
-                                      kPixels);
-      } else
-#endif
-      {
-        max_opt = ScaleMaxSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#elif defined(HAS_SCALEMAXSAMPLES_WASMSIMD)
-      if (TestCpuFlag(kCpuHasWASMSIMD)) {
-        max_opt = ScaleMaxSamples_WASMSIMD(reinterpret_cast<float*>(orig_y),
-                                           reinterpret_cast<float*>(dst_opt),
-                                           scale, kPixels);
-      } else {
-        max_opt = ScaleMaxSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#else
-      max_opt =
-          ScaleMaxSamples_C(reinterpret_cast<float*>(orig_y),
-                            reinterpret_cast<float*>(dst_opt), scale, kPixels);
-#endif
-    } else {
-      max_opt =
-          ScaleMaxSamples_C(reinterpret_cast<float*>(orig_y),
-                            reinterpret_cast<float*>(dst_opt), scale, kPixels);
-    }
-  }
-
-  float max_diff = FAbs(max_opt - max_c);
-  for (i = 0; i < kPixels; ++i) {
-    float abs_diff = FAbs((reinterpret_cast<float*>(dst_c)[i]) -
-                          (reinterpret_cast<float*>(dst_opt)[i]));
-    if (abs_diff > max_diff) {
-      max_diff = abs_diff;
-    }
-  }
-
-  free_aligned_buffer_page_end(orig_y);
-  return max_diff;
-}
-
-TEST_F(LibYUVPlanarTest, TestScaleMaxSamples_C) {
-  float diff = TestScaleMaxSamples(benchmark_width_, benchmark_height_,
-                                   benchmark_iterations_, 1.2f, false);
-  ASSERT_EQ(0, diff);
-}
-
-TEST_F(LibYUVPlanarTest, TestScaleMaxSamples_Opt) {
-  float diff = TestScaleMaxSamples(benchmark_width_, benchmark_height_,
-                                   benchmark_iterations_, 1.2f, true);
-  ASSERT_EQ(0, diff);
-}
-
-float TestScaleSumSamples(int benchmark_width,
-                          int benchmark_height,
-                          int benchmark_iterations,
-                          float scale,
-                          bool opt) {
-  int i, j;
-  float sum_c, sum_opt = 0.f;
-  // NEON does multiple of 8, so round count up
-  const int kPixels = (benchmark_width * benchmark_height + 7) & ~7;
-  if (kPixels <= 0) {
-    return 0.f;
-  }
-  align_buffer_page_end(orig_y, kPixels * 4 * 3);
-  uint8_t* dst_c = orig_y + kPixels * 4;
-  uint8_t* dst_opt = orig_y + kPixels * 4 * 2;
-
-  // Randomize works but may contain some denormals affecting performance.
-  // MemRandomize(orig_y, kPixels * 4);
-  // large values are problematic.  audio is really -1 to 1.
-  for (i = 0; i < kPixels; ++i) {
-    (reinterpret_cast<float*>(orig_y))[i] = sinf(static_cast<float>(i) * 0.1f);
-  }
-  memset(dst_c, 0, kPixels * 4);
-  memset(dst_opt, 1, kPixels * 4);
-
-  sum_c = ScaleSumSamples_C(reinterpret_cast<float*>(orig_y),
-                            reinterpret_cast<float*>(dst_c), scale, kPixels);
-
-  for (j = 0; j < benchmark_iterations; j++) {
-    if (opt) {
-#ifdef HAS_SCALESUMSAMPLES_NEON
-      if (TestCpuFlag(kCpuHasNEON)) {
-        sum_opt = ScaleSumSamples_NEON(reinterpret_cast<float*>(orig_y),
-                                       reinterpret_cast<float*>(dst_opt), scale,
-                                       kPixels);
-      } else {
-        sum_opt = ScaleSumSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#elif defined(HAS_SCALESUMSAMPLES_AVX2)
-      if (TestCpuFlag(kCpuHasAVX2)) {
-        sum_opt = ScaleSumSamples_AVX2(reinterpret_cast<float*>(orig_y),
-                                       reinterpret_cast<float*>(dst_opt), scale,
-                                       kPixels);
-      } else {
-        sum_opt = ScaleSumSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#elif defined(HAS_SCALESUMSAMPLES_LASX) || defined(HAS_SCALESUMSAMPLES_LSX)
-#ifdef HAS_SCALESUMSAMPLES_LASX
-      if (TestCpuFlag(kCpuHasLASX)) {
-        sum_opt = ScaleSumSamples_LASX(reinterpret_cast<float*>(orig_y),
-                                       reinterpret_cast<float*>(dst_opt), scale,
-                                       kPixels);
-      } else
-#endif
-#ifdef HAS_SCALESUMSAMPLES_LSX
-          if (TestCpuFlag(kCpuHasLSX)) {
-        sum_opt = ScaleSumSamples_LSX(reinterpret_cast<float*>(orig_y),
-                                      reinterpret_cast<float*>(dst_opt), scale,
-                                      kPixels);
-      } else
-#endif
-      {
-        sum_opt = ScaleSumSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#elif defined(HAS_SCALESUMSAMPLES_WASMSIMD)
-      if (TestCpuFlag(kCpuHasWASMSIMD)) {
-        sum_opt = ScaleSumSamples_WASMSIMD(reinterpret_cast<float*>(orig_y),
-                                           reinterpret_cast<float*>(dst_opt),
-                                           scale, kPixels);
-      } else {
-        sum_opt = ScaleSumSamples_C(reinterpret_cast<float*>(orig_y),
-                                    reinterpret_cast<float*>(dst_opt), scale,
-                                    kPixels);
-      }
-#else
-      sum_opt =
-          ScaleSumSamples_C(reinterpret_cast<float*>(orig_y),
-                            reinterpret_cast<float*>(dst_opt), scale, kPixels);
-#endif
-    } else {
-      sum_opt =
-          ScaleSumSamples_C(reinterpret_cast<float*>(orig_y),
-                            reinterpret_cast<float*>(dst_opt), scale, kPixels);
-    }
-  }
-
-  float mse_opt = sum_opt / kPixels * 4;
-  float mse_c = sum_c / kPixels * 4;
-  float mse_error = FAbs(mse_opt - mse_c) / mse_c;
-
-  // If the sum of a float is more than 4 million, small adds are round down on
-  // float and produce different results with vectorized sum vs scalar sum.
-  // Ignore the difference if the sum is large.
-  float max_diff = 0.f;
-  if (mse_error > 0.0001 && sum_c < 4000000) {  // allow .01% difference of mse
-    max_diff = mse_error;
-  }
-
-  for (i = 0; i < kPixels; ++i) {
-    float abs_diff = FAbs((reinterpret_cast<float*>(dst_c)[i]) -
-                          (reinterpret_cast<float*>(dst_opt)[i]));
-    if (abs_diff > max_diff) {
-      max_diff = abs_diff;
-    }
-  }
-
-  free_aligned_buffer_page_end(orig_y);
-  return max_diff;
-}
-
-TEST_F(LibYUVPlanarTest, TestScaleSumSamples_C) {
-  float diff = TestScaleSumSamples(benchmark_width_, benchmark_height_,
-                                   benchmark_iterations_, 1.2f, false);
-  ASSERT_EQ(0, diff);
-}
-
-TEST_F(LibYUVPlanarTest, TestScaleSumSamples_Opt) {
-  float diff = TestScaleSumSamples(benchmark_width_, benchmark_height_,
-                                   benchmark_iterations_, 1.2f, true);
-  ASSERT_EQ(0, diff);
-}
-
-float TestScaleSamples(int benchmark_width,
-                       int benchmark_height,
-                       int benchmark_iterations,
-                       float scale,
-                       bool opt) {
-  int i, j;
-  // NEON does multiple of 8, so round count up
-  const int kPixels = (benchmark_width * benchmark_height + 7) & ~7;
-  if (kPixels <= 0) {
-    return 0.f;
-  }
-  align_buffer_page_end(orig_y, kPixels * 4 * 3);
-  uint8_t* dst_c = orig_y + kPixels * 4;
-  uint8_t* dst_opt = orig_y + kPixels * 4 * 2;
-
-  // Randomize works but may contain some denormals affecting performance.
-  // MemRandomize(orig_y, kPixels * 4);
-  // large values are problematic.  audio is really -1 to 1.
-  for (i = 0; i < kPixels; ++i) {
-    (reinterpret_cast<float*>(orig_y))[i] = sinf(static_cast<float>(i) * 0.1f);
-  }
-  memset(dst_c, 0, static_cast<size_t>(kPixels) * 4);
-  memset(dst_opt, 1, static_cast<size_t>(kPixels) * 4);
-
-  ScaleSamples_C(reinterpret_cast<float*>(orig_y),
-                 reinterpret_cast<float*>(dst_c), scale, kPixels);
-
-  for (j = 0; j < benchmark_iterations; j++) {
-    if (opt) {
-#ifdef HAS_SCALESAMPLES_NEON
-      if (TestCpuFlag(kCpuHasNEON)) {
-        ScaleSamples_NEON(reinterpret_cast<float*>(orig_y),
-                          reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      } else {
-        ScaleSamples_C(reinterpret_cast<float*>(orig_y),
-                       reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      }
-#elif defined(HAS_SCALESAMPLES_AVX2)
-      if (TestCpuFlag(kCpuHasAVX2)) {
-        ScaleSamples_AVX2(reinterpret_cast<float*>(orig_y),
-                          reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      } else {
-        ScaleSamples_C(reinterpret_cast<float*>(orig_y),
-                       reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      }
-#elif defined(HAS_SCALESAMPLES_LASX) || defined(HAS_SCALESAMPLES_LSX)
-#ifdef HAS_SCALESAMPLES_LASX
-      if (TestCpuFlag(kCpuHasLASX)) {
-        ScaleSamples_LASX(reinterpret_cast<float*>(orig_y),
-                          reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      } else
-#endif
-#ifdef HAS_SCALESAMPLES_LSX
-          if (TestCpuFlag(kCpuHasLSX)) {
-        ScaleSamples_LSX(reinterpret_cast<float*>(orig_y),
-                         reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      } else
-#endif
-      {
-        ScaleSamples_C(reinterpret_cast<float*>(orig_y),
-                       reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      }
-#elif defined(HAS_SCALESAMPLES_WASMSIMD)
-      if (TestCpuFlag(kCpuHasWASMSIMD)) {
-        ScaleSamples_WASMSIMD(reinterpret_cast<float*>(orig_y),
-                              reinterpret_cast<float*>(dst_opt), scale,
-                              kPixels);
-      } else {
-        ScaleSamples_C(reinterpret_cast<float*>(orig_y),
-                       reinterpret_cast<float*>(dst_opt), scale, kPixels);
-      }
-#else
-      ScaleSamples_C(reinterpret_cast<float*>(orig_y),
-                     reinterpret_cast<float*>(dst_opt), scale, kPixels);
-#endif
-    } else {
-      ScaleSamples_C(reinterpret_cast<float*>(orig_y),
-                     reinterpret_cast<float*>(dst_opt), scale, kPixels);
-    }
-  }
-
-  float max_diff = 0.f;
-  for (i = 0; i < kPixels; ++i) {
-    float abs_diff = FAbs((reinterpret_cast<float*>(dst_c)[i]) -
-                          (reinterpret_cast<float*>(dst_opt)[i]));
-    if (abs_diff > max_diff) {
-      max_diff = abs_diff;
-    }
-  }
-
-  free_aligned_buffer_page_end(orig_y);
-  return max_diff;
-}
-
-TEST_F(LibYUVPlanarTest, TestScaleSamples_C) {
-  float diff = TestScaleSamples(benchmark_width_, benchmark_height_,
-                                benchmark_iterations_, 1.2f, false);
-  ASSERT_EQ(0, diff);
-}
-
-TEST_F(LibYUVPlanarTest, TestScaleSamples_Opt) {
-  float diff = TestScaleSamples(benchmark_width_, benchmark_height_,
-                                benchmark_iterations_, 1.2f, true);
-  ASSERT_EQ(0, diff);
-}
-
 float TestCopySamples(int benchmark_width,
                       int benchmark_height,
                       int benchmark_iterations,
@@ -5405,6 +5056,41 @@ TEST_F(LibYUVPlanarTest, TestGaussRow_Opt) {
     } else {
       GaussRow_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
     }
+#elif defined(HAS_GAUSSROW_WASMSIMD)
+    int has_wasmsimd = TestCpuFlag(kCpuHasWASMSIMD);
+    if (has_wasmsimd) {
+      GaussRow_WASMSIMD(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      GaussRow_LASX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+#if defined(HAS_GAUSSROW_LSX)
+    } else if (TestCpuFlag(kCpuHasLSX)) {
+      GaussRow_LSX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+#endif
+    } else {
+      GaussRow_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      GaussRow_LSX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      GaussRow_RVV(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      GaussRow_HVX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
 #else
     GaussRow_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
 #endif
@@ -5474,6 +5160,63 @@ TEST_F(LibYUVPlanarTest, TestGaussCol_Opt) {
                  &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
                  &dst_pixels_opt[0], 1280);
     }
+#elif defined(HAS_GAUSSCOL_WASMSIMD)
+    int has_wasmsimd = TestCpuFlag(kCpuHasWASMSIMD);
+    if (has_wasmsimd) {
+      GaussCol_WASMSIMD(&orig_pixels[0], &orig_pixels[1280],
+                        &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                        &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_C(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                 &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                 &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      GaussCol_LASX(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                    &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                    &dst_pixels_opt[0], 1280);
+#if defined(HAS_GAUSSCOL_LSX)
+    } else if (TestCpuFlag(kCpuHasLSX)) {
+      GaussCol_LSX(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                   &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                   &dst_pixels_opt[0], 1280);
+#endif
+    } else {
+      GaussCol_C(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                 &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                 &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      GaussCol_LSX(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                   &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                   &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_C(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                 &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                 &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      GaussCol_RVV(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                   &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                   &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_C(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                 &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                 &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      GaussCol_HVX(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                   &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                   &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_C(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
+                 &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
+                 &dst_pixels_opt[0], 1280);
+    }
 #else
     GaussCol_C(&orig_pixels[0], &orig_pixels[1280], &orig_pixels[1280 * 2],
                &orig_pixels[1280 * 3], &orig_pixels[1280 * 4],
@@ -5511,6 +5254,41 @@ TEST_F(LibYUVPlanarTest, TestGaussRow_F32_Opt) {
     int has_neon = TestCpuFlag(kCpuHasNEON);
     if (has_neon) {
       GaussRow_F32_NEON(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_F32_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_F32_WASMSIMD)
+    int has_wasmsimd = TestCpuFlag(kCpuHasWASMSIMD);
+    if (has_wasmsimd) {
+      GaussRow_F32_WASMSIMD(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_F32_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_F32_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      GaussRow_F32_LASX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+#if defined(HAS_GAUSSROW_F32_LSX)
+    } else if (TestCpuFlag(kCpuHasLSX)) {
+      GaussRow_F32_LSX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+#endif
+    } else {
+      GaussRow_F32_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_F32_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      GaussRow_F32_LSX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_F32_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_F32_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      GaussRow_F32_RVV(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussRow_F32_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSROW_F32_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      GaussRow_F32_HVX(&orig_pixels[0], &dst_pixels_opt[0], 1280);
     } else {
       GaussRow_F32_C(&orig_pixels[0], &dst_pixels_opt[0], 1280);
     }
@@ -5558,6 +5336,63 @@ TEST_F(LibYUVPlanarTest, TestGaussCol_F32_Opt) {
       GaussCol_F32_NEON(&orig_pixels[0], &orig_pixels[1280],
                         &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
                         &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_F32_C(&orig_pixels[0], &orig_pixels[1280],
+                     &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                     &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_F32_WASMSIMD)
+    int has_wasmsimd = TestCpuFlag(kCpuHasWASMSIMD);
+    if (has_wasmsimd) {
+      GaussCol_F32_WASMSIMD(&orig_pixels[0], &orig_pixels[1280],
+                            &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                            &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_F32_C(&orig_pixels[0], &orig_pixels[1280],
+                     &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                     &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_F32_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      GaussCol_F32_LASX(&orig_pixels[0], &orig_pixels[1280],
+                        &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                        &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+#if defined(HAS_GAUSSCOL_F32_LSX)
+    } else if (TestCpuFlag(kCpuHasLSX)) {
+      GaussCol_F32_LSX(&orig_pixels[0], &orig_pixels[1280],
+                       &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                       &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+#endif
+    } else {
+      GaussCol_F32_C(&orig_pixels[0], &orig_pixels[1280],
+                     &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                     &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_F32_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      GaussCol_F32_LSX(&orig_pixels[0], &orig_pixels[1280],
+                       &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                       &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_F32_C(&orig_pixels[0], &orig_pixels[1280],
+                     &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                     &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_F32_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      GaussCol_F32_RVV(&orig_pixels[0], &orig_pixels[1280],
+                       &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                       &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    } else {
+      GaussCol_F32_C(&orig_pixels[0], &orig_pixels[1280],
+                     &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                     &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
+    }
+#elif defined(HAS_GAUSSCOL_F32_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      GaussCol_F32_HVX(&orig_pixels[0], &orig_pixels[1280],
+                       &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],
+                       &orig_pixels[1280 * 4], &dst_pixels_opt[0], 1280);
     } else {
       GaussCol_F32_C(&orig_pixels[0], &orig_pixels[1280],
                      &orig_pixels[1280 * 2], &orig_pixels[1280 * 3],

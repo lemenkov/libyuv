@@ -257,8 +257,11 @@ extern "C" {
 #define HAS_ARGB4444TOUVROW_AVX2
 #define HAS_ARGB4444TOYROW_AVX2
 #define HAS_ARGBCOLORMATRIXROW_AVX2
+#if defined(__x86_64__)
 #define HAS_ARGBCOLORTABLEROW_AVX2
+#define HAS_RGBCOLORTABLEROW_AVX2
 #define HAS_ARGBLUMACOLORTABLEROW_AVX2
+#endif
 #define HAS_ARGBQUANTIZEROW_AVX2
 #define HAS_ARGBSEPIAROW_AVX2
 #define HAS_ARGBSETROW_AVX2
@@ -287,7 +290,6 @@ extern "C" {
 #define HAS_GAUSSROW_F32_AVX2
 #define HAS_RGB565TOUVROW_AVX2
 #define HAS_RGB565TOYROW_AVX2
-#define HAS_RGBCOLORTABLEROW_AVX2
 #define HAS_SETROW_AVX2
 #define HAS_SOBELROW_AVX2
 #define HAS_SOBELTOPLANEROW_AVX2
@@ -1215,21 +1217,30 @@ extern "C" {
 #define HAS_AR64SHUFFLEROW_LSX
 #define HAS_AR64TOARGBROW_LSX
 #define HAS_ARGB1555TOARGBROW_LSX
+#define HAS_ARGB1555TOUVMATRIXROW_LSX
 #define HAS_ARGB1555TOUVROW_LSX
+#define HAS_ARGB1555TOYMATRIXROW_LSX
 #define HAS_ARGB1555TOYROW_LSX
 #define HAS_ARGB4444TOARGBROW_LSX
+#define HAS_ARGB4444TOUVMATRIXROW_LSX
+#define HAS_ARGB4444TOUVROW_LSX
+#define HAS_ARGB4444TOYMATRIXROW_LSX
+#define HAS_ARGB4444TOYROW_LSX
 #define HAS_ARGBADDROW_LSX
 #define HAS_ARGBALPHABLENDROW_LSX
 #define HAS_ARGBATTENUATEROW_LSX
 #define HAS_ARGBBLENDROW_LSX
 #define HAS_ARGBCOLORMATRIXROW_LSX
+#define HAS_ARGBCOLORTABLEROW_LSX
 #define HAS_ARGBCOPYALPHAROW_LSX
 #define HAS_ARGBCOPYYTOALPHAROW_LSX
 #define HAS_ARGBEXTRACTALPHAROW_LSX
 #define HAS_ARGBGRAYROW_LSX
+#define HAS_ARGBLUMACOLORTABLEROW_LSX
 #define HAS_ARGBMIRRORROW_LSX
 #define HAS_ARGBMULTIPLYROW_LSX
 #define HAS_ARGBORROW_LSX
+#define HAS_ARGBPOLYNOMIALROW_LSX
 #define HAS_ARGBQUANTIZEROW_LSX
 #define HAS_ARGBSEPIAROW_LSX
 #define HAS_ARGBSETROW_LSX
@@ -1259,15 +1270,32 @@ extern "C" {
 #define HAS_CONVERT8TO8ROW_LSX
 #define HAS_COPYROW_16_LSX
 #define HAS_COPYROW_LSX
+#define HAS_COMPUTECUMULATIVESUMROW_LSX
+#define HAS_CUMULATIVESUMTOAVERAGEROW_LSX
 #define HAS_DETILEROW_16_LSX
 #define HAS_DETILEROW_LSX
+#define HAS_DETILESPLITUVROW_LSX
+#define HAS_DETILETOYUY2_LSX
 #define HAS_DIVIDEROW_16_LSX
+#define HAS_GAUSSCOL_F32_LSX
+#define HAS_GAUSSCOL_LSX
+#define HAS_GAUSSROW_F32_LSX
+#define HAS_GAUSSROW_LSX
 #define HAS_HALFFLOATROW_LSX
 #define HAS_HALFMERGEUVROW_LSX
 #define HAS_HALFROW_16_LSX
 #define HAS_HALFROW_16TO8_LSX
 #define HAS_HALFROW_LSX
 #define HAS_HALFUVROW_LSX
+#define HAS_HALFWIDTHROW_LSX
+#define HAS_HALFWIDTHROW_16_LSX
+#define HAS_HALFWIDTHROW_16TO8_LSX
+#define HAS_HALFWIDTHUVROW_LSX
+#define HAS_HALFWIDTHUVROW_16_LSX
+#define HAS_HALFBOXROW_LSX
+#define HAS_HALFBOXROW_16_LSX
+#define HAS_HALFBOXUVROW_LSX
+#define HAS_HALFBOXUVROW_16_LSX
 #define HAS_I400TOARGBROW_LSX
 #define HAS_I422ALPHATOARGBROW_LSX
 #define HAS_I422TOARGB1555ROW_LSX
@@ -1278,6 +1306,7 @@ extern "C" {
 #define HAS_I422TORGBAROW_LSX
 #define HAS_I422TOUYVYROW_LSX
 #define HAS_I422TOYUY2ROW_LSX
+#define HAS_I444ALPHATOARGBROW_LSX
 #define HAS_I444TOARGBROW_LSX
 #define HAS_INTERPOLATEROW_16_LSX
 #define HAS_INTERPOLATEROW_LSX
@@ -1316,6 +1345,7 @@ extern "C" {
 #define HAS_NV12TOARGBROW_LSX
 #define HAS_NV12TORGB565ROW_LSX
 #define HAS_NV21TOARGBROW_LSX
+#define HAS_NV21TOYUV24ROW_LSX
 #define HAS_RAWTOARGBROW_LSX
 #define HAS_RAWTORGB24ROW_LSX
 #define HAS_RAWTORGBAROW_LSX
@@ -1324,21 +1354,27 @@ extern "C" {
 #define HAS_RGB24TOARGBROW_LSX
 #define HAS_RGB24TOUVROW_LSX
 #define HAS_RGB565TOARGBROW_LSX
+#define HAS_RGB565TOUVMATRIXROW_LSX
 #define HAS_RGB565TOUVROW_LSX
+#define HAS_RGB565TOYMATRIXROW_LSX
 #define HAS_RGB565TOYROW_LSX
+#define HAS_RGBCOLORTABLEROW_LSX
 #define HAS_RGBTOUV444MATRIXROW_LSX
 #define HAS_RGBTOUVMATRIXROW_LSX
 #define HAS_RGBTOYMATRIXROW_LSX
 #define HAS_SETROW_LSX
 #define HAS_SOBELROW_LSX
 #define HAS_SOBELTOPLANEROW_LSX
+#define HAS_SOBELXROW_LSX
 #define HAS_SOBELXYROW_LSX
+#define HAS_SOBELYROW_LSX
 #define HAS_SPLITARGBROW_LSX
 #define HAS_SPLITRGBROW_LSX
 #define HAS_SPLITUVROW_16_LSX
 #define HAS_SPLITUVROW_LSX
 #define HAS_SPLITXRGBROW_LSX
 #define HAS_SWAPUVROW_LSX
+#define HAS_UNPACKMT2T_LSX
 #define HAS_UYVYTOARGBROW_LSX
 #define HAS_UYVYTOUV422ROW_LSX
 #define HAS_UYVYTOUVROW_LSX
@@ -1359,21 +1395,30 @@ extern "C" {
 #define HAS_AR64SHUFFLEROW_LASX
 #define HAS_AR64TOARGBROW_LASX
 #define HAS_ARGB1555TOARGBROW_LASX
+#define HAS_ARGB1555TOUVMATRIXROW_LASX
 #define HAS_ARGB1555TOUVROW_LASX
+#define HAS_ARGB1555TOYMATRIXROW_LASX
 #define HAS_ARGB1555TOYROW_LASX
 #define HAS_ARGB4444TOARGBROW_LASX
+#define HAS_ARGB4444TOUVMATRIXROW_LASX
+#define HAS_ARGB4444TOUVROW_LASX
+#define HAS_ARGB4444TOYMATRIXROW_LASX
+#define HAS_ARGB4444TOYROW_LASX
 #define HAS_ARGBADDROW_LASX
 #define HAS_ARGBALPHABLENDROW_LASX
 #define HAS_ARGBATTENUATEROW_LASX
 #define HAS_ARGBBLENDROW_LASX
 #define HAS_ARGBCOLORMATRIXROW_LASX
+#define HAS_ARGBCOLORTABLEROW_LASX
 #define HAS_ARGBCOPYALPHAROW_LASX
 #define HAS_ARGBCOPYYTOALPHAROW_LASX
 #define HAS_ARGBEXTRACTALPHAROW_LASX
 #define HAS_ARGBGRAYROW_LASX
+#define HAS_ARGBLUMACOLORTABLEROW_LASX
 #define HAS_ARGBMIRRORROW_LASX
 #define HAS_ARGBMULTIPLYROW_LASX
 #define HAS_ARGBORROW_LASX
+#define HAS_ARGBPOLYNOMIALROW_LASX
 #define HAS_ARGBQUANTIZEROW_LASX
 #define HAS_ARGBSEPIAROW_LASX
 #define HAS_ARGBSETROW_LASX
@@ -1403,9 +1448,17 @@ extern "C" {
 #define HAS_CONVERT8TO8ROW_LASX
 #define HAS_COPYROW_16_LASX
 #define HAS_COPYROW_LASX
+#define HAS_COMPUTECUMULATIVESUMROW_LASX
+#define HAS_CUMULATIVESUMTOAVERAGEROW_LASX
 #define HAS_DETILEROW_16_LASX
 #define HAS_DETILEROW_LASX
+#define HAS_DETILESPLITUVROW_LASX
+#define HAS_DETILETOYUY2_LASX
 #define HAS_DIVIDEROW_16_LASX
+#define HAS_GAUSSCOL_F32_LASX
+#define HAS_GAUSSCOL_LASX
+#define HAS_GAUSSROW_F32_LASX
+#define HAS_GAUSSROW_LASX
 #define HAS_HALFFLOATROW_LASX
 #define HAS_HALFMERGEUVROW_LASX
 #define HAS_HALFUVROW_LASX
@@ -1431,6 +1484,7 @@ extern "C" {
 #define HAS_I422TORGBAROW_LASX
 #define HAS_I422TOUYVYROW_LASX
 #define HAS_I422TOYUY2ROW_LASX
+#define HAS_I444ALPHATOARGBROW_LASX
 #define HAS_I444TOARGBROW_LASX
 #define HAS_INTERPOLATEROW_16_LASX
 #define HAS_INTERPOLATEROW_LASX
@@ -1469,6 +1523,7 @@ extern "C" {
 #define HAS_NV12TOARGBROW_LASX
 #define HAS_NV12TORGB565ROW_LASX
 #define HAS_NV21TOARGBROW_LASX
+#define HAS_NV21TOYUV24ROW_LASX
 #define HAS_RAWTOARGBROW_LASX
 #define HAS_RAWTORGB24ROW_LASX
 #define HAS_RAWTORGBAROW_LASX
@@ -1477,21 +1532,27 @@ extern "C" {
 #define HAS_RGB24TOARGBROW_LASX
 #define HAS_RGB24TOUVROW_LASX
 #define HAS_RGB565TOARGBROW_LASX
+#define HAS_RGB565TOUVMATRIXROW_LASX
 #define HAS_RGB565TOUVROW_LASX
+#define HAS_RGB565TOYMATRIXROW_LASX
 #define HAS_RGB565TOYROW_LASX
+#define HAS_RGBCOLORTABLEROW_LASX
 #define HAS_RGBTOUV444MATRIXROW_LASX
 #define HAS_RGBTOUVMATRIXROW_LASX
 #define HAS_RGBTOYMATRIXROW_LASX
 #define HAS_SETROW_LASX
 #define HAS_SOBELROW_LASX
 #define HAS_SOBELTOPLANEROW_LASX
+#define HAS_SOBELXROW_LASX
 #define HAS_SOBELXYROW_LASX
+#define HAS_SOBELYROW_LASX
 #define HAS_SPLITARGBROW_LASX
 #define HAS_SPLITRGBROW_LASX
 #define HAS_SPLITUVROW_16_LASX
 #define HAS_SPLITUVROW_LASX
 #define HAS_SPLITXRGBROW_LASX
 #define HAS_SWAPUVROW_LASX
+#define HAS_UNPACKMT2T_LASX
 #define HAS_UYVYTOARGBROW_LASX
 #define HAS_UYVYTOUV422ROW_LASX
 #define HAS_UYVYTOUVROW_LASX
@@ -1636,10 +1697,57 @@ extern "C" {
 #define HAS_AR30TOABGRROW_RVV
 #define HAS_AR30TOAB30ROW_RVV
 #define HAS_INTERPOLATEROW_16_RVV
-#if defined(__riscv_f) || defined(__riscv_zve32f)
+#define HAS_RGB565TOARGBROW_RVV
+#define HAS_ARGB1555TOARGBROW_RVV
+#define HAS_ARGB4444TOARGBROW_RVV
+#define HAS_ARGBTORGB565ROW_RVV
+#define HAS_ARGBTORGB565DITHERROW_RVV
+#define HAS_ARGBTOARGB1555ROW_RVV
+#define HAS_ARGBTOARGB4444ROW_RVV
+#define HAS_RGB565TOYMATRIXROW_RVV
+#define HAS_RGB565TOUVMATRIXROW_RVV
+#define HAS_ARGB1555TOYMATRIXROW_RVV
+#define HAS_ARGB1555TOUVMATRIXROW_RVV
+#define HAS_ARGB4444TOYMATRIXROW_RVV
+#define HAS_ARGB4444TOUVMATRIXROW_RVV
+#define HAS_RGB565TOYROW_RVV
+#define HAS_RGB565TOUVROW_RVV
+#define HAS_ARGB1555TOYROW_RVV
+#define HAS_ARGB1555TOUVROW_RVV
+#define HAS_ARGB4444TOYROW_RVV
+#define HAS_ARGB4444TOUVROW_RVV
+#define HAS_I422TORGB565ROW_RVV
+#define HAS_I422TOARGB1555ROW_RVV
+#define HAS_I422TOARGB4444ROW_RVV
+#define HAS_NV12TORGB565ROW_RVV
+#if defined(__riscv_v_min_vlen) && (__riscv_v_min_vlen >= 128)
+#define HAS_DETILEROW_RVV
+#define HAS_DETILEROW_16_RVV
+#define HAS_DETILESPLITUVROW_RVV
+#define HAS_DETILETOYUY2_RVV
+#define HAS_UNPACKMT2T_RVV
+#endif
+#define HAS_NV21TOYUV24ROW_RVV
+#define HAS_ARGBCOLORMATRIXROW_RVV
+#define HAS_ARGBCOLORTABLEROW_RVV
+#define HAS_RGBCOLORTABLEROW_RVV
+#define HAS_ARGBLUMACOLORTABLEROW_RVV
+#define HAS_ARGBQUANTIZEROW_RVV
+#define HAS_ARGBSHADEROW_RVV
+#define HAS_SOBELXROW_RVV
+#define HAS_SOBELYROW_RVV
+#define HAS_SOBELROW_RVV
+#define HAS_SOBELTOPLANEROW_RVV
+#define HAS_SOBELXYROW_RVV
+#define HAS_GAUSSROW_RVV
+#define HAS_GAUSSCOL_RVV
+#if defined(__riscv_zve32f)
 #define HAS_CUMULATIVESUMTOAVERAGEROW_RVV
 #define HAS_HALFFLOATROW_RVV
 #define HAS_BYTETOFLOATROW_RVV
+#define HAS_ARGBPOLYNOMIALROW_RVV
+#define HAS_GAUSSROW_F32_RVV
+#define HAS_GAUSSCOL_F32_RVV
 #endif
 #endif
 
@@ -1653,15 +1761,20 @@ extern "C" {
 #define HAS_AR64TOARGBROW_WASMSIMD
 #define HAS_ARGB1555TOARGBROW_WASMSIMD
 #define HAS_ARGB1555TOUVMATRIXROW_WASMSIMD
+#define HAS_ARGB1555TOUVROW_WASMSIMD
 #define HAS_ARGB1555TOYMATRIXROW_WASMSIMD
+#define HAS_ARGB1555TOYROW_WASMSIMD
 #define HAS_ARGB4444TOARGBROW_WASMSIMD
 #define HAS_ARGB4444TOUVMATRIXROW_WASMSIMD
+#define HAS_ARGB4444TOUVROW_WASMSIMD
 #define HAS_ARGB4444TOYMATRIXROW_WASMSIMD
+#define HAS_ARGB4444TOYROW_WASMSIMD
 #define HAS_ARGBADDROW_WASMSIMD
 #define HAS_ARGBALPHABLENDROW_WASMSIMD
 #define HAS_ARGBATTENUATEROW_WASMSIMD
 #define HAS_ARGBBLENDROW_WASMSIMD
 #define HAS_ARGBCOLORMATRIXROW_WASMSIMD
+#define HAS_ARGBCOLORTABLEROW_WASMSIMD
 #define HAS_ARGBCOPYALPHAROW_WASMSIMD
 #define HAS_ARGBCOPYYTOALPHAROW_WASMSIMD
 #define HAS_ARGBEXTRACTALPHAROW_WASMSIMD
@@ -1695,16 +1808,22 @@ extern "C" {
 #define HAS_AYUVTOYROW_WASMSIMD
 #define HAS_BLENDPLANEROW_WASMSIMD
 #define HAS_BYTETOFLOATROW_WASMSIMD
+#define HAS_COMPUTECUMULATIVESUMROW_WASMSIMD
 #define HAS_CONVERT16TO8ROW_WASMSIMD
 #define HAS_CONVERT8TO16ROW_WASMSIMD
 #define HAS_CONVERT8TO8ROW_WASMSIMD
 #define HAS_COPYROW_16_WASMSIMD
 #define HAS_COPYROW_WASMSIMD
+#define HAS_CUMULATIVESUMTOAVERAGEROW_WASMSIMD
 #define HAS_DETILEROW_16_WASMSIMD
 #define HAS_DETILEROW_WASMSIMD
 #define HAS_DETILESPLITUVROW_WASMSIMD
 #define HAS_DETILETOYUY2_WASMSIMD
 #define HAS_DIVIDEROW_16_WASMSIMD
+#define HAS_GAUSSCOL_F32_WASMSIMD
+#define HAS_GAUSSCOL_WASMSIMD
+#define HAS_GAUSSROW_F32_WASMSIMD
+#define HAS_GAUSSROW_WASMSIMD
 #define HAS_HALFFLOATROW_WASMSIMD
 #define HAS_HALFMERGEUVROW_WASMSIMD
 #define HAS_HALFUVROW_WASMSIMD
@@ -1769,6 +1888,7 @@ extern "C" {
 #define HAS_NV12TORGB565ROW_WASMSIMD
 #define HAS_NV21TOARGBROW_WASMSIMD
 #define HAS_NV21TORGB24ROW_WASMSIMD
+#define HAS_NV21TOYUV24ROW_WASMSIMD
 #define HAS_RAWTOARGBROW_WASMSIMD
 #define HAS_RAWTORGB24ROW_WASMSIMD
 #define HAS_RAWTORGBAROW_WASMSIMD
@@ -1776,7 +1896,10 @@ extern "C" {
 #define HAS_RGB24TOARGBROW_WASMSIMD
 #define HAS_RGB565TOARGBROW_WASMSIMD
 #define HAS_RGB565TOUVMATRIXROW_WASMSIMD
+#define HAS_RGB565TOUVROW_WASMSIMD
 #define HAS_RGB565TOYMATRIXROW_WASMSIMD
+#define HAS_RGB565TOYROW_WASMSIMD
+#define HAS_RGBCOLORTABLEROW_WASMSIMD
 #define HAS_RGBTOUV444MATRIXROW_WASMSIMD
 #define HAS_RGBTOUVMATRIXROW_WASMSIMD
 #define HAS_RGBTOYMATRIXROW_WASMSIMD
@@ -1792,6 +1915,7 @@ extern "C" {
 #define HAS_SPLITUVROW_WASMSIMD
 #define HAS_SPLITXRGBROW_WASMSIMD
 #define HAS_SWAPUVROW_WASMSIMD
+#define HAS_UNPACKMT2T_WASMSIMD
 #define HAS_UYVYTOARGBROW_WASMSIMD
 #define HAS_UYVYTOUV422ROW_WASMSIMD
 #define HAS_UYVYTOUVROW_WASMSIMD
@@ -1959,9 +2083,62 @@ extern "C" {
 #define HAS_AR30TOARGBROW_HVX
 #define HAS_AR30TOABGRROW_HVX
 #define HAS_AR30TOAB30ROW_HVX
+#define HAS_RGB24TOARGBROW_HVX
+#define HAS_RAWTOARGBROW_HVX
+#define HAS_RAWTORGBAROW_HVX
+#define HAS_RAWTORGB24ROW_HVX
+#define HAS_ARGBTORGB24ROW_HVX
+#define HAS_ARGBTORAWROW_HVX
+#define HAS_RGB565TOARGBROW_HVX
+#define HAS_ARGB1555TOARGBROW_HVX
+#define HAS_ARGB4444TOARGBROW_HVX
+#define HAS_ARGBTORGB565ROW_HVX
+#define HAS_ARGBTORGB565DITHERROW_HVX
+#define HAS_ARGBTOARGB1555ROW_HVX
+#define HAS_ARGBTOARGB4444ROW_HVX
+#define HAS_RGB565TOYMATRIXROW_HVX
+#define HAS_RGB565TOUVMATRIXROW_HVX
+#define HAS_ARGB1555TOYMATRIXROW_HVX
+#define HAS_ARGB1555TOUVMATRIXROW_HVX
+#define HAS_ARGB4444TOYMATRIXROW_HVX
+#define HAS_ARGB4444TOUVMATRIXROW_HVX
+#define HAS_RGB565TOYROW_HVX
+#define HAS_RGB565TOUVROW_HVX
+#define HAS_ARGB1555TOYROW_HVX
+#define HAS_ARGB1555TOUVROW_HVX
+#define HAS_ARGB4444TOYROW_HVX
+#define HAS_ARGB4444TOUVROW_HVX
+#define HAS_I422TORGB565ROW_HVX
+#define HAS_I422TOARGB1555ROW_HVX
+#define HAS_I422TOARGB4444ROW_HVX
+#define HAS_NV12TORGB565ROW_HVX
+#define HAS_DETILEROW_HVX
+#define HAS_DETILEROW_16_HVX
+#define HAS_DETILESPLITUVROW_HVX
+#define HAS_DETILETOYUY2_HVX
+#define HAS_UNPACKMT2T_HVX
+#define HAS_NV21TOYUV24ROW_HVX
+#define HAS_ARGBCOLORMATRIXROW_HVX
+#define HAS_ARGBCOLORTABLEROW_HVX
+#define HAS_RGBCOLORTABLEROW_HVX
+#define HAS_ARGBLUMACOLORTABLEROW_HVX
+#define HAS_ARGBQUANTIZEROW_HVX
+#define HAS_ARGBSHADEROW_HVX
+#define HAS_COMPUTECUMULATIVESUMROW_HVX
+#define HAS_SOBELXROW_HVX
+#define HAS_SOBELYROW_HVX
+#define HAS_SOBELROW_HVX
+#define HAS_SOBELTOPLANEROW_HVX
+#define HAS_SOBELXYROW_HVX
+#define HAS_GAUSSROW_HVX
+#define HAS_GAUSSCOL_HVX
 #if defined(__HVX_ARCH__) && (__HVX_ARCH__ >= 68)
 #define HAS_HALFFLOATROW_HVX
 #define HAS_BYTETOFLOATROW_HVX
+#define HAS_CUMULATIVESUMTOAVERAGEROW_HVX
+#define HAS_ARGBPOLYNOMIALROW_HVX
+#define HAS_GAUSSROW_F32_HVX
+#define HAS_GAUSSCOL_F32_HVX
 #endif
 #endif
 
@@ -12482,6 +12659,186 @@ void HalfFloatRow_RVV(const uint16_t* src,
                       float scale,
                       int width);
 void ByteToFloatRow_RVV(const uint8_t* src, float* dst, float scale, int width);
+void RGB565ToARGBRow_RVV(const uint8_t* src_rgb565,
+                         uint8_t* dst_argb,
+                         int width);
+void ARGB1555ToARGBRow_RVV(const uint8_t* src_argb1555,
+                           uint8_t* dst_argb,
+                           int width);
+void ARGB4444ToARGBRow_RVV(const uint8_t* src_argb4444,
+                           uint8_t* dst_argb,
+                           int width);
+void ARGBToRGB565Row_RVV(const uint8_t* src_argb, uint8_t* dst_rgb, int width);
+void ARGBToRGB565DitherRow_RVV(const uint8_t* src_argb,
+                               uint8_t* dst_rgb,
+                               const uint32_t dither4,
+                               int width);
+void ARGBToARGB1555Row_RVV(const uint8_t* src_argb,
+                           uint8_t* dst_rgb,
+                           int width);
+void ARGBToARGB4444Row_RVV(const uint8_t* src_argb,
+                           uint8_t* dst_rgb,
+                           int width);
+void RGB565ToYMatrixRow_RVV(const uint8_t* src_rgb565,
+                            uint8_t* dst_y,
+                            int width,
+                            const struct ArgbConstants* c);
+void RGB565ToUVMatrixRow_RVV(const uint8_t* src_rgb565,
+                             int src_stride_rgb565,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             int width,
+                             const struct ArgbConstants* c);
+void ARGB1555ToYMatrixRow_RVV(const uint8_t* src_argb1555,
+                              uint8_t* dst_y,
+                              int width,
+                              const struct ArgbConstants* c);
+void ARGB1555ToUVMatrixRow_RVV(const uint8_t* src_argb1555,
+                               int src_stride_argb1555,
+                               uint8_t* dst_u,
+                               uint8_t* dst_v,
+                               int width,
+                               const struct ArgbConstants* c);
+void ARGB4444ToYMatrixRow_RVV(const uint8_t* src_argb4444,
+                              uint8_t* dst_y,
+                              int width,
+                              const struct ArgbConstants* c);
+void ARGB4444ToUVMatrixRow_RVV(const uint8_t* src_argb4444,
+                               int src_stride_argb4444,
+                               uint8_t* dst_u,
+                               uint8_t* dst_v,
+                               int width,
+                               const struct ArgbConstants* c);
+void RGB565ToYRow_RVV(const uint8_t* src_rgb565, uint8_t* dst_y, int width);
+void RGB565ToUVRow_RVV(const uint8_t* src_rgb565,
+                       int src_stride_rgb565,
+                       uint8_t* dst_u,
+                       uint8_t* dst_v,
+                       int width);
+void ARGB1555ToYRow_RVV(const uint8_t* src_argb1555, uint8_t* dst_y, int width);
+void ARGB1555ToUVRow_RVV(const uint8_t* src_argb1555,
+                         int src_stride_argb1555,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         int width);
+void ARGB4444ToYRow_RVV(const uint8_t* src_argb4444, uint8_t* dst_y, int width);
+void ARGB4444ToUVRow_RVV(const uint8_t* src_argb4444,
+                         int src_stride_argb4444,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         int width);
+void I422ToRGB565Row_RVV(const uint8_t* src_y,
+                         const uint8_t* src_u,
+                         const uint8_t* src_v,
+                         uint8_t* dst_rgb565,
+                         const struct YuvConstants* yuvconstants,
+                         int width);
+void I422ToARGB1555Row_RVV(const uint8_t* src_y,
+                           const uint8_t* src_u,
+                           const uint8_t* src_v,
+                           uint8_t* dst_argb1555,
+                           const struct YuvConstants* yuvconstants,
+                           int width);
+void I422ToARGB4444Row_RVV(const uint8_t* src_y,
+                           const uint8_t* src_u,
+                           const uint8_t* src_v,
+                           uint8_t* dst_argb4444,
+                           const struct YuvConstants* yuvconstants,
+                           int width);
+void NV12ToRGB565Row_RVV(const uint8_t* src_y,
+                         const uint8_t* src_uv,
+                         uint8_t* dst_rgb565,
+                         const struct YuvConstants* yuvconstants,
+                         int width);
+void DetileRow_RVV(const uint8_t* src,
+                   ptrdiff_t src_tile_stride,
+                   uint8_t* dst,
+                   int width);
+void DetileRow_16_RVV(const uint16_t* src,
+                      ptrdiff_t src_tile_stride,
+                      uint16_t* dst,
+                      int width);
+void DetileSplitUVRow_RVV(const uint8_t* src_uv,
+                          ptrdiff_t src_tile_stride,
+                          uint8_t* dst_u,
+                          uint8_t* dst_v,
+                          int width);
+void DetileToYUY2_RVV(const uint8_t* src_y,
+                      ptrdiff_t src_y_tile_stride,
+                      const uint8_t* src_uv,
+                      ptrdiff_t src_uv_tile_stride,
+                      uint8_t* dst_yuy2,
+                      int width);
+void UnpackMT2T_RVV(const uint8_t* src, uint16_t* dst, size_t size);
+void NV21ToYUV24Row_RVV(const uint8_t* src_y,
+                        const uint8_t* src_vu,
+                        uint8_t* dst_yuv24,
+                        int width);
+void ARGBColorMatrixRow_RVV(const uint8_t* src_argb,
+                            uint8_t* dst_argb,
+                            const int8_t* matrix_argb,
+                            int width);
+void ARGBColorTableRow_RVV(uint8_t* dst_argb,
+                           const uint8_t* table_argb,
+                           int width);
+void RGBColorTableRow_RVV(uint8_t* dst_argb,
+                          const uint8_t* table_argb,
+                          int width);
+void ARGBLumaColorTableRow_RVV(const uint8_t* src_argb,
+                               uint8_t* dst_argb,
+                               int width,
+                               const uint8_t* luma,
+                               uint32_t lumacoeff);
+void ARGBQuantizeRow_RVV(uint8_t* dst_argb,
+                         int scale,
+                         int interval_size,
+                         int interval_offset,
+                         int width);
+void ARGBShadeRow_RVV(const uint8_t* src_argb,
+                      uint8_t* dst_argb,
+                      int width,
+                      uint32_t value);
+void ARGBPolynomialRow_RVV(const uint8_t* src_argb,
+                           uint8_t* dst_argb,
+                           const float* poly,
+                           int width);
+void SobelXRow_RVV(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   const uint8_t* src_y2,
+                   uint8_t* dst_sobelx,
+                   int width);
+void SobelYRow_RVV(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   uint8_t* dst_sobely,
+                   int width);
+void SobelRow_RVV(const uint8_t* src_sobelx,
+                  const uint8_t* src_sobely,
+                  uint8_t* dst_argb,
+                  int width);
+void SobelToPlaneRow_RVV(const uint8_t* src_sobelx,
+                         const uint8_t* src_sobely,
+                         uint8_t* dst_y,
+                         int width);
+void SobelXYRow_RVV(const uint8_t* src_sobelx,
+                    const uint8_t* src_sobely,
+                    uint8_t* dst_argb,
+                    int width);
+void GaussRow_F32_RVV(const float* src, float* dst, int width);
+void GaussCol_F32_RVV(const float* src0,
+                      const float* src1,
+                      const float* src2,
+                      const float* src3,
+                      const float* src4,
+                      float* dst,
+                      int width);
+void GaussRow_RVV(const uint32_t* src, uint16_t* dst, int width);
+void GaussCol_RVV(const uint16_t* src0,
+                  const uint16_t* src1,
+                  const uint16_t* src2,
+                  const uint16_t* src3,
+                  const uint16_t* src4,
+                  uint32_t* dst,
+                  int width);
 
 void ByteToFloatRow_LSX(const uint8_t* src, float* dst, float scale, int width);
 void ByteToFloatRow_Any_LSX(const uint8_t* src_ptr,
@@ -12611,11 +12968,523 @@ void P410ToAR30Row_Any_WASMSIMD(const uint16_t* src_y,
                                 uint8_t* dst_ar30,
                                 const struct YuvConstants* yuvconstants,
                                 int width);
+void RGB565ToYRow_WASMSIMD(const uint8_t* src_rgb565,
+                           uint8_t* dst_y,
+                           int width);
+void RGB565ToYRow_Any_WASMSIMD(const uint8_t* src_ptr,
+                               uint8_t* dst_ptr,
+                               int width);
+void ARGB1555ToYRow_WASMSIMD(const uint8_t* src_argb1555,
+                             uint8_t* dst_y,
+                             int width);
+void ARGB1555ToYRow_Any_WASMSIMD(const uint8_t* src_ptr,
+                                 uint8_t* dst_ptr,
+                                 int width);
+void ARGB4444ToYRow_WASMSIMD(const uint8_t* src_argb4444,
+                             uint8_t* dst_y,
+                             int width);
+void ARGB4444ToYRow_Any_WASMSIMD(const uint8_t* src_ptr,
+                                 uint8_t* dst_ptr,
+                                 int width);
+void RGB565ToUVRow_WASMSIMD(const uint8_t* src_rgb565,
+                            int src_stride_rgb565,
+                            uint8_t* dst_u,
+                            uint8_t* dst_v,
+                            int width);
+void RGB565ToUVRow_Any_WASMSIMD(const uint8_t* src_ptr,
+                                int src_stride,
+                                uint8_t* dst_u,
+                                uint8_t* dst_v,
+                                int width);
+void ARGB1555ToUVRow_WASMSIMD(const uint8_t* src_argb1555,
+                              int src_stride_argb1555,
+                              uint8_t* dst_u,
+                              uint8_t* dst_v,
+                              int width);
+void ARGB1555ToUVRow_Any_WASMSIMD(const uint8_t* src_ptr,
+                                  int src_stride,
+                                  uint8_t* dst_u,
+                                  uint8_t* dst_v,
+                                  int width);
+void ARGB4444ToUVRow_WASMSIMD(const uint8_t* src_argb4444,
+                              int src_stride_argb4444,
+                              uint8_t* dst_u,
+                              uint8_t* dst_v,
+                              int width);
+void ARGB4444ToUVRow_Any_WASMSIMD(const uint8_t* src_ptr,
+                                  int src_stride,
+                                  uint8_t* dst_u,
+                                  uint8_t* dst_v,
+                                  int width);
+void UnpackMT2T_WASMSIMD(const uint8_t* src, uint16_t* dst, size_t size);
+void NV21ToYUV24Row_WASMSIMD(const uint8_t* src_y,
+                             const uint8_t* src_vu,
+                             uint8_t* dst_yuv24,
+                             int width);
+void NV21ToYUV24Row_Any_WASMSIMD(const uint8_t* y_buf,
+                                 const uint8_t* uv_buf,
+                                 uint8_t* dst_ptr,
+                                 int width);
+void ARGBColorTableRow_WASMSIMD(uint8_t* dst_argb,
+                                const uint8_t* table_argb,
+                                int width);
+void RGBColorTableRow_WASMSIMD(uint8_t* dst_argb,
+                               const uint8_t* table_argb,
+                               int width);
+void ComputeCumulativeSumRow_WASMSIMD(const uint8_t* row,
+                                      int32_t* cumsum,
+                                      const int32_t* previous_cumsum,
+                                      int width);
+void CumulativeSumToAverageRow_WASMSIMD(const int32_t* topleft,
+                                        const int32_t* botleft,
+                                        int width,
+                                        int area,
+                                        uint8_t* dst,
+                                        int count);
+void GaussRow_F32_WASMSIMD(const float* src, float* dst, int width);
+void GaussCol_F32_WASMSIMD(const float* src0,
+                           const float* src1,
+                           const float* src2,
+                           const float* src3,
+                           const float* src4,
+                           float* dst,
+                           int width);
+void GaussRow_WASMSIMD(const uint32_t* src, uint16_t* dst, int width);
+void GaussCol_WASMSIMD(const uint16_t* src0,
+                       const uint16_t* src1,
+                       const uint16_t* src2,
+                       const uint16_t* src3,
+                       const uint16_t* src4,
+                       uint32_t* dst,
+                       int width);
 
 void MirrorRow_16_LSX(const uint16_t* src, uint16_t* dst, int width);
 void MirrorRow_16_Any_LSX(const uint16_t* src, uint16_t* dst, int width);
 void MirrorRow_16_LASX(const uint16_t* src, uint16_t* dst, int width);
 void MirrorRow_16_Any_LASX(const uint16_t* src, uint16_t* dst, int width);
+void HalfWidthRow_LSX(const uint8_t* src_ptr, uint8_t* dst_ptr, int width);
+void HalfWidthRow_Any_LSX(const uint8_t* src_ptr, uint8_t* dst_ptr, int width);
+void HalfWidthRow_Odd_LSX(const uint8_t* src_ptr, uint8_t* dst_ptr, int width);
+void HalfWidthRow_16_LSX(const uint16_t* src_ptr, uint16_t* dst_ptr, int width);
+void HalfWidthRow_16_Any_LSX(const uint16_t* src_ptr,
+                             uint16_t* dst_ptr,
+                             int width);
+void HalfWidthRow_16_Odd_LSX(const uint16_t* src_ptr,
+                             uint16_t* dst_ptr,
+                             int width);
+void HalfWidthUVRow_LSX(const uint8_t* src_uv, uint8_t* dst_uv, int width);
+void HalfWidthUVRow_Any_LSX(const uint8_t* src_uv, uint8_t* dst_uv, int width);
+void HalfWidthUVRow_Odd_LSX(const uint8_t* src_uv, uint8_t* dst_uv, int width);
+void HalfWidthUVRow_16_LSX(const uint16_t* src_uv, uint16_t* dst_uv, int width);
+void HalfWidthUVRow_16_Any_LSX(const uint16_t* src_uv,
+                               uint16_t* dst_uv,
+                               int width);
+void HalfWidthUVRow_16_Odd_LSX(const uint16_t* src_uv,
+                               uint16_t* dst_uv,
+                               int width);
+void HalfBoxRow_LSX(const uint8_t* src_ptr,
+                    ptrdiff_t src_stride,
+                    uint8_t* dst_ptr,
+                    int width);
+void HalfBoxRow_Any_LSX(const uint8_t* src_ptr,
+                        ptrdiff_t src_stride,
+                        uint8_t* dst_ptr,
+                        int width);
+void HalfBoxRow_Odd_LSX(const uint8_t* src_ptr,
+                        ptrdiff_t src_stride,
+                        uint8_t* dst_ptr,
+                        int width);
+void HalfBoxRow_16_LSX(const uint16_t* src_ptr,
+                       ptrdiff_t src_stride,
+                       uint16_t* dst_ptr,
+                       int width);
+void HalfBoxRow_16_Any_LSX(const uint16_t* src_ptr,
+                           ptrdiff_t src_stride,
+                           uint16_t* dst_ptr,
+                           int width);
+void HalfBoxRow_16_Odd_LSX(const uint16_t* src_ptr,
+                           ptrdiff_t src_stride,
+                           uint16_t* dst_ptr,
+                           int width);
+void HalfBoxUVRow_LSX(const uint8_t* src_uv,
+                      ptrdiff_t src_stride_uv,
+                      uint8_t* dst_uv,
+                      int width);
+void HalfBoxUVRow_Any_LSX(const uint8_t* src_uv,
+                          ptrdiff_t src_stride_uv,
+                          uint8_t* dst_uv,
+                          int width);
+void HalfBoxUVRow_Odd_LSX(const uint8_t* src_uv,
+                          ptrdiff_t src_stride_uv,
+                          uint8_t* dst_uv,
+                          int width);
+void HalfBoxUVRow_16_LSX(const uint16_t* src_uv,
+                         ptrdiff_t src_stride_uv,
+                         uint16_t* dst_uv,
+                         int width);
+void HalfBoxUVRow_16_Any_LSX(const uint16_t* src_uv,
+                             ptrdiff_t src_stride_uv,
+                             uint16_t* dst_uv,
+                             int width);
+void HalfBoxUVRow_16_Odd_LSX(const uint16_t* src_uv,
+                             ptrdiff_t src_stride_uv,
+                             uint16_t* dst_uv,
+                             int width);
+void HalfWidthRow_16To8_LSX(const uint16_t* src_uv,
+                            ptrdiff_t src_uv_stride,
+                            uint8_t* dst_uv,
+                            int scale,
+                            int width);
+void HalfWidthRow_16To8_Any_LSX(const uint16_t* src_uv,
+                                ptrdiff_t src_uv_stride,
+                                uint8_t* dst_uv,
+                                int scale,
+                                int width);
+void HalfWidthRow_16To8_Odd_LSX(const uint16_t* src_uv,
+                                ptrdiff_t src_uv_stride,
+                                uint8_t* dst_uv,
+                                int scale,
+                                int width);
+void RGB565ToYMatrixRow_LSX(const uint8_t* src_rgb565,
+                            uint8_t* dst_y,
+                            int width,
+                            const struct ArgbConstants* c);
+void RGB565ToYMatrixRow_Any_LSX(const uint8_t* src_ptr,
+                                uint8_t* dst_ptr,
+                                int width,
+                                const struct ArgbConstants* c);
+void RGB565ToYMatrixRow_LASX(const uint8_t* src_rgb565,
+                             uint8_t* dst_y,
+                             int width,
+                             const struct ArgbConstants* c);
+void RGB565ToYMatrixRow_Any_LASX(const uint8_t* src_ptr,
+                                 uint8_t* dst_ptr,
+                                 int width,
+                                 const struct ArgbConstants* c);
+void ARGB1555ToYMatrixRow_LSX(const uint8_t* src_argb1555,
+                              uint8_t* dst_y,
+                              int width,
+                              const struct ArgbConstants* c);
+void ARGB1555ToYMatrixRow_Any_LSX(const uint8_t* src_ptr,
+                                  uint8_t* dst_ptr,
+                                  int width,
+                                  const struct ArgbConstants* c);
+void ARGB1555ToYMatrixRow_LASX(const uint8_t* src_argb1555,
+                               uint8_t* dst_y,
+                               int width,
+                               const struct ArgbConstants* c);
+void ARGB1555ToYMatrixRow_Any_LASX(const uint8_t* src_ptr,
+                                   uint8_t* dst_ptr,
+                                   int width,
+                                   const struct ArgbConstants* c);
+void ARGB4444ToYMatrixRow_LSX(const uint8_t* src_argb4444,
+                              uint8_t* dst_y,
+                              int width,
+                              const struct ArgbConstants* c);
+void ARGB4444ToYMatrixRow_Any_LSX(const uint8_t* src_ptr,
+                                  uint8_t* dst_ptr,
+                                  int width,
+                                  const struct ArgbConstants* c);
+void ARGB4444ToYMatrixRow_LASX(const uint8_t* src_argb4444,
+                               uint8_t* dst_y,
+                               int width,
+                               const struct ArgbConstants* c);
+void ARGB4444ToYMatrixRow_Any_LASX(const uint8_t* src_ptr,
+                                   uint8_t* dst_ptr,
+                                   int width,
+                                   const struct ArgbConstants* c);
+void RGB565ToUVMatrixRow_LSX(const uint8_t* src_rgb565,
+                             int src_stride_rgb565,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             int width,
+                             const struct ArgbConstants* c);
+void RGB565ToUVMatrixRow_Any_LSX(const uint8_t* src_ptr,
+                                 int src_stride,
+                                 uint8_t* dst_u,
+                                 uint8_t* dst_v,
+                                 int width,
+                                 const struct ArgbConstants* c);
+void RGB565ToUVMatrixRow_LASX(const uint8_t* src_rgb565,
+                              int src_stride_rgb565,
+                              uint8_t* dst_u,
+                              uint8_t* dst_v,
+                              int width,
+                              const struct ArgbConstants* c);
+void RGB565ToUVMatrixRow_Any_LASX(const uint8_t* src_ptr,
+                                  int src_stride,
+                                  uint8_t* dst_u,
+                                  uint8_t* dst_v,
+                                  int width,
+                                  const struct ArgbConstants* c);
+void ARGB1555ToUVMatrixRow_LSX(const uint8_t* src_argb1555,
+                               int src_stride_argb1555,
+                               uint8_t* dst_u,
+                               uint8_t* dst_v,
+                               int width,
+                               const struct ArgbConstants* c);
+void ARGB1555ToUVMatrixRow_Any_LSX(const uint8_t* src_ptr,
+                                   int src_stride,
+                                   uint8_t* dst_u,
+                                   uint8_t* dst_v,
+                                   int width,
+                                   const struct ArgbConstants* c);
+void ARGB1555ToUVMatrixRow_LASX(const uint8_t* src_argb1555,
+                                int src_stride_argb1555,
+                                uint8_t* dst_u,
+                                uint8_t* dst_v,
+                                int width,
+                                const struct ArgbConstants* c);
+void ARGB1555ToUVMatrixRow_Any_LASX(const uint8_t* src_ptr,
+                                    int src_stride,
+                                    uint8_t* dst_u,
+                                    uint8_t* dst_v,
+                                    int width,
+                                    const struct ArgbConstants* c);
+void ARGB4444ToUVMatrixRow_LSX(const uint8_t* src_argb4444,
+                               int src_stride_argb4444,
+                               uint8_t* dst_u,
+                               uint8_t* dst_v,
+                               int width,
+                               const struct ArgbConstants* c);
+void ARGB4444ToUVMatrixRow_Any_LSX(const uint8_t* src_ptr,
+                                   int src_stride,
+                                   uint8_t* dst_u,
+                                   uint8_t* dst_v,
+                                   int width,
+                                   const struct ArgbConstants* c);
+void ARGB4444ToUVMatrixRow_LASX(const uint8_t* src_argb4444,
+                                int src_stride_argb4444,
+                                uint8_t* dst_u,
+                                uint8_t* dst_v,
+                                int width,
+                                const struct ArgbConstants* c);
+void ARGB4444ToUVMatrixRow_Any_LASX(const uint8_t* src_ptr,
+                                    int src_stride,
+                                    uint8_t* dst_u,
+                                    uint8_t* dst_v,
+                                    int width,
+                                    const struct ArgbConstants* c);
+void ARGB4444ToYRow_LSX(const uint8_t* src_argb4444, uint8_t* dst_y, int width);
+void ARGB4444ToYRow_Any_LSX(const uint8_t* src_ptr,
+                            uint8_t* dst_ptr,
+                            int width);
+void ARGB4444ToYRow_LASX(const uint8_t* src_argb4444,
+                         uint8_t* dst_y,
+                         int width);
+void ARGB4444ToYRow_Any_LASX(const uint8_t* src_ptr,
+                             uint8_t* dst_ptr,
+                             int width);
+void ARGB4444ToUVRow_LSX(const uint8_t* src_argb4444,
+                         int src_stride_argb4444,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         int width);
+void ARGB4444ToUVRow_Any_LSX(const uint8_t* src_ptr,
+                             int src_stride,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             int width);
+void ARGB4444ToUVRow_LASX(const uint8_t* src_argb4444,
+                          int src_stride_argb4444,
+                          uint8_t* dst_u,
+                          uint8_t* dst_v,
+                          int width);
+void ARGB4444ToUVRow_Any_LASX(const uint8_t* src_ptr,
+                              int src_stride,
+                              uint8_t* dst_u,
+                              uint8_t* dst_v,
+                              int width);
+void DetileSplitUVRow_LSX(const uint8_t* src_uv,
+                          ptrdiff_t src_tile_stride,
+                          uint8_t* dst_u,
+                          uint8_t* dst_v,
+                          int width);
+void DetileSplitUVRow_Any_LSX(const uint8_t* src_uv,
+                              ptrdiff_t src_tile_stride,
+                              uint8_t* dst_u,
+                              uint8_t* dst_v,
+                              int width);
+void DetileSplitUVRow_LASX(const uint8_t* src_uv,
+                           ptrdiff_t src_tile_stride,
+                           uint8_t* dst_u,
+                           uint8_t* dst_v,
+                           int width);
+void DetileSplitUVRow_Any_LASX(const uint8_t* src_uv,
+                               ptrdiff_t src_tile_stride,
+                               uint8_t* dst_u,
+                               uint8_t* dst_v,
+                               int width);
+void DetileToYUY2_LSX(const uint8_t* src_y,
+                      ptrdiff_t src_y_tile_stride,
+                      const uint8_t* src_uv,
+                      ptrdiff_t src_uv_tile_stride,
+                      uint8_t* dst_yuy2,
+                      int width);
+void DetileToYUY2_Any_LSX(const uint8_t* src_y,
+                          ptrdiff_t src_y_tile_stride,
+                          const uint8_t* src_uv,
+                          ptrdiff_t src_uv_tile_stride,
+                          uint8_t* dst_yuy2,
+                          int width);
+void DetileToYUY2_LASX(const uint8_t* src_y,
+                       ptrdiff_t src_y_tile_stride,
+                       const uint8_t* src_uv,
+                       ptrdiff_t src_uv_tile_stride,
+                       uint8_t* dst_yuy2,
+                       int width);
+void DetileToYUY2_Any_LASX(const uint8_t* src_y,
+                           ptrdiff_t src_y_tile_stride,
+                           const uint8_t* src_uv,
+                           ptrdiff_t src_uv_tile_stride,
+                           uint8_t* dst_yuy2,
+                           int width);
+void UnpackMT2T_LSX(const uint8_t* src, uint16_t* dst, size_t size);
+void UnpackMT2T_LASX(const uint8_t* src, uint16_t* dst, size_t size);
+void I444AlphaToARGBRow_LSX(const uint8_t* src_y,
+                            const uint8_t* src_u,
+                            const uint8_t* src_v,
+                            const uint8_t* src_a,
+                            uint8_t* dst_argb,
+                            const struct YuvConstants* yuvconstants,
+                            int width);
+void I444AlphaToARGBRow_Any_LSX(const uint8_t* y_buf,
+                                const uint8_t* u_buf,
+                                const uint8_t* v_buf,
+                                const uint8_t* a_buf,
+                                uint8_t* dst_ptr,
+                                const struct YuvConstants* yuvconstants,
+                                int width);
+void I444AlphaToARGBRow_LASX(const uint8_t* src_y,
+                             const uint8_t* src_u,
+                             const uint8_t* src_v,
+                             const uint8_t* src_a,
+                             uint8_t* dst_argb,
+                             const struct YuvConstants* yuvconstants,
+                             int width);
+void I444AlphaToARGBRow_Any_LASX(const uint8_t* y_buf,
+                                 const uint8_t* u_buf,
+                                 const uint8_t* v_buf,
+                                 const uint8_t* a_buf,
+                                 uint8_t* dst_ptr,
+                                 const struct YuvConstants* yuvconstants,
+                                 int width);
+void NV21ToYUV24Row_LSX(const uint8_t* src_y,
+                        const uint8_t* src_vu,
+                        uint8_t* dst_yuv24,
+                        int width);
+void NV21ToYUV24Row_Any_LSX(const uint8_t* y_buf,
+                            const uint8_t* uv_buf,
+                            uint8_t* dst_ptr,
+                            int width);
+void NV21ToYUV24Row_LASX(const uint8_t* src_y,
+                         const uint8_t* src_vu,
+                         uint8_t* dst_yuv24,
+                         int width);
+void NV21ToYUV24Row_Any_LASX(const uint8_t* y_buf,
+                             const uint8_t* uv_buf,
+                             uint8_t* dst_ptr,
+                             int width);
+void ARGBColorTableRow_LSX(uint8_t* dst_argb,
+                           const uint8_t* table_argb,
+                           int width);
+void ARGBColorTableRow_LASX(uint8_t* dst_argb,
+                            const uint8_t* table_argb,
+                            int width);
+void RGBColorTableRow_LSX(uint8_t* dst_argb,
+                          const uint8_t* table_argb,
+                          int width);
+void RGBColorTableRow_LASX(uint8_t* dst_argb,
+                           const uint8_t* table_argb,
+                           int width);
+void ARGBLumaColorTableRow_LSX(const uint8_t* src_argb,
+                               uint8_t* dst_argb,
+                               int width,
+                               const uint8_t* luma,
+                               uint32_t lumacoeff);
+void ARGBLumaColorTableRow_LASX(const uint8_t* src_argb,
+                                uint8_t* dst_argb,
+                                int width,
+                                const uint8_t* luma,
+                                uint32_t lumacoeff);
+void ARGBPolynomialRow_LSX(const uint8_t* src_argb,
+                           uint8_t* dst_argb,
+                           const float* poly,
+                           int width);
+void ARGBPolynomialRow_LASX(const uint8_t* src_argb,
+                            uint8_t* dst_argb,
+                            const float* poly,
+                            int width);
+void SobelXRow_LSX(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   const uint8_t* src_y2,
+                   uint8_t* dst_sobelx,
+                   int width);
+void SobelXRow_LASX(const uint8_t* src_y0,
+                    const uint8_t* src_y1,
+                    const uint8_t* src_y2,
+                    uint8_t* dst_sobelx,
+                    int width);
+void SobelYRow_LSX(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   uint8_t* dst_sobely,
+                   int width);
+void SobelYRow_LASX(const uint8_t* src_y0,
+                    const uint8_t* src_y1,
+                    uint8_t* dst_sobely,
+                    int width);
+void ComputeCumulativeSumRow_LSX(const uint8_t* row,
+                                 int32_t* cumsum,
+                                 const int32_t* previous_cumsum,
+                                 int width);
+void ComputeCumulativeSumRow_LASX(const uint8_t* row,
+                                  int32_t* cumsum,
+                                  const int32_t* previous_cumsum,
+                                  int width);
+void CumulativeSumToAverageRow_LSX(const int32_t* topleft,
+                                   const int32_t* botleft,
+                                   int width,
+                                   int area,
+                                   uint8_t* dst,
+                                   int count);
+void CumulativeSumToAverageRow_LASX(const int32_t* topleft,
+                                    const int32_t* botleft,
+                                    int width,
+                                    int area,
+                                    uint8_t* dst,
+                                    int count);
+void GaussRow_F32_LSX(const float* src, float* dst, int width);
+void GaussRow_F32_LASX(const float* src, float* dst, int width);
+void GaussCol_F32_LSX(const float* src0,
+                      const float* src1,
+                      const float* src2,
+                      const float* src3,
+                      const float* src4,
+                      float* dst,
+                      int width);
+void GaussCol_F32_LASX(const float* src0,
+                       const float* src1,
+                       const float* src2,
+                       const float* src3,
+                       const float* src4,
+                       float* dst,
+                       int width);
+void GaussRow_LSX(const uint32_t* src, uint16_t* dst, int width);
+void GaussRow_LASX(const uint32_t* src, uint16_t* dst, int width);
+void GaussCol_LSX(const uint16_t* src0,
+                  const uint16_t* src1,
+                  const uint16_t* src2,
+                  const uint16_t* src3,
+                  const uint16_t* src4,
+                  uint32_t* dst,
+                  int width);
+void GaussCol_LASX(const uint16_t* src0,
+                   const uint16_t* src1,
+                   const uint16_t* src2,
+                   const uint16_t* src3,
+                   const uint16_t* src4,
+                   uint32_t* dst,
+                   int width);
 void I444ToRGB24Row_LSX(const uint8_t* src_y,
                         const uint8_t* src_u,
                         const uint8_t* src_v,
@@ -13079,6 +13948,250 @@ void P410ToAR30Row_HVX(const uint16_t* src_y,
                        int width);
 void ARGBGrayRow_HVX(const uint8_t* src_argb, uint8_t* dst_argb, int width);
 void ARGBSepiaRow_HVX(uint8_t* dst_argb, int width);
+void RGB24ToARGBRow_HVX(const uint8_t* src_rgb24, uint8_t* dst_argb, int width);
+void RAWToARGBRow_HVX(const uint8_t* src_raw, uint8_t* dst_argb, int width);
+void RAWToRGBARow_HVX(const uint8_t* src_raw, uint8_t* dst_rgba, int width);
+void RAWToRGB24Row_HVX(const uint8_t* src_raw, uint8_t* dst_rgb24, int width);
+void ARGBToRGB24Row_HVX(const uint8_t* src_argb, uint8_t* dst_rgb, int width);
+void ARGBToRAWRow_HVX(const uint8_t* src_argb, uint8_t* dst_rgb, int width);
+void RGB565ToARGBRow_HVX(const uint8_t* src_rgb565,
+                         uint8_t* dst_argb,
+                         int width);
+void RGB565ToARGBRow_Any_HVX(const uint8_t* src_ptr,
+                             uint8_t* dst_ptr,
+                             int width);
+void ARGB1555ToARGBRow_HVX(const uint8_t* src_argb1555,
+                           uint8_t* dst_argb,
+                           int width);
+void ARGB1555ToARGBRow_Any_HVX(const uint8_t* src_ptr,
+                               uint8_t* dst_ptr,
+                               int width);
+void ARGB4444ToARGBRow_HVX(const uint8_t* src_argb4444,
+                           uint8_t* dst_argb,
+                           int width);
+void ARGB4444ToARGBRow_Any_HVX(const uint8_t* src_ptr,
+                               uint8_t* dst_ptr,
+                               int width);
+void ARGBToRGB565Row_HVX(const uint8_t* src_argb, uint8_t* dst_rgb, int width);
+void ARGBToRGB565Row_Any_HVX(const uint8_t* src_ptr,
+                             uint8_t* dst_ptr,
+                             int width);
+void ARGBToRGB565DitherRow_HVX(const uint8_t* src_argb,
+                               uint8_t* dst_rgb,
+                               const uint32_t dither4,
+                               int width);
+void ARGBToRGB565DitherRow_Any_HVX(const uint8_t* src_ptr,
+                                   uint8_t* dst_ptr,
+                                   const uint32_t dither4,
+                                   int width);
+void ARGBToARGB1555Row_HVX(const uint8_t* src_argb,
+                           uint8_t* dst_rgb,
+                           int width);
+void ARGBToARGB1555Row_Any_HVX(const uint8_t* src_ptr,
+                               uint8_t* dst_ptr,
+                               int width);
+void ARGBToARGB4444Row_HVX(const uint8_t* src_argb,
+                           uint8_t* dst_rgb,
+                           int width);
+void ARGBToARGB4444Row_Any_HVX(const uint8_t* src_ptr,
+                               uint8_t* dst_ptr,
+                               int width);
+void RGB565ToYMatrixRow_HVX(const uint8_t* src_rgb565,
+                            uint8_t* dst_y,
+                            int width,
+                            const struct ArgbConstants* c);
+void RGB565ToUVMatrixRow_HVX(const uint8_t* src_rgb565,
+                             int src_stride_rgb565,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             int width,
+                             const struct ArgbConstants* c);
+void ARGB1555ToYMatrixRow_HVX(const uint8_t* src_argb1555,
+                              uint8_t* dst_y,
+                              int width,
+                              const struct ArgbConstants* c);
+void ARGB1555ToUVMatrixRow_HVX(const uint8_t* src_argb1555,
+                               int src_stride_argb1555,
+                               uint8_t* dst_u,
+                               uint8_t* dst_v,
+                               int width,
+                               const struct ArgbConstants* c);
+void ARGB4444ToYMatrixRow_HVX(const uint8_t* src_argb4444,
+                              uint8_t* dst_y,
+                              int width,
+                              const struct ArgbConstants* c);
+void ARGB4444ToUVMatrixRow_HVX(const uint8_t* src_argb4444,
+                               int src_stride_argb4444,
+                               uint8_t* dst_u,
+                               uint8_t* dst_v,
+                               int width,
+                               const struct ArgbConstants* c);
+void RGB565ToYRow_HVX(const uint8_t* src_rgb565, uint8_t* dst_y, int width);
+void RGB565ToUVRow_HVX(const uint8_t* src_rgb565,
+                       int src_stride_rgb565,
+                       uint8_t* dst_u,
+                       uint8_t* dst_v,
+                       int width);
+void ARGB1555ToYRow_HVX(const uint8_t* src_argb1555, uint8_t* dst_y, int width);
+void ARGB1555ToUVRow_HVX(const uint8_t* src_argb1555,
+                         int src_stride_argb1555,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         int width);
+void ARGB4444ToYRow_HVX(const uint8_t* src_argb4444, uint8_t* dst_y, int width);
+void ARGB4444ToUVRow_HVX(const uint8_t* src_argb4444,
+                         int src_stride_argb4444,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         int width);
+void I422ToRGB565Row_HVX(const uint8_t* src_y,
+                         const uint8_t* src_u,
+                         const uint8_t* src_v,
+                         uint8_t* dst_rgb565,
+                         const struct YuvConstants* yuvconstants,
+                         int width);
+void I422ToARGB1555Row_HVX(const uint8_t* src_y,
+                           const uint8_t* src_u,
+                           const uint8_t* src_v,
+                           uint8_t* dst_argb1555,
+                           const struct YuvConstants* yuvconstants,
+                           int width);
+void I422ToARGB4444Row_HVX(const uint8_t* src_y,
+                           const uint8_t* src_u,
+                           const uint8_t* src_v,
+                           uint8_t* dst_argb4444,
+                           const struct YuvConstants* yuvconstants,
+                           int width);
+void NV12ToRGB565Row_HVX(const uint8_t* src_y,
+                         const uint8_t* src_uv,
+                         uint8_t* dst_rgb565,
+                         const struct YuvConstants* yuvconstants,
+                         int width);
+void DetileRow_HVX(const uint8_t* src,
+                   ptrdiff_t src_tile_stride,
+                   uint8_t* dst,
+                   int width);
+void DetileRow_16_HVX(const uint16_t* src,
+                      ptrdiff_t src_tile_stride,
+                      uint16_t* dst,
+                      int width);
+void DetileSplitUVRow_HVX(const uint8_t* src_uv,
+                          ptrdiff_t src_tile_stride,
+                          uint8_t* dst_u,
+                          uint8_t* dst_v,
+                          int width);
+void DetileToYUY2_HVX(const uint8_t* src_y,
+                      ptrdiff_t src_y_tile_stride,
+                      const uint8_t* src_uv,
+                      ptrdiff_t src_uv_tile_stride,
+                      uint8_t* dst_yuy2,
+                      int width);
+void UnpackMT2T_HVX(const uint8_t* src, uint16_t* dst, size_t size);
+void NV21ToYUV24Row_HVX(const uint8_t* src_y,
+                        const uint8_t* src_vu,
+                        uint8_t* dst_yuv24,
+                        int width);
+void ARGBColorMatrixRow_HVX(const uint8_t* src_argb,
+                            uint8_t* dst_argb,
+                            const int8_t* matrix_argb,
+                            int width);
+void ARGBColorMatrixRow_Any_HVX(const uint8_t* src_argb,
+                                uint8_t* dst_argb,
+                                const int8_t* matrix_argb,
+                                int width);
+void ARGBColorTableRow_HVX(uint8_t* dst_argb,
+                           const uint8_t* table_argb,
+                           int width);
+void RGBColorTableRow_HVX(uint8_t* dst_argb,
+                          const uint8_t* table_argb,
+                          int width);
+void ARGBLumaColorTableRow_HVX(const uint8_t* src_argb,
+                               uint8_t* dst_argb,
+                               int width,
+                               const uint8_t* luma,
+                               const uint32_t lumacoeff);
+void ARGBLumaColorTableRow_Any_HVX(const uint8_t* src_argb,
+                                   uint8_t* dst_argb,
+                                   int width,
+                                   const uint8_t* luma,
+                                   const uint32_t lumacoeff);
+void ARGBQuantizeRow_HVX(uint8_t* dst_argb,
+                         int scale,
+                         int interval_size,
+                         int interval_offset,
+                         int width);
+void ARGBQuantizeRow_Any_HVX(uint8_t* dst_argb,
+                             int scale,
+                             int interval_size,
+                             int interval_offset,
+                             int width);
+void ARGBShadeRow_HVX(const uint8_t* src_argb,
+                      uint8_t* dst_argb,
+                      int width,
+                      uint32_t value);
+void ARGBShadeRow_Any_HVX(const uint8_t* src_argb,
+                          uint8_t* dst_argb,
+                          int width,
+                          uint32_t value);
+void ARGBPolynomialRow_HVX(const uint8_t* src_argb,
+                           uint8_t* dst_argb,
+                           const float* poly,
+                           int width);
+void ARGBPolynomialRow_Any_HVX(const uint8_t* src_argb,
+                               uint8_t* dst_argb,
+                               const float* poly,
+                               int width);
+void ComputeCumulativeSumRow_HVX(const uint8_t* row,
+                                 int32_t* cumsum,
+                                 const int32_t* previous_cumsum,
+                                 int width);
+void CumulativeSumToAverageRow_HVX(const int32_t* tl,
+                                   const int32_t* bl,
+                                   int w,
+                                   int area,
+                                   uint8_t* dst,
+                                   int count);
+void SobelXRow_HVX(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   const uint8_t* src_y2,
+                   uint8_t* dst_sobelx,
+                   int width);
+void SobelYRow_HVX(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   uint8_t* dst_sobely,
+                   int width);
+void SobelRow_HVX(const uint8_t* src_sobelx,
+                  const uint8_t* src_sobely,
+                  uint8_t* dst_argb,
+                  int width);
+void SobelToPlaneRow_HVX(const uint8_t* src_sobelx,
+                         const uint8_t* src_sobely,
+                         uint8_t* dst_y,
+                         int width);
+void SobelToPlaneRow_Any_HVX(const uint8_t* src_sobelx,
+                             const uint8_t* src_sobely,
+                             uint8_t* dst_y,
+                             int width);
+void SobelXYRow_HVX(const uint8_t* src_sobelx,
+                    const uint8_t* src_sobely,
+                    uint8_t* dst_argb,
+                    int width);
+void GaussRow_HVX(const uint32_t* src, uint16_t* dst, int width);
+void GaussCol_HVX(const uint16_t* src0,
+                  const uint16_t* src1,
+                  const uint16_t* src2,
+                  const uint16_t* src3,
+                  const uint16_t* src4,
+                  uint32_t* dst,
+                  int width);
+void GaussRow_F32_HVX(const float* src, float* dst, int width);
+void GaussCol_F32_HVX(const float* src0,
+                      const float* src1,
+                      const float* src2,
+                      const float* src3,
+                      const float* src4,
+                      float* dst,
+                      int width);
 
 #ifdef __cplusplus
 }  // extern "C"

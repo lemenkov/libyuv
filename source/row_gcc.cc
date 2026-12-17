@@ -10884,7 +10884,10 @@ void HalfWidthRow_16To8_Odd_AVX512BW(const uint16_t* src_uv,
     src_uv += (ptrdiff_t)n * 2;
     dst_uv += n;
   }
-  HalfWidthRow_16To8_Odd_C(src_uv, src_uv_stride, dst_uv, scale, 1);
+  uint32_t avg =
+      ((uint32_t)src_uv[0] + (uint32_t)src_uv[src_uv_stride] + 1u) >> 1;
+  int32_t v = (int32_t)((avg * (uint32_t)scale) >> 16);
+  dst_uv[0] = (uint8_t)(v > 255 ? 255 : (v < 0 ? 0 : v));
 }
 #endif  // HAS_HALFWIDTHROW_16TO8_AVX512BW
 
@@ -12219,6 +12222,7 @@ void CopyRow_AVX(const uint8_t* src, uint8_t* dst, int width) {
     return;
   }
   asm volatile(
+      LABELALIGN
       "1:          \n"
       "vmovdqu     (%0),%%ymm0                   \n"
       "vmovdqu     0x20(%0),%%ymm1               \n"
@@ -17150,7 +17154,6 @@ void GaussCol_F32_AVX2(const float* src0,
 void ARGBColorTableRow_AVX2(uint8_t* dst_argb,
                             const uint8_t* table_argb,
                             int width) {
-#if defined(__x86_64__)
   uint64_t c0, c1, c2, c3;
   asm volatile(
       "subl        $0x2,%[width]                 \n"
@@ -17207,9 +17210,6 @@ void ARGBColorTableRow_AVX2(uint8_t* dst_argb,
         [c1] "=&r"(c1), [c2] "=&r"(c2), [c3] "=&r"(c3)
       : [table] "r"(table_argb)
       : "memory", "cc");
-#else
-  ARGBColorTableRow_C(dst_argb, table_argb, width);
-#endif
 }
 #endif  // HAS_ARGBCOLORTABLEROW_AVX2
 
@@ -17218,7 +17218,6 @@ void ARGBColorTableRow_AVX2(uint8_t* dst_argb,
 void RGBColorTableRow_AVX2(uint8_t* dst_argb,
                            const uint8_t* table_argb,
                            int width) {
-#if defined(__x86_64__)
   uint64_t c0, c1, c2;
   asm volatile(
       "subl        $0x2,%[width]                 \n"
@@ -17266,9 +17265,6 @@ void RGBColorTableRow_AVX2(uint8_t* dst_argb,
         [c1] "=&r"(c1), [c2] "=&r"(c2)
       : [table] "r"(table_argb)
       : "memory", "cc");
-#else
-  RGBColorTableRow_C(dst_argb, table_argb, width);
-#endif
 }
 #endif  // HAS_RGBCOLORTABLEROW_AVX2
 
@@ -17279,49 +17275,93 @@ void ARGBLumaColorTableRow_AVX2(const uint8_t* src_argb,
                                 int width,
                                 const uint8_t* luma,
                                 uint32_t lumacoeff) {
-  if (width >= 8) {
-    SIMD_ALIGNED(uint32_t y_buf[8]);
-    uint32_t c_br = lumacoeff & 0x00ff00ffu;
-    uint32_t c_ga = (lumacoeff >> 8) & 0x000000ffu;
-    while (width >= 8) {
-      asm volatile(
-          "vpcmpeqd    %%ymm3,%%ymm3,%%ymm3          \n"
-          "vpsrlw      $8,%%ymm3,%%ymm3              \n"  // 0x00ff
-          "vmovdqu     (%[src]),%%ymm0               \n"
-          "vpand       %%ymm3,%%ymm0,%%ymm1          \n"  // [B, R]
-          "vpsrlw      $8,%%ymm0,%%ymm2              \n"  // [G, A]
-          "vpbroadcastd %[c_br],%%ymm0               \n"
-          "vpmaddwd    %%ymm0,%%ymm1,%%ymm1          \n"
-          "vpbroadcastd %[c_ga],%%ymm0               \n"
-          "vpmaddwd    %%ymm0,%%ymm2,%%ymm2          \n"
-          "vpaddd      %%ymm2,%%ymm1,%%ymm1          \n"
-          "vpsrld      $17,%%ymm3,%%ymm3             \n"
-          "vpslld      $8,%%ymm3,%%ymm3              \n"  // 0x00007f00
-          "vpand       %%ymm3,%%ymm1,%%ymm1          \n"
-          "vmovdqa     %%ymm1,(%[y_buf])             \n"
-          "vzeroupper                                \n"
-          :
-          : [src] "r"(src_argb), [y_buf] "r"(y_buf), [c_br] "m"(c_br),
-            [c_ga] "m"(c_ga)
-          : "memory", "xmm0", "xmm1", "xmm2", "xmm3");
-      for (int k = 0; k < 8; ++k) {
-        const uint8_t* luma_row = luma + y_buf[k];
-        uint32_t p;
-        __builtin_memcpy(&p, src_argb, 4);
-        uint32_t out = (uint32_t)luma_row[p & 0xff] |
-                       ((uint32_t)luma_row[(p >> 8) & 0xff] << 8) |
-                       ((uint32_t)luma_row[(p >> 16) & 0xff] << 16) |
-                       (p & 0xff000000u);
-        __builtin_memcpy(dst_argb, &out, 4);
-        src_argb += 4;
-        dst_argb += 4;
-      }
-      width -= 8;
-    }
-  }
-  if (width > 0) {
-    ARGBLumaColorTableRow_C(src_argb, dst_argb, width, luma, lumacoeff);
-  }
+  SIMD_ALIGNED(uint32_t y_buf[8]);
+  uint32_t c_br = lumacoeff & 0x00ff00ffu;
+  uint32_t c_ga = (lumacoeff >> 8) & 0x000000ffu;
+  uintptr_t row;
+  uint64_t c0, c1, k;
+  asm volatile(
+      "vpcmpeqd    %%ymm3,%%ymm3,%%ymm3          \n"
+      "vpsrlw      $8,%%ymm3,%%ymm3              \n"  // 0x00ff00ff
+      "vpsrld      $17,%%ymm3,%%ymm6             \n"
+      "vpslld      $8,%%ymm6,%%ymm6              \n"  // 0x00007f00
+      "vpbroadcastd %[c_br],%%ymm4               \n"
+      "vpbroadcastd %[c_ga],%%ymm5               \n"
+
+      "subl        $8,%[width]                   \n"
+      "jl          2f                            \n"
+
+      LABELALIGN
+      "1:                                        \n"
+      "vmovdqu     (%[src]),%%ymm0               \n"
+      "vpand       %%ymm3,%%ymm0,%%ymm1          \n"  // [B, R]
+      "vpsrlw      $8,%%ymm0,%%ymm2              \n"  // [G, A]
+      "vpmaddwd    %%ymm4,%%ymm1,%%ymm1          \n"
+      "vpmaddwd    %%ymm5,%%ymm2,%%ymm2          \n"
+      "vpaddd      %%ymm2,%%ymm1,%%ymm1          \n"
+      "vpand       %%ymm6,%%ymm1,%%ymm1          \n"
+      "vmovdqa     %%ymm1,(%[y_buf])             \n"
+      "xor         %k[k],%k[k]                   \n"
+
+      "10:                                       \n"
+      "movl        (%[y_buf],%[k],4),%k[row]     \n"
+      "add         %[luma],%[row]                \n"
+      "movzbl      0(%[src],%[k],4),%k[c0]       \n"
+      "movzbl      1(%[src],%[k],4),%k[c1]       \n"
+      "movzbl      (%[row],%[c0]),%k[c0]         \n"
+      "movzbl      (%[row],%[c1]),%k[c1]         \n"
+      "movb        %b[c0],0(%[dst],%[k],4)       \n"
+      "movb        %b[c1],1(%[dst],%[k],4)       \n"
+      "movzbl      2(%[src],%[k],4),%k[c0]       \n"
+      "movzbl      3(%[src],%[k],4),%k[c1]       \n"
+      "movzbl      (%[row],%[c0]),%k[c0]         \n"
+      "movb        %b[c0],2(%[dst],%[k],4)       \n"
+      "movb        %b[c1],3(%[dst],%[k],4)       \n"
+      "inc         %[k]                          \n"
+      "cmp         $8,%[k]                       \n"
+      "jl          10b                           \n"
+
+      "add         $32,%[src]                    \n"
+      "add         $32,%[dst]                    \n"
+      "subl        $8,%[width]                   \n"
+      "jge         1b                            \n"
+
+      "2:                                        \n"
+      "addl        $8,%[width]                   \n"
+      "jle         99f                           \n"
+
+      "3:                                        \n"
+      "vmovd       (%[src]),%%xmm0               \n"
+      "vpand       %%xmm3,%%xmm0,%%xmm1          \n"
+      "vpsrlw      $8,%%xmm0,%%xmm2              \n"
+      "vpmaddwd    %%xmm4,%%xmm1,%%xmm1          \n"
+      "vpmaddwd    %%xmm5,%%xmm2,%%xmm2          \n"
+      "vpaddd      %%xmm2,%%xmm1,%%xmm1          \n"
+      "vpand       %%xmm6,%%xmm1,%%xmm1          \n"
+      "vmovd       %%xmm1,%k[row]                \n"
+      "add         %[luma],%[row]                \n"
+      "movzbl      0(%[src]),%k[c0]              \n"
+      "movzbl      1(%[src]),%k[c1]              \n"
+      "movzbl      (%[row],%[c0]),%k[c0]         \n"
+      "movzbl      (%[row],%[c1]),%k[c1]         \n"
+      "movb        %b[c0],0(%[dst])              \n"
+      "movb        %b[c1],1(%[dst])              \n"
+      "movzbl      2(%[src]),%k[c0]              \n"
+      "movzbl      3(%[src]),%k[c1]              \n"
+      "movzbl      (%[row],%[c0]),%k[c0]         \n"
+      "movb        %b[c0],2(%[dst])              \n"
+      "movb        %b[c1],3(%[dst])              \n"
+      "add         $4,%[src]                     \n"
+      "add         $4,%[dst]                     \n"
+      "decl        %[width]                      \n"
+      "jg          3b                            \n"
+
+      "99:                                       \n"
+      "vzeroupper                                \n"
+      : [src] "+r"(src_argb), [dst] "+r"(dst_argb), [width] "+r"(width),
+        [row] "=&r"(row), [c0] "=&r"(c0), [c1] "=&r"(c1), [k] "=&r"(k)
+      : [luma] "r"(luma), [y_buf] "r"(y_buf), [c_br] "m"(c_br), [c_ga] "m"(c_ga)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
 }
 #endif  // HAS_ARGBLUMACOLORTABLEROW_AVX2
 

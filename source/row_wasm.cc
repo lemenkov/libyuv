@@ -6000,6 +6000,436 @@ void ByteToFloatRow_WASMSIMD(const uint8_t* src,
 }
 #endif  // HAS_BYTETOFLOATROW_WASMSIMD
 
+#ifdef HAS_UNPACKMT2T_WASMSIMD
+void UnpackMT2T_WASMSIMD(const uint8_t* src, uint16_t* dst, size_t size) {
+  v128_t mask_ffc0 = wasm_u16x8_splat(0xffc0);
+  while (size >= 80) {
+    v128_t lo = wasm_v128_load(src);
+    v128_t up0 = wasm_v128_load(src + 16);
+    v128_t up1 = wasm_v128_load(src + 32);
+    v128_t up2 = wasm_v128_load(src + 48);
+    v128_t up3 = wasm_v128_load(src + 64);
+
+    v128_t lo0 = wasm_i8x16_shl(lo, 6);
+    v128_t lo1 = wasm_i8x16_shl(lo, 4);
+    v128_t lo2 = wasm_i8x16_shl(lo, 2);
+
+    v128_t p0 = wasm_i8x16_shuffle(lo0, up0, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20,
+                                   5, 21, 6, 22, 7, 23);
+    v128_t p1 = wasm_i8x16_shuffle(lo0, up0, 8, 24, 9, 25, 10, 26, 11, 27, 12,
+                                   28, 13, 29, 14, 30, 15, 31);
+    v128_t p2 = wasm_i8x16_shuffle(lo1, up1, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20,
+                                   5, 21, 6, 22, 7, 23);
+    v128_t p3 = wasm_i8x16_shuffle(lo1, up1, 8, 24, 9, 25, 10, 26, 11, 27, 12,
+                                   28, 13, 29, 14, 30, 15, 31);
+    v128_t p4 = wasm_i8x16_shuffle(lo2, up2, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20,
+                                   5, 21, 6, 22, 7, 23);
+    v128_t p5 = wasm_i8x16_shuffle(lo2, up2, 8, 24, 9, 25, 10, 26, 11, 27, 12,
+                                   28, 13, 29, 14, 30, 15, 31);
+    v128_t p6 = wasm_i8x16_shuffle(lo, up3, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20,
+                                   5, 21, 6, 22, 7, 23);
+    v128_t p7 = wasm_i8x16_shuffle(lo, up3, 8, 24, 9, 25, 10, 26, 11, 27, 12,
+                                   28, 13, 29, 14, 30, 15, 31);
+
+    wasm_v128_store(dst + 0, wasm_v128_or(wasm_v128_and(p0, mask_ffc0),
+                                          wasm_u16x8_shr(p0, 10)));
+    wasm_v128_store(dst + 8, wasm_v128_or(wasm_v128_and(p1, mask_ffc0),
+                                          wasm_u16x8_shr(p1, 10)));
+    wasm_v128_store(dst + 16, wasm_v128_or(wasm_v128_and(p2, mask_ffc0),
+                                           wasm_u16x8_shr(p2, 10)));
+    wasm_v128_store(dst + 24, wasm_v128_or(wasm_v128_and(p3, mask_ffc0),
+                                           wasm_u16x8_shr(p3, 10)));
+    wasm_v128_store(dst + 32, wasm_v128_or(wasm_v128_and(p4, mask_ffc0),
+                                           wasm_u16x8_shr(p4, 10)));
+    wasm_v128_store(dst + 40, wasm_v128_or(wasm_v128_and(p5, mask_ffc0),
+                                           wasm_u16x8_shr(p5, 10)));
+    wasm_v128_store(dst + 48, wasm_v128_or(wasm_v128_and(p6, mask_ffc0),
+                                           wasm_u16x8_shr(p6, 10)));
+    wasm_v128_store(dst + 56, wasm_v128_or(wasm_v128_and(p7, mask_ffc0),
+                                           wasm_u16x8_shr(p7, 10)));
+
+    src += 80;
+    dst += 64;
+    size -= 80;
+  }
+}
+#endif  // HAS_UNPACKMT2T_WASMSIMD
+
+#ifdef HAS_NV21TOYUV24ROW_WASMSIMD
+void NV21ToYUV24Row_WASMSIMD(const uint8_t* src_y,
+                             const uint8_t* src_vu,
+                             uint8_t* dst_yuv24,
+                             int width) {
+  do {
+    asm("" : "+r"(src_y), "+r"(src_vu), "+r"(dst_yuv24));
+    v128_t vu = wasm_v128_load(src_vu);
+    v128_t y = wasm_v128_load(src_y);
+    v128_t out0 = wasm_i8x16_shuffle(vu, y, 0, 1, 16, 0, 1, 17, 2, 3, 18, 2, 3,
+                                     19, 4, 5, 20, 4);
+    v128_t out1 = wasm_i8x16_shuffle(vu, y, 5, 21, 6, 7, 22, 6, 7, 23, 8, 9, 24,
+                                     8, 9, 25, 10, 11);
+    v128_t out2 = wasm_i8x16_shuffle(vu, y, 26, 10, 11, 27, 12, 13, 28, 12, 13,
+                                     29, 14, 15, 30, 14, 15, 31);
+    wasm_v128_store(dst_yuv24, out0);
+    wasm_v128_store(dst_yuv24 + 16, out1);
+    wasm_v128_store(dst_yuv24 + 32, out2);
+    src_y += 16;
+    src_vu += 16;
+    dst_yuv24 += 48;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_NV21TOYUV24ROW_WASMSIMD
+
+#ifdef HAS_ARGBCOLORTABLEROW_WASMSIMD
+void ARGBColorTableRow_WASMSIMD(uint8_t* dst_argb,
+                                const uint8_t* table_argb,
+                                int width) {
+  while (width >= 4) {
+    v128_t p = wasm_v128_load(dst_argb);
+    uint32_t p0 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 0) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 1) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 2) * 4 + 2]
+         << 16) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 3) * 4 + 3]
+         << 24);
+    uint32_t p1 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 4) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 5) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 6) * 4 + 2]
+         << 16) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 7) * 4 + 3]
+         << 24);
+    uint32_t p2 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 8) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 9) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 10) * 4 + 2]
+         << 16) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 11) * 4 + 3]
+         << 24);
+    uint32_t p3 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 12) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 13) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 14) * 4 + 2]
+         << 16) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 15) * 4 + 3]
+         << 24);
+    wasm_v128_store(dst_argb, wasm_u32x4_make(p0, p1, p2, p3));
+    dst_argb += 16;
+    width -= 4;
+  }
+  while (width > 0) {
+    dst_argb[0] = table_argb[dst_argb[0] * 4 + 0];
+    dst_argb[1] = table_argb[dst_argb[1] * 4 + 1];
+    dst_argb[2] = table_argb[dst_argb[2] * 4 + 2];
+    dst_argb[3] = table_argb[dst_argb[3] * 4 + 3];
+    dst_argb += 4;
+    width -= 1;
+  }
+}
+#endif  // HAS_ARGBCOLORTABLEROW_WASMSIMD
+
+#ifdef HAS_RGBCOLORTABLEROW_WASMSIMD
+void RGBColorTableRow_WASMSIMD(uint8_t* dst_argb,
+                               const uint8_t* table_argb,
+                               int width) {
+  v128_t mask_rgb = wasm_u32x4_splat(0x00ffffffu);
+  while (width >= 4) {
+    v128_t p = wasm_v128_load(dst_argb);
+    uint32_t p0 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 0) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 1) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 2) * 4 + 2]
+         << 16);
+    uint32_t p1 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 4) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 5) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 6) * 4 + 2]
+         << 16);
+    uint32_t p2 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 8) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 9) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 10) * 4 + 2]
+         << 16);
+    uint32_t p3 =
+        (uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 12) * 4 + 0] |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 13) * 4 + 1]
+         << 8) |
+        ((uint32_t)table_argb[(uint32_t)wasm_u8x16_extract_lane(p, 14) * 4 + 2]
+         << 16);
+    wasm_v128_store(
+        dst_argb,
+        wasm_v128_bitselect(wasm_u32x4_make(p0, p1, p2, p3), p, mask_rgb));
+    dst_argb += 16;
+    width -= 4;
+  }
+  while (width > 0) {
+    dst_argb[0] = table_argb[dst_argb[0] * 4 + 0];
+    dst_argb[1] = table_argb[dst_argb[1] * 4 + 1];
+    dst_argb[2] = table_argb[dst_argb[2] * 4 + 2];
+    dst_argb += 4;
+    width -= 1;
+  }
+}
+#endif  // HAS_RGBCOLORTABLEROW_WASMSIMD
+
+#ifdef HAS_COMPUTECUMULATIVESUMROW_WASMSIMD
+void ComputeCumulativeSumRow_WASMSIMD(const uint8_t* row,
+                                      int32_t* cumsum,
+                                      const int32_t* previous_cumsum,
+                                      int width) {
+  v128_t vsum = wasm_i32x4_const_splat(0);
+  while (width >= 4) {
+    v128_t s = wasm_v128_load(row);
+    v128_t lo16 = wasm_u16x8_extend_low_u8x16(s);
+    v128_t hi16 = wasm_u16x8_extend_high_u8x16(s);
+    v128_t p0 = wasm_u32x4_extend_low_u16x8(lo16);
+    v128_t p1 = wasm_u32x4_extend_high_u16x8(lo16);
+    v128_t p2 = wasm_u32x4_extend_low_u16x8(hi16);
+    v128_t p3 = wasm_u32x4_extend_high_u16x8(hi16);
+    v128_t p01 = wasm_i32x4_add(p0, p1);
+    v128_t p23 = wasm_i32x4_add(p2, p3);
+    v128_t s0 = wasm_i32x4_add(vsum, p0);
+    v128_t s1 = wasm_i32x4_add(vsum, p01);
+    v128_t s2 = wasm_i32x4_add(s1, p2);
+    vsum = wasm_i32x4_add(s1, p23);
+    wasm_v128_store(cumsum + 0,
+                    wasm_i32x4_add(s0, wasm_v128_load(previous_cumsum + 0)));
+    wasm_v128_store(cumsum + 4,
+                    wasm_i32x4_add(s1, wasm_v128_load(previous_cumsum + 4)));
+    wasm_v128_store(cumsum + 8,
+                    wasm_i32x4_add(s2, wasm_v128_load(previous_cumsum + 8)));
+    wasm_v128_store(cumsum + 12,
+                    wasm_i32x4_add(vsum, wasm_v128_load(previous_cumsum + 12)));
+    row += 16;
+    cumsum += 16;
+    previous_cumsum += 16;
+    width -= 4;
+  }
+  while (width > 0) {
+    v128_t p = wasm_u32x4_extend_low_u16x8(
+        wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(row)));
+    vsum = wasm_i32x4_add(vsum, p);
+    wasm_v128_store(cumsum,
+                    wasm_i32x4_add(vsum, wasm_v128_load(previous_cumsum)));
+    row += 4;
+    cumsum += 4;
+    previous_cumsum += 4;
+    width -= 1;
+  }
+}
+#endif  // HAS_COMPUTECUMULATIVESUMROW_WASMSIMD
+
+#ifdef HAS_CUMULATIVESUMTOAVERAGEROW_WASMSIMD
+void CumulativeSumToAverageRow_WASMSIMD(const int32_t* topleft,
+                                        const int32_t* botleft,
+                                        int width,
+                                        int area,
+                                        uint8_t* dst,
+                                        int count) {
+  const int32_t* topright = topleft + width;
+  const int32_t* botright = botleft + width;
+  v128_t vooa = wasm_f32x4_splat(1.0f / static_cast<float>(area));
+  while (count >= 4) {
+    v128_t s0 = wasm_i32x4_sub(wasm_i32x4_add(wasm_v128_load(botright + 0),
+                                              wasm_v128_load(topleft + 0)),
+                               wasm_i32x4_add(wasm_v128_load(botleft + 0),
+                                              wasm_v128_load(topright + 0)));
+    v128_t s1 = wasm_i32x4_sub(wasm_i32x4_add(wasm_v128_load(botright + 4),
+                                              wasm_v128_load(topleft + 4)),
+                               wasm_i32x4_add(wasm_v128_load(botleft + 4),
+                                              wasm_v128_load(topright + 4)));
+    v128_t s2 = wasm_i32x4_sub(wasm_i32x4_add(wasm_v128_load(botright + 8),
+                                              wasm_v128_load(topleft + 8)),
+                               wasm_i32x4_add(wasm_v128_load(botleft + 8),
+                                              wasm_v128_load(topright + 8)));
+    v128_t s3 = wasm_i32x4_sub(wasm_i32x4_add(wasm_v128_load(botright + 12),
+                                              wasm_v128_load(topleft + 12)),
+                               wasm_i32x4_add(wasm_v128_load(botleft + 12),
+                                              wasm_v128_load(topright + 12)));
+    v128_t q0 = wasm_u32x4_trunc_sat_f32x4(
+        wasm_f32x4_mul(wasm_f32x4_convert_u32x4(s0), vooa));
+    v128_t q1 = wasm_u32x4_trunc_sat_f32x4(
+        wasm_f32x4_mul(wasm_f32x4_convert_u32x4(s1), vooa));
+    v128_t q2 = wasm_u32x4_trunc_sat_f32x4(
+        wasm_f32x4_mul(wasm_f32x4_convert_u32x4(s2), vooa));
+    v128_t q3 = wasm_u32x4_trunc_sat_f32x4(
+        wasm_f32x4_mul(wasm_f32x4_convert_u32x4(s3), vooa));
+    v128_t lo = wasm_u16x8_narrow_i32x4(q0, q1);
+    v128_t hi = wasm_u16x8_narrow_i32x4(q2, q3);
+    wasm_v128_store(dst, wasm_u8x16_narrow_i16x8(lo, hi));
+    topleft += 16;
+    botleft += 16;
+    topright += 16;
+    botright += 16;
+    dst += 16;
+    count -= 4;
+  }
+  while (count > 0) {
+    v128_t s = wasm_i32x4_sub(
+        wasm_i32x4_add(wasm_v128_load(botright), wasm_v128_load(topleft)),
+        wasm_i32x4_add(wasm_v128_load(botleft), wasm_v128_load(topright)));
+    v128_t q = wasm_u32x4_trunc_sat_f32x4(
+        wasm_f32x4_mul(wasm_f32x4_convert_u32x4(s), vooa));
+    v128_t u16 = wasm_u16x8_narrow_i32x4(q, q);
+    v128_t u8 = wasm_u8x16_narrow_i16x8(u16, u16);
+    wasm_v128_store32_lane(dst, u8, 0);
+    topleft += 4;
+    botleft += 4;
+    topright += 4;
+    botright += 4;
+    dst += 4;
+    count -= 1;
+  }
+}
+#endif  // HAS_CUMULATIVESUMTOAVERAGEROW_WASMSIMD
+
+#ifdef HAS_GAUSSROW_F32_WASMSIMD
+void GaussRow_F32_WASMSIMD(const float* src, float* dst, int width) {
+  v128_t c4 = wasm_f32x4_const_splat(4.0f);
+  v128_t c6 = wasm_f32x4_const_splat(6.0f);
+  v128_t scale = wasm_f32x4_const_splat(1.0f / 256.0f);
+  while (width >= 4) {
+    v128_t a = wasm_v128_load(src);
+    v128_t b = wasm_v128_load(src + 4);
+    v128_t v1 = wasm_i32x4_shuffle(a, b, 1, 2, 3, 4);
+    v128_t v2 = wasm_i32x4_shuffle(a, b, 2, 3, 4, 5);
+    v128_t v3 = wasm_i32x4_shuffle(a, b, 3, 4, 5, 6);
+    v128_t sum = wasm_f32x4_add(a, wasm_f32x4_mul(v1, c4));
+    sum = wasm_f32x4_add(sum, wasm_f32x4_mul(v2, c6));
+    sum = wasm_f32x4_add(sum, wasm_f32x4_mul(v3, c4));
+    sum = wasm_f32x4_add(sum, b);
+    wasm_v128_store(dst, wasm_f32x4_mul(sum, scale));
+    src += 4;
+    dst += 4;
+    width -= 4;
+  }
+  while (width > 0) {
+    *dst++ = (src[0] + src[1] * 4 + src[2] * 6 + src[3] * 4 + src[4]) *
+             (1.0f / 256.0f);
+    ++src;
+    --width;
+  }
+}
+#endif  // HAS_GAUSSROW_F32_WASMSIMD
+
+#ifdef HAS_GAUSSCOL_F32_WASMSIMD
+void GaussCol_F32_WASMSIMD(const float* src0,
+                           const float* src1,
+                           const float* src2,
+                           const float* src3,
+                           const float* src4,
+                           float* dst,
+                           int width) {
+  v128_t c4 = wasm_f32x4_const_splat(4.0f);
+  v128_t c6 = wasm_f32x4_const_splat(6.0f);
+  while (width >= 4) {
+    v128_t sum = wasm_f32x4_add(wasm_v128_load(src0),
+                                wasm_f32x4_mul(wasm_v128_load(src1), c4));
+    sum = wasm_f32x4_add(sum, wasm_f32x4_mul(wasm_v128_load(src2), c6));
+    sum = wasm_f32x4_add(sum, wasm_f32x4_mul(wasm_v128_load(src3), c4));
+    sum = wasm_f32x4_add(sum, wasm_v128_load(src4));
+    wasm_v128_store(dst, sum);
+    src0 += 4;
+    src1 += 4;
+    src2 += 4;
+    src3 += 4;
+    src4 += 4;
+    dst += 4;
+    width -= 4;
+  }
+  while (width > 0) {
+    *dst++ = *src0++ + *src1++ * 4 + *src2++ * 6 + *src3++ * 4 + *src4++;
+    --width;
+  }
+}
+#endif  // HAS_GAUSSCOL_F32_WASMSIMD
+
+#ifdef HAS_GAUSSROW_WASMSIMD
+void GaussRow_WASMSIMD(const uint32_t* src, uint16_t* dst, int width) {
+  v128_t c6 = wasm_i32x4_const_splat(6);
+  v128_t c128 = wasm_i32x4_const_splat(128);
+  while (width >= 4) {
+    v128_t a = wasm_v128_load(src);
+    v128_t b = wasm_v128_load(src + 4);
+    v128_t v1 = wasm_i32x4_shuffle(a, b, 1, 2, 3, 4);
+    v128_t v2 = wasm_i32x4_shuffle(a, b, 2, 3, 4, 5);
+    v128_t v3 = wasm_i32x4_shuffle(a, b, 3, 4, 5, 6);
+    v128_t sum = wasm_i32x4_add(a, b);
+    sum = wasm_i32x4_add(sum, wasm_i32x4_shl(wasm_i32x4_add(v1, v3), 2));
+    sum = wasm_i32x4_add(sum, wasm_i32x4_mul(v2, c6));
+    sum = wasm_u32x4_shr(wasm_i32x4_add(sum, c128), 8);
+    v128_t packed = wasm_i16x8_shuffle(sum, sum, 0, 2, 4, 6, 0, 2, 4, 6);
+    wasm_v128_store64_lane(dst, packed, 0);
+    src += 4;
+    dst += 4;
+    width -= 4;
+  }
+  while (width > 0) {
+    *dst++ = static_cast<uint16_t>(
+        (src[0] + src[1] * 4 + src[2] * 6 + src[3] * 4 + src[4] + 128) >> 8);
+    ++src;
+    --width;
+  }
+}
+#endif  // HAS_GAUSSROW_WASMSIMD
+
+#ifdef HAS_GAUSSCOL_WASMSIMD
+void GaussCol_WASMSIMD(const uint16_t* src0,
+                       const uint16_t* src1,
+                       const uint16_t* src2,
+                       const uint16_t* src3,
+                       const uint16_t* src4,
+                       uint32_t* dst,
+                       int width) {
+  v128_t c6 = wasm_i32x4_const_splat(6);
+  while (width >= 8) {
+    v128_t r0 = wasm_v128_load(src0);
+    v128_t r1 = wasm_v128_load(src1);
+    v128_t r2 = wasm_v128_load(src2);
+    v128_t r3 = wasm_v128_load(src3);
+    v128_t r4 = wasm_v128_load(src4);
+    v128_t lo = wasm_i32x4_add(wasm_u32x4_extend_low_u16x8(r0),
+                               wasm_u32x4_extend_low_u16x8(r4));
+    v128_t hi = wasm_i32x4_add(wasm_u32x4_extend_high_u16x8(r0),
+                               wasm_u32x4_extend_high_u16x8(r4));
+    lo = wasm_i32x4_add(
+        lo, wasm_i32x4_shl(wasm_i32x4_add(wasm_u32x4_extend_low_u16x8(r1),
+                                          wasm_u32x4_extend_low_u16x8(r3)),
+                           2));
+    hi = wasm_i32x4_add(
+        hi, wasm_i32x4_shl(wasm_i32x4_add(wasm_u32x4_extend_high_u16x8(r1),
+                                          wasm_u32x4_extend_high_u16x8(r3)),
+                           2));
+    lo =
+        wasm_i32x4_add(lo, wasm_i32x4_mul(wasm_u32x4_extend_low_u16x8(r2), c6));
+    hi = wasm_i32x4_add(hi,
+                        wasm_i32x4_mul(wasm_u32x4_extend_high_u16x8(r2), c6));
+    wasm_v128_store(dst, lo);
+    wasm_v128_store(dst + 4, hi);
+    src0 += 8;
+    src1 += 8;
+    src2 += 8;
+    src3 += 8;
+    src4 += 8;
+    dst += 8;
+    width -= 8;
+  }
+  while (width > 0) {
+    *dst++ = *src0++ + *src1++ * 4 + *src2++ * 6 + *src3++ * 4 + *src4++;
+    --width;
+  }
+}
+#endif  // HAS_GAUSSCOL_WASMSIMD
+
 #ifdef __cplusplus
 }  // namespace libyuv
 #endif

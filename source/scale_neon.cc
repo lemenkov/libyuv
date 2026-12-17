@@ -8,6 +8,8 @@
  *  be found in the AUTHORS file in the root of the source tree.
  */
 
+#include <assert.h>
+
 #include "libyuv/row.h"
 #include "libyuv/scale_row.h"
 
@@ -1643,6 +1645,817 @@ void ScaleUVAddCols3_NEON(int dst_width,
         [dst_width] "+r"(dst_width)  // %[dst_width]
       : [scaleval] "r"(scaleval)     // %[scaleval]
       : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q10");
+}
+
+void ScaleRowDown4_16_NEON(const uint16_t* src_ptr,
+                           ptrdiff_t src_stride,
+                           uint16_t* dst_ptr,
+                           int dst_width) {
+  (void)src_stride;
+  asm volatile(
+      "1:                                        \n"
+      "vld1.16     {q0, q1}, [%0]!               \n"
+      "vld1.16     {q2, q3}, [%0]!               \n"
+      "subs        %2, %2, #8                    \n"
+      "vuzp.32     q0, q1                        \n"
+      "vuzp.32     q2, q3                        \n"
+      "vuzp.16     q1, q3                        \n"
+      "vst1.16     {q1}, [%1]!                   \n"
+      "bgt         1b                            \n"
+      : "+r"(src_ptr),   // %0
+        "+r"(dst_ptr),   // %1
+        "+r"(dst_width)  // %2
+      :
+      : "memory", "cc", "q0", "q1", "q2", "q3");
+}
+
+void ScaleRowDown4Box_16_NEON(const uint16_t* src_ptr,
+                              ptrdiff_t src_stride,
+                              uint16_t* dst_ptr,
+                              int dst_width) {
+  const uint16_t* src_ptr1 = src_ptr + src_stride;
+  const uint16_t* src_ptr2 = src_ptr + src_stride * 2;
+  const uint16_t* src_ptr3 = src_ptr + src_stride * 3;
+  asm volatile(
+      "1:                                        \n"
+      "vld1.16     {q0, q1}, [%0]!               \n"
+      "vld1.16     {q2, q3}, [%3]!               \n"
+      "vld1.16     {q8, q9}, [%4]!               \n"
+      "vld1.16     {q10, q11}, [%5]!             \n"
+      "subs        %2, %2, #4                    \n"
+      "vpaddl.u16  q0, q0                        \n"
+      "vpaddl.u16  q1, q1                        \n"
+      "vpaddl.u16  q8, q8                        \n"
+      "vpaddl.u16  q9, q9                        \n"
+      "vpadal.u16  q0, q2                        \n"
+      "vpadal.u16  q1, q3                        \n"
+      "vpadal.u16  q8, q10                       \n"
+      "vpadal.u16  q9, q11                       \n"
+      "vadd.u32    q0, q0, q8                    \n"
+      "vadd.u32    q1, q1, q9                    \n"
+      "vpadd.i32   d0, d0, d1                    \n"
+      "vpadd.i32   d1, d2, d3                    \n"
+      "vrshrn.i32  d0, q0, #4                    \n"
+      "vst1.16     {d0}, [%1]!                   \n"
+      "bgt         1b                            \n"
+      : "+r"(src_ptr),    // %0
+        "+r"(dst_ptr),    // %1
+        "+r"(dst_width),  // %2
+        "+r"(src_ptr1),   // %3
+        "+r"(src_ptr2),   // %4
+        "+r"(src_ptr3)    // %5
+      :
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q10", "q11");
+}
+
+void ScaleRowDown34_16_NEON(const uint16_t* src_ptr,
+                            ptrdiff_t src_stride,
+                            uint16_t* dst_ptr,
+                            int dst_width) {
+  (void)src_stride;
+  asm volatile(
+      "1:                                        \n"
+      "vld4.16     {d0, d1, d2, d3}, [%0]!       \n"
+      "subs        %2, %2, #12                   \n"
+      "vmov        d2, d3                        \n"
+      "vst3.16     {d0, d1, d2}, [%1]!           \n"
+      "bgt         1b                            \n"
+      : "+r"(src_ptr),   // %0
+        "+r"(dst_ptr),   // %1
+        "+r"(dst_width)  // %2
+      :
+      : "memory", "cc", "q0", "q1");
+}
+
+void ScaleRowDown34_0_Box_16_NEON(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width) {
+  const uint16_t* src_ptr1 = src_ptr + src_stride;
+  asm volatile(
+      "vmov.u16    d24, #3                       \n"
+      "1:                                        \n"
+      "vld4.16     {d0, d1, d2, d3}, [%0]!       \n"
+      "vld4.16     {d4, d5, d6, d7}, [%3]!       \n"
+      "subs        %2, %2, #12                   \n"
+      // Horizontal filter row 0 -> d0, d1, d2.
+      "vmovl.u16   q8, d1                        \n"
+      "vmlal.u16   q8, d0, d24                   \n"
+      "vrshrn.i32  d0, q8, #2                    \n"
+      "vrhadd.u16  d1, d1, d2                    \n"
+      "vmovl.u16   q8, d2                        \n"
+      "vmlal.u16   q8, d3, d24                   \n"
+      "vrshrn.i32  d2, q8, #2                    \n"
+      // Horizontal filter row 1 -> d4, d5, d6.
+      "vmovl.u16   q8, d5                        \n"
+      "vmlal.u16   q8, d4, d24                   \n"
+      "vrshrn.i32  d4, q8, #2                    \n"
+      "vrhadd.u16  d5, d5, d6                    \n"
+      "vmovl.u16   q8, d6                        \n"
+      "vmlal.u16   q8, d7, d24                   \n"
+      "vrshrn.i32  d6, q8, #2                    \n"
+      // Vertical 3:1 filter -> d0, d1, d2.
+      "vmovl.u16   q8, d4                        \n"
+      "vmlal.u16   q8, d0, d24                   \n"
+      "vrshrn.i32  d0, q8, #2                    \n"
+      "vmovl.u16   q8, d5                        \n"
+      "vmlal.u16   q8, d1, d24                   \n"
+      "vrshrn.i32  d1, q8, #2                    \n"
+      "vmovl.u16   q8, d6                        \n"
+      "vmlal.u16   q8, d2, d24                   \n"
+      "vrshrn.i32  d2, q8, #2                    \n"
+      "vst3.16     {d0, d1, d2}, [%1]!           \n"
+      "bgt         1b                            \n"
+      : "+r"(src_ptr),    // %0
+        "+r"(dst_ptr),    // %1
+        "+r"(dst_width),  // %2
+        "+r"(src_ptr1)    // %3
+      :
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "d24");
+}
+
+void ScaleRowDown34_1_Box_16_NEON(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width) {
+  const uint16_t* src_ptr1 = src_ptr + src_stride;
+  asm volatile(
+      "vmov.u16    d24, #3                       \n"
+      "1:                                        \n"
+      "vld4.16     {d0, d1, d2, d3}, [%0]!       \n"
+      "vld4.16     {d4, d5, d6, d7}, [%3]!       \n"
+      "subs        %2, %2, #12                   \n"
+      // Horizontal filter row 0 -> d0, d1, d2.
+      "vmovl.u16   q8, d1                        \n"
+      "vmlal.u16   q8, d0, d24                   \n"
+      "vrshrn.i32  d0, q8, #2                    \n"
+      "vrhadd.u16  d1, d1, d2                    \n"
+      "vmovl.u16   q8, d2                        \n"
+      "vmlal.u16   q8, d3, d24                   \n"
+      "vrshrn.i32  d2, q8, #2                    \n"
+      // Horizontal filter row 1 -> d4, d5, d6.
+      "vmovl.u16   q8, d5                        \n"
+      "vmlal.u16   q8, d4, d24                   \n"
+      "vrshrn.i32  d4, q8, #2                    \n"
+      "vrhadd.u16  d5, d5, d6                    \n"
+      "vmovl.u16   q8, d6                        \n"
+      "vmlal.u16   q8, d7, d24                   \n"
+      "vrshrn.i32  d6, q8, #2                    \n"
+      // Vertical 1:1 filter -> d0, d1, d2.
+      "vrhadd.u16  d0, d0, d4                    \n"
+      "vrhadd.u16  d1, d1, d5                    \n"
+      "vrhadd.u16  d2, d2, d6                    \n"
+      "vst3.16     {d0, d1, d2}, [%1]!           \n"
+      "bgt         1b                            \n"
+      : "+r"(src_ptr),    // %0
+        "+r"(dst_ptr),    // %1
+        "+r"(dst_width),  // %2
+        "+r"(src_ptr1)    // %3
+      :
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "d24");
+}
+
+void ScaleRowDown38_16_NEON(const uint16_t* src_ptr,
+                            ptrdiff_t src_stride,
+                            uint16_t* dst_ptr,
+                            int dst_width) {
+  (void)src_stride;
+  asm volatile(
+      "1:                                        \n"
+      "vld1.16     {q0}, [%0]!                   \n"
+      "vst1.16     {d0[0]}, [%1]!                \n"
+      "vst1.16     {d0[3]}, [%1]!                \n"
+      "vst1.16     {d1[2]}, [%1]!                \n"
+      "subs        %2, %2, #3                    \n"
+      "bgt         1b                            \n"
+      : "+r"(src_ptr),   // %0
+        "+r"(dst_ptr),   // %1
+        "+r"(dst_width)  // %2
+      :
+      : "memory", "cc", "q0");
+}
+
+static const uint8_t kShuf38_16_Box[48] = {
+    0, 1, 2,  3,  12, 13, 14, 15, 24,  25,  26,  27,  255, 255, 255, 255,
+    4, 5, 6,  7,  16, 17, 18, 19, 28,  29,  30,  31,  255, 255, 255, 255,
+    8, 9, 10, 11, 20, 21, 22, 23, 255, 255, 255, 255, 255, 255, 255, 255,
+};
+static const uint32_t kMult38_16_Div996[4] = {65536u / 9u, 65536u / 9u,
+                                              65536u / 6u, 0u};
+static const uint32_t kMult38_16_Div664[4] = {65536u / 6u, 65536u / 6u,
+                                              65536u / 4u, 0u};
+
+void ScaleRowDown38_3_Box_16_NEON(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width) {
+  const uint16_t* src_ptr1 = src_ptr + src_stride;
+  const uint16_t* src_ptr2 = src_ptr + src_stride * 2;
+  const uint8_t* tbl = kShuf38_16_Box;
+  asm volatile(
+      "vld1.8      {q12, q13}, [%[tbl]]!         \n"
+      "vld1.8      {q14}, [%[tbl]]               \n"
+      "vld1.32     {q15}, [%[mul]]               \n"
+      "1:                                        \n"
+      "vld1.16     {q0}, [%[src0]]!              \n"
+      "vld1.16     {q1}, [%[src1]]!              \n"
+      "vld1.16     {q2}, [%[src2]]!              \n"
+      "vaddl.u16   q3, d0, d2                    \n"
+      "vaddl.u16   q4, d1, d3                    \n"
+      "vaddw.u16   q3, q3, d4                    \n"
+      "vaddw.u16   q4, q4, d5                    \n"
+      "vtbl.u8     d0, {d6, d7, d8, d9}, d24     \n"
+      "vtbl.u8     d1, {d6, d7, d8, d9}, d25     \n"
+      "vtbl.u8     d2, {d6, d7, d8, d9}, d26     \n"
+      "vtbl.u8     d3, {d6, d7, d8, d9}, d27     \n"
+      "vtbl.u8     d4, {d6, d7, d8, d9}, d28     \n"
+      "vtbl.u8     d5, {d6, d7, d8, d9}, d29     \n"
+      "vadd.u32    q0, q0, q1                    \n"
+      "vadd.u32    q0, q0, q2                    \n"
+      "vmul.i32    q0, q0, q15                   \n"
+      "vshrn.i32   d0, q0, #16                   \n"
+      "vst1.32     {d0[0]}, [%[dst]]!            \n"
+      "vst1.16     {d0[2]}, [%[dst]]!            \n"
+      "subs        %[w], %[w], #3                \n"
+      "bgt         1b                            \n"
+      : [src0] "+r"(src_ptr), [src1] "+r"(src_ptr1), [src2] "+r"(src_ptr2),
+        [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [tbl] "+r"(tbl)
+      : [mul] "r"(kMult38_16_Div996)
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q4", "q12", "q13", "q14",
+        "q15");
+}
+
+void ScaleRowDown38_2_Box_16_NEON(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width) {
+  const uint16_t* src_ptr1 = src_ptr + src_stride;
+  const uint8_t* tbl = kShuf38_16_Box;
+  asm volatile(
+      "vld1.8      {q12, q13}, [%[tbl]]!         \n"
+      "vld1.8      {q14}, [%[tbl]]               \n"
+      "vld1.32     {q15}, [%[mul]]               \n"
+      "1:                                        \n"
+      "vld1.16     {q0}, [%[src0]]!              \n"
+      "vld1.16     {q1}, [%[src1]]!              \n"
+      "vaddl.u16   q3, d0, d2                    \n"
+      "vaddl.u16   q4, d1, d3                    \n"
+      "vtbl.u8     d0, {d6, d7, d8, d9}, d24     \n"
+      "vtbl.u8     d1, {d6, d7, d8, d9}, d25     \n"
+      "vtbl.u8     d2, {d6, d7, d8, d9}, d26     \n"
+      "vtbl.u8     d3, {d6, d7, d8, d9}, d27     \n"
+      "vtbl.u8     d4, {d6, d7, d8, d9}, d28     \n"
+      "vtbl.u8     d5, {d6, d7, d8, d9}, d29     \n"
+      "vadd.u32    q0, q0, q1                    \n"
+      "vadd.u32    q0, q0, q2                    \n"
+      "vmul.i32    q0, q0, q15                   \n"
+      "vshrn.i32   d0, q0, #16                   \n"
+      "vst1.32     {d0[0]}, [%[dst]]!            \n"
+      "vst1.16     {d0[2]}, [%[dst]]!            \n"
+      "subs        %[w], %[w], #3                \n"
+      "bgt         1b                            \n"
+      : [src0] "+r"(src_ptr), [src1] "+r"(src_ptr1), [dst] "+r"(dst_ptr),
+        [w] "+r"(dst_width), [tbl] "+r"(tbl)
+      : [mul] "r"(kMult38_16_Div664)
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q4", "q12", "q13", "q14",
+        "q15");
+}
+
+#define LOAD1_DATA8_LANE(n)                   \
+  "asr         %[tmp], %[x], #16          \n" \
+  "add         %[s], %[src], %[tmp]       \n" \
+  "add         %[x], %[x], %[dx]          \n" \
+  "vld1.8      {d0[" #n "]}, [%[s]]       \n"
+
+void ScaleCols_NEON(uint8_t* dst_ptr,
+                    const uint8_t* src_ptr,
+                    int dst_width,
+                    int x,
+                    int dx) {
+  int tmp;
+  const uint8_t* s;
+  asm volatile(
+      "subs        %[w], %[w], #8                \n"
+      "blt         2f                            \n"
+      "1:                                        \n"
+      // clang-format off
+      LOAD1_DATA8_LANE(0)
+      LOAD1_DATA8_LANE(1)
+      LOAD1_DATA8_LANE(2)
+      LOAD1_DATA8_LANE(3)
+      LOAD1_DATA8_LANE(4)
+      LOAD1_DATA8_LANE(5)
+      LOAD1_DATA8_LANE(6)
+      LOAD1_DATA8_LANE(7)
+      // clang-format on
+      "vst1.8      {d0}, [%[dst]]!               \n"
+      "subs        %[w], %[w], #8                \n"
+      "bge         1b                            \n"
+      "2:                                        \n"
+      "adds        %[w], %[w], #8                \n"
+      "ble         99f                           \n"
+      "3:                                        \n"
+      "asr         %[tmp], %[x], #16             \n"
+      "ldrb        %[tmp], [%[src], %[tmp]]      \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "strb        %[tmp], [%[dst]], #1          \n"
+      "subs        %[w], %[w], #1                \n"
+      "bgt         3b                            \n"
+      "99:                                       \n"
+      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "+r"(x), [tmp] "=&r"(tmp),
+        [s] "=&r"(s)
+      : [src] "r"(src_ptr), [dx] "r"(dx)
+      : "memory", "cc", "d0");
+}
+
+#undef LOAD1_DATA8_LANE
+
+#define LOAD1_DATA16_LANE(dn, n)                    \
+  "asr         %[tmp], %[x], #16                \n" \
+  "add         %[s], %[src], %[tmp], lsl #1     \n" \
+  "add         %[x], %[x], %[dx]                \n" \
+  "vld1.16     {" #dn "[" #n "]}, [%[s]]        \n"
+
+void ScaleCols_16_NEON(uint16_t* dst_ptr,
+                       const uint16_t* src_ptr,
+                       int dst_width,
+                       int x,
+                       int dx) {
+  int tmp;
+  const uint16_t* s;
+  asm volatile(
+      "subs        %[w], %[w], #8                \n"
+      "blt         2f                            \n"
+      "1:                                        \n"
+      // clang-format off
+      LOAD1_DATA16_LANE(d0, 0)
+      LOAD1_DATA16_LANE(d0, 1)
+      LOAD1_DATA16_LANE(d0, 2)
+      LOAD1_DATA16_LANE(d0, 3)
+      LOAD1_DATA16_LANE(d1, 0)
+      LOAD1_DATA16_LANE(d1, 1)
+      LOAD1_DATA16_LANE(d1, 2)
+      LOAD1_DATA16_LANE(d1, 3)
+      // clang-format on
+      "vst1.16     {q0}, [%[dst]]!               \n"
+      "subs        %[w], %[w], #8                \n"
+      "bge         1b                            \n"
+      "2:                                        \n"
+      "adds        %[w], %[w], #8                \n"
+      "ble         99f                           \n"
+      "3:                                        \n"
+      "asr         %[tmp], %[x], #16             \n"
+      "add         %[s], %[src], %[tmp], lsl #1  \n"
+      "ldrh        %[tmp], [%[s]]                \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "strh        %[tmp], [%[dst]], #2          \n"
+      "subs        %[w], %[w], #1                \n"
+      "bgt         3b                            \n"
+      "99:                                       \n"
+      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "+r"(x), [tmp] "=&r"(tmp),
+        [s] "=&r"(s)
+      : [src] "r"(src_ptr), [dx] "r"(dx)
+      : "memory", "cc", "q0");
+}
+
+#undef LOAD1_DATA16_LANE
+
+void ScaleColsUp2_NEON(uint8_t* dst_ptr,
+                       const uint8_t* src_ptr,
+                       int dst_width,
+                       int x,
+                       int dx) {
+  int tmp;
+  (void)x;
+  (void)dx;
+  asm volatile(
+      "subs        %[w], %[w], #16               \n"
+      "blt         2f                            \n"
+      "1:                                        \n"
+      "vld1.8      {d0}, [%[src]]!               \n"
+      "vmov        d1, d0                        \n"
+      "vzip.8      d0, d1                        \n"
+      "vst1.8      {q0}, [%[dst]]!               \n"
+      "subs        %[w], %[w], #16               \n"
+      "bge         1b                            \n"
+      "2:                                        \n"
+      "adds        %[w], %[w], #16               \n"
+      "ble         99f                           \n"
+      "subs        %[w], %[w], #2                \n"
+      "blt         4f                            \n"
+      "3:                                        \n"
+      "ldrb        %[tmp], [%[src]], #1          \n"
+      "strb        %[tmp], [%[dst]], #1          \n"
+      "strb        %[tmp], [%[dst]], #1          \n"
+      "subs        %[w], %[w], #2                \n"
+      "bge         3b                            \n"
+      "4:                                        \n"
+      "tst         %[w], #1                      \n"
+      "beq         99f                           \n"
+      "ldrb        %[tmp], [%[src]]              \n"
+      "strb        %[tmp], [%[dst]]              \n"
+      "99:                                       \n"
+      : [dst] "+r"(dst_ptr), [src] "+r"(src_ptr), [w] "+r"(dst_width),
+        [tmp] "=&r"(tmp)
+      :
+      : "memory", "cc", "q0");
+}
+
+void ScaleColsUp2_16_NEON(uint16_t* dst_ptr,
+                          const uint16_t* src_ptr,
+                          int dst_width,
+                          int x,
+                          int dx) {
+  int tmp;
+  (void)x;
+  (void)dx;
+  asm volatile(
+      "subs        %[w], %[w], #8                \n"
+      "blt         2f                            \n"
+      "1:                                        \n"
+      "vld1.16     {d0}, [%[src]]!               \n"
+      "vmov        d1, d0                        \n"
+      "vzip.16     d0, d1                        \n"
+      "vst1.16     {q0}, [%[dst]]!               \n"
+      "subs        %[w], %[w], #8                \n"
+      "bge         1b                            \n"
+      "2:                                        \n"
+      "adds        %[w], %[w], #8                \n"
+      "ble         99f                           \n"
+      "subs        %[w], %[w], #2                \n"
+      "blt         4f                            \n"
+      "3:                                        \n"
+      "ldrh        %[tmp], [%[src]], #2          \n"
+      "strh        %[tmp], [%[dst]], #2          \n"
+      "strh        %[tmp], [%[dst]], #2          \n"
+      "subs        %[w], %[w], #2                \n"
+      "bge         3b                            \n"
+      "4:                                        \n"
+      "tst         %[w], #1                      \n"
+      "beq         99f                           \n"
+      "ldrh        %[tmp], [%[src]]              \n"
+      "strh        %[tmp], [%[dst]]              \n"
+      "99:                                       \n"
+      : [dst] "+r"(dst_ptr), [src] "+r"(src_ptr), [w] "+r"(dst_width),
+        [tmp] "=&r"(tmp)
+      :
+      : "memory", "cc", "q0");
+}
+
+void ScaleARGBColsUp2_NEON(uint8_t* dst_argb,
+                           const uint8_t* src_argb,
+                           int dst_width,
+                           int x,
+                           int dx) {
+  int tmp;
+  (void)x;
+  (void)dx;
+  asm volatile(
+      "subs        %[w], %[w], #4                \n"
+      "blt         2f                            \n"
+      "1:                                        \n"
+      "vld1.32     {d0}, [%[src]]!               \n"
+      "vmov        d1, d0                        \n"
+      "vzip.32     d0, d1                        \n"
+      "vst1.32     {q0}, [%[dst]]!               \n"
+      "subs        %[w], %[w], #4                \n"
+      "bge         1b                            \n"
+      "2:                                        \n"
+      "adds        %[w], %[w], #4                \n"
+      "ble         99f                           \n"
+      "subs        %[w], %[w], #2                \n"
+      "blt         4f                            \n"
+      "3:                                        \n"
+      "ldr         %[tmp], [%[src]], #4          \n"
+      "str         %[tmp], [%[dst]], #4          \n"
+      "str         %[tmp], [%[dst]], #4          \n"
+      "subs        %[w], %[w], #2                \n"
+      "bge         3b                            \n"
+      "4:                                        \n"
+      "tst         %[w], #1                      \n"
+      "beq         99f                           \n"
+      "ldr         %[tmp], [%[src]]              \n"
+      "str         %[tmp], [%[dst]]              \n"
+      "99:                                       \n"
+      : [dst] "+r"(dst_argb), [src] "+r"(src_argb), [w] "+r"(dst_width),
+        [tmp] "=&r"(tmp)
+      :
+      : "memory", "cc", "q0");
+}
+
+void ScaleAddCols1_16_NEON(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint32_t* src_ptr,
+                           uint16_t* dst_ptr) {
+  int boxwidth = (dx >> 16) < 1 ? 1 : (dx >> 16);
+  uint32_t scaleval = 65536u / (uint32_t)(boxwidth * boxheight);
+  const uint32_t* s = src_ptr + (x >> 16);
+  int cnt;
+  uint32_t sum, t;
+  asm volatile(
+      "cmp         %[w], #0                      \n"
+      "ble         99f                           \n"
+      "cmp         %[bw], #3                     \n"
+      "bne         3f                            \n"
+      "vdup.32     q3, %[sv]                     \n"
+      "subs        %[w], %[w], #4                \n"
+      "blt         2f                            \n"
+      "1:                                        \n"
+      "vld3.32     {d0, d2, d4}, [%[s]]!         \n"
+      "vld3.32     {d1, d3, d5}, [%[s]]!         \n"
+      "vadd.u32    q0, q0, q1                    \n"
+      "vadd.u32    q0, q0, q2                    \n"
+      "vmul.i32    q0, q0, q3                    \n"
+      "vshrn.i32   d0, q0, #16                   \n"
+      "vst1.16     {d0}, [%[dst]]!               \n"
+      "subs        %[w], %[w], #4                \n"
+      "bge         1b                            \n"
+      "2:                                        \n"
+      "adds        %[w], %[w], #4                \n"
+      "ble         99f                           \n"
+      "3:                                        \n"
+      "mov         %[sum], #0                    \n"
+      "mov         %[cnt], %[bw]                 \n"
+      "subs        %[cnt], %[cnt], #4            \n"
+      "blt         5f                            \n"
+      "veor        q0, q0, q0                    \n"
+      "4:                                        \n"
+      "vld1.32     {q1}, [%[s]]!                 \n"
+      "vadd.u32    q0, q0, q1                    \n"
+      "subs        %[cnt], %[cnt], #4            \n"
+      "bge         4b                            \n"
+      "vpadd.i32   d0, d0, d1                    \n"
+      "vpadd.i32   d0, d0, d0                    \n"
+      "vmov.32     %[sum], d0[0]                 \n"
+      "5:                                        \n"
+      "adds        %[cnt], %[cnt], #4            \n"
+      "ble         7f                            \n"
+      "6:                                        \n"
+      "ldr         %[t], [%[s]], #4              \n"
+      "add         %[sum], %[sum], %[t]          \n"
+      "subs        %[cnt], %[cnt], #1            \n"
+      "bgt         6b                            \n"
+      "7:                                        \n"
+      "mul         %[sum], %[sum], %[sv]         \n"
+      "lsr         %[sum], %[sum], #16           \n"
+      "strh        %[sum], [%[dst]], #2          \n"
+      "subs        %[w], %[w], #1                \n"
+      "bgt         3b                            \n"
+      "99:                                       \n"
+      : [s] "+r"(s), [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [cnt] "=&r"(cnt),
+        [sum] "=&r"(sum), [t] "=&r"(t)
+      : [bw] "r"(boxwidth), [sv] "r"(scaleval)
+      : "memory", "cc", "q0", "q1", "q2", "q3");
+}
+
+void ScaleAddCols2_16_NEON(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint32_t* src_ptr,
+                           uint16_t* dst_ptr) {
+  int minboxwidth = dx >> 16;
+  int w0 = minboxwidth < 1 ? 1 : minboxwidth;
+  int w1 = (minboxwidth + 1) < 1 ? 1 : (minboxwidth + 1);
+  uint32_t params[4] = {(uint32_t)minboxwidth,
+                        65536u / (uint32_t)(w0 * boxheight),
+                        65536u / (uint32_t)(w1 * boxheight), (uint32_t)dx};
+  uint32_t t0, t1, t2;
+  asm volatile(
+      "cmp         %[w], #0                      \n"
+      "ble         99f                           \n"
+      "1:                                        \n"
+      "asr         %[t0], %[x], #16              \n"
+      "ldr         %[t1], [%[p], #12]            \n"
+      "add         %[x], %[x], %[t1]             \n"
+      "asr         %[t1], %[x], #16              \n"
+      "sub         %[t1], %[t1], %[t0]           \n"
+      "cmp         %[t1], #1                     \n"
+      "bge         2f                            \n"
+      "mov         %[t1], #1                     \n"
+      "2:                                        \n"
+      "ldr         %[t2], [%[p]]                 \n"
+      "cmp         %[t1], %[t2]                  \n"
+      "beq         21f                           \n"
+      "ldr         %[t2], [%[p], #8]             \n"
+      "b           22f                           \n"
+      "21:                                       \n"
+      "ldr         %[t2], [%[p], #4]             \n"
+      "22:                                       \n"
+      "vmov.32     d4[0], %[t2]                  \n"
+      "add         %[t0], %[src], %[t0], lsl #2  \n"
+      "mov         %[t2], #0                     \n"
+      "subs        %[t1], %[t1], #4              \n"
+      "blt         4f                            \n"
+      "veor        q0, q0, q0                    \n"
+      "3:                                        \n"
+      "vld1.32     {q1}, [%[t0]]!                \n"
+      "vadd.u32    q0, q0, q1                    \n"
+      "subs        %[t1], %[t1], #4              \n"
+      "bge         3b                            \n"
+      "vpadd.i32   d0, d0, d1                    \n"
+      "vpadd.i32   d0, d0, d0                    \n"
+      "vmov.32     %[t2], d0[0]                  \n"
+      "4:                                        \n"
+      "adds        %[t1], %[t1], #4              \n"
+      "ble         6f                            \n"
+      "5:                                        \n"
+      "ldr         r12, [%[t0]], #4              \n"
+      "add         %[t2], %[t2], r12             \n"
+      "subs        %[t1], %[t1], #1              \n"
+      "bgt         5b                            \n"
+      "6:                                        \n"
+      "vmov.32     %[t0], d4[0]                  \n"
+      "mul         %[t2], %[t2], %[t0]           \n"
+      "lsr         %[t2], %[t2], #16             \n"
+      "strh        %[t2], [%[dst]], #2           \n"
+      "subs        %[w], %[w], #1                \n"
+      "bgt         1b                            \n"
+      "99:                                       \n"
+      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "+r"(x), [t0] "=&r"(t0),
+        [t1] "=&r"(t1), [t2] "=&r"(t2)
+      : [src] "r"(src_ptr), [p] "r"(params)
+      : "memory", "cc", "r12", "q0", "q1", "d4");
+}
+
+static uint64_t SumColsLarge1_NEON(const uint32_t* s, int n) {
+  uint32_t lo, hi, t;
+  asm volatile(
+      "veor        q0, q0, q0                  \n"
+      "subs        %[n], %[n], #4              \n"
+      "blt         2f                          \n"
+      "1:                                      \n"
+      "vld1.32     {q1}, [%[s]]!               \n"
+      "vpadal.u32  q0, q1                      \n"
+      "subs        %[n], %[n], #4              \n"
+      "bge         1b                          \n"
+      "2:                                      \n"
+      "vadd.i64    d0, d0, d1                  \n"
+      "vmov        %[lo], %[hi], d0            \n"
+      "adds        %[n], %[n], #4              \n"
+      "ble         4f                          \n"
+      "3:                                      \n"
+      "ldr         %[t], [%[s]], #4            \n"
+      "adds        %[lo], %[lo], %[t]          \n"
+      "adc         %[hi], %[hi], #0            \n"
+      "subs        %[n], %[n], #1              \n"
+      "bgt         3b                          \n"
+      "4:                                      \n"
+      : [s] "+r"(s), [n] "+r"(n), [lo] "=&r"(lo), [hi] "=&r"(hi), [t] "=&r"(t)
+      :
+      : "memory", "cc", "q0", "q1");
+  return ((uint64_t)hi << 32) | lo;
+}
+
+static void SumColsLarge2_NEON(const uint32_t* s,
+                               int n,
+                               uint64_t* sum0_out,
+                               uint64_t* sum1_out) {
+  uint64_t sums[2];
+  uint32_t lo, hi, t;
+  asm volatile(
+      "veor        q0, q0, q0                  \n"
+      "subs        %[n], %[n], #2              \n"
+      "blt         2f                          \n"
+      "1:                                      \n"
+      "vld1.32     {q1}, [%[s]]!               \n"
+      "vaddw.u32   q0, q0, d2                  \n"
+      "vaddw.u32   q0, q0, d3                  \n"
+      "subs        %[n], %[n], #2              \n"
+      "bge         1b                          \n"
+      "2:                                      \n"
+      "vst1.64     {q0}, [%[out]]              \n"
+      "adds        %[n], %[n], #2              \n"
+      "ble         3f                          \n"
+      "ldr         %[t], [%[s], #0]            \n"
+      "ldr         %[lo], [%[out], #0]         \n"
+      "ldr         %[hi], [%[out], #4]         \n"
+      "adds        %[lo], %[lo], %[t]          \n"
+      "adc         %[hi], %[hi], #0            \n"
+      "str         %[lo], [%[out], #0]         \n"
+      "str         %[hi], [%[out], #4]         \n"
+      "ldr         %[t], [%[s], #4]            \n"
+      "ldr         %[lo], [%[out], #8]         \n"
+      "ldr         %[hi], [%[out], #12]        \n"
+      "adds        %[lo], %[lo], %[t]          \n"
+      "adc         %[hi], %[hi], #0            \n"
+      "str         %[lo], [%[out], #8]         \n"
+      "str         %[hi], [%[out], #12]        \n"
+      "3:                                      \n"
+      : [s] "+r"(s), [n] "+r"(n), [lo] "=&r"(lo), [hi] "=&r"(hi), [t] "=&r"(t)
+      : [out] "r"(sums)
+      : "memory", "cc", "q0", "q1");
+  *sum0_out = sums[0];
+  *sum1_out = sums[1];
+}
+
+void ScaleAddCols_Large_NEON(int dst_width,
+                             int boxheight,
+                             int x,
+                             int dx,
+                             int channels,
+                             const uint32_t* src_ptr,
+                             uint8_t* dst_ptr) {
+  assert(channels == 1 || channels == 2);
+  uint64_t ux = (uint32_t)x;
+  uint64_t udx = (uint32_t)dx;
+  if (channels == 1) {
+    for (int i = 0; i < dst_width; ++i) {
+      int ix = (int)(ux >> 16);
+      ux += udx;
+      int boxwidth = (int)(ux >> 16) - ix;
+      boxwidth = boxwidth < 1 ? 1 : boxwidth;
+      uint64_t area = (uint64_t)boxwidth * (uint64_t)boxheight;
+      uint64_t sum = SumColsLarge1_NEON(src_ptr + ix, boxwidth);
+      *dst_ptr++ = (uint8_t)((sum + (area >> 1)) / area);
+    }
+  } else {
+    for (int i = 0; i < dst_width; ++i) {
+      int ix = (int)(ux >> 16);
+      ux += udx;
+      int boxwidth = (int)(ux >> 16) - ix;
+      boxwidth = boxwidth < 1 ? 1 : boxwidth;
+      uint64_t area = (uint64_t)boxwidth * (uint64_t)boxheight;
+      uint64_t half = area >> 1;
+      uint64_t sum0, sum1;
+      SumColsLarge2_NEON(src_ptr + (ptrdiff_t)ix * 2, boxwidth, &sum0, &sum1);
+      dst_ptr[0] = (uint8_t)((sum0 + half) / area);
+      dst_ptr[1] = (uint8_t)((sum1 + half) / area);
+      dst_ptr += 2;
+    }
+  }
+}
+
+void ScaleAddCols_Large_16_NEON(int dst_width,
+                                int boxheight,
+                                int x,
+                                int dx,
+                                int channels,
+                                const uint32_t* src_ptr,
+                                uint16_t* dst_ptr) {
+  assert(channels == 1 || channels == 2);
+  uint64_t ux = (uint32_t)x;
+  uint64_t udx = (uint32_t)dx;
+  if (channels == 1) {
+    for (int i = 0; i < dst_width; ++i) {
+      int ix = (int)(ux >> 16);
+      ux += udx;
+      int boxwidth = (int)(ux >> 16) - ix;
+      boxwidth = boxwidth < 1 ? 1 : boxwidth;
+      uint64_t area = (uint64_t)boxwidth * (uint64_t)boxheight;
+      uint64_t sum = SumColsLarge1_NEON(src_ptr + ix, boxwidth);
+      *dst_ptr++ = (uint16_t)((sum + (area >> 1)) / area);
+    }
+  } else {
+    for (int i = 0; i < dst_width; ++i) {
+      int ix = (int)(ux >> 16);
+      ux += udx;
+      int boxwidth = (int)(ux >> 16) - ix;
+      boxwidth = boxwidth < 1 ? 1 : boxwidth;
+      uint64_t area = (uint64_t)boxwidth * (uint64_t)boxheight;
+      uint64_t half = area >> 1;
+      uint64_t sum0, sum1;
+      SumColsLarge2_NEON(src_ptr + (ptrdiff_t)ix * 2, boxwidth, &sum0, &sum1);
+      dst_ptr[0] = (uint16_t)((sum0 + half) / area);
+      dst_ptr[1] = (uint16_t)((sum1 + half) / area);
+      dst_ptr += 2;
+    }
+  }
+}
+
+void ScaleUVRowDownEvenBox_NEON(const uint8_t* src_uv,
+                                ptrdiff_t src_stride,
+                                int src_stepx,
+                                uint8_t* dst_uv,
+                                int dst_width) {
+  asm volatile(
+      "mov         r12, %4, lsl #1               \n"
+      "add         %1, %1, %0                    \n"
+      "1:                                        \n"
+      "vld1.32     {d0[0]}, [%0], r12            \n"
+      "vld1.32     {d2[0]}, [%1], r12            \n"
+      "vld1.32     {d0[1]}, [%0], r12            \n"
+      "vld1.32     {d2[1]}, [%1], r12            \n"
+      "vld1.32     {d1[0]}, [%0], r12            \n"
+      "vld1.32     {d3[0]}, [%1], r12            \n"
+      "vld1.32     {d1[1]}, [%0], r12            \n"
+      "vld1.32     {d3[1]}, [%1], r12            \n"
+      "vaddl.u8    q2, d0, d2                    \n"
+      "vaddl.u8    q3, d1, d3                    \n"
+      "vuzp.32     q2, q3                        \n"
+      "vadd.u16    q2, q2, q3                    \n"
+      "vrshrn.u16  d0, q2, #2                    \n"
+      "subs        %3, %3, #4                    \n"
+      "vst1.8      {d0}, [%2]!                   \n"
+      "bgt         1b                            \n"
+      : "+r"(src_uv),      // %0
+        "+r"(src_stride),  // %1
+        "+r"(dst_uv),      // %2
+        "+r"(dst_width)    // %3
+      : "r"(src_stepx)     // %4
+      : "memory", "cc", "r12", "q0", "q1", "q2", "q3");
 }
 
 #endif  // defined(__ARM_NEON__) && !defined(__aarch64__)

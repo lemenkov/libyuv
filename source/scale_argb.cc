@@ -340,6 +340,12 @@ static void ScaleARGBDownEven(int src_width,
     ScaleARGBRowDownEven = ScaleARGBRowDownEven_RVV;
   }
 #endif
+#if defined(HAS_SCALEARGBROWDOWNEVEN_HVX)
+  if (TestCpuFlag(kCpuHasHVX)) {
+    ScaleARGBRowDownEven =
+        filtering ? ScaleARGBRowDownEvenBox_HVX : ScaleARGBRowDownEven_HVX;
+  }
+#endif
 #if defined(HAS_SCALEARGBROWDOWNEVEN_WASMSIMD)
   if (TestCpuFlag(kCpuHasWASMSIMD)) {
     ScaleARGBRowDownEven = filtering ? ScaleARGBRowDownEvenBox_Any_WASMSIMD
@@ -711,6 +717,16 @@ static int ScaleARGBBilinearUp(int src_width,
     }
   }
 #endif
+#if defined(HAS_SCALEARGBCOLS_RVV)
+  if (!filtering && TestCpuFlag(kCpuHasRVV) && src_width < 32768) {
+    ScaleARGBFilterCols = ScaleARGBCols_RVV;
+  }
+#endif
+#if defined(HAS_SCALEARGBCOLS_HVX)
+  if (!filtering && TestCpuFlag(kCpuHasHVX) && src_width < 32768) {
+    ScaleARGBFilterCols = ScaleARGBCols_HVX;
+  }
+#endif
   // dst_width is the clip width, so check dx for an exact 2x upscale.
   if (!filtering && dx == 0x8000 && x < 0x8000) {
     ScaleARGBFilterCols = ScaleARGBColsUp2_C;
@@ -719,9 +735,34 @@ static int ScaleARGBBilinearUp(int src_width,
       ScaleARGBFilterCols = ScaleARGBColsUp2_AVX2;
     }
 #endif
+#if defined(HAS_SCALEARGBCOLSUP2_NEON)
+    if (TestCpuFlag(kCpuHasNEON)) {
+      ScaleARGBFilterCols = ScaleARGBColsUp2_NEON;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      ScaleARGBFilterCols = ScaleARGBColsUp2_RVV;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      ScaleARGBFilterCols = ScaleARGBColsUp2_HVX;
+    }
+#endif
 #if defined(HAS_SCALEARGBCOLSUP2_WASMSIMD)
-    if (TestCpuFlag(kCpuHasWASMSIMD) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasWASMSIMD)) {
       ScaleARGBFilterCols = ScaleARGBColsUp2_WASMSIMD;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      ScaleARGBFilterCols = ScaleARGBColsUp2_LSX;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      ScaleARGBFilterCols = ScaleARGBColsUp2_LASX;
     }
 #endif
   }
@@ -850,6 +891,16 @@ static void ScaleARGBSimple(int src_width,
     }
   }
 #endif
+#if defined(HAS_SCALEARGBCOLS_RVV)
+  if (TestCpuFlag(kCpuHasRVV) && src_width < 32768) {
+    ScaleARGBCols = ScaleARGBCols_RVV;
+  }
+#endif
+#if defined(HAS_SCALEARGBCOLS_HVX)
+  if (TestCpuFlag(kCpuHasHVX) && src_width < 32768) {
+    ScaleARGBCols = ScaleARGBCols_HVX;
+  }
+#endif
   // dst_width is the clip width, so check dx for an exact 2x upscale.
   if (dx == 0x8000 && x < 0x8000) {
     ScaleARGBCols = ScaleARGBColsUp2_C;
@@ -858,9 +909,34 @@ static void ScaleARGBSimple(int src_width,
       ScaleARGBCols = ScaleARGBColsUp2_AVX2;
     }
 #endif
+#if defined(HAS_SCALEARGBCOLSUP2_NEON)
+    if (TestCpuFlag(kCpuHasNEON)) {
+      ScaleARGBCols = ScaleARGBColsUp2_NEON;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      ScaleARGBCols = ScaleARGBColsUp2_RVV;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      ScaleARGBCols = ScaleARGBColsUp2_HVX;
+    }
+#endif
 #if defined(HAS_SCALEARGBCOLSUP2_WASMSIMD)
-    if (TestCpuFlag(kCpuHasWASMSIMD) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasWASMSIMD)) {
       ScaleARGBCols = ScaleARGBColsUp2_WASMSIMD;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      ScaleARGBCols = ScaleARGBColsUp2_LSX;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      ScaleARGBCols = ScaleARGBColsUp2_LASX;
     }
 #endif
   }

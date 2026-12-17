@@ -133,6 +133,11 @@ static RGB24ToARGBRowFunc GetRGB24ToARGBRow(int width) {
     fn = RGB24ToARGBRow_RVV;
   }
 #endif
+#if defined(HAS_RGB24TOARGBROW_HVX)
+  if (TestCpuFlag(kCpuHasHVX)) {
+    fn = RGB24ToARGBRow_HVX;
+  }
+#endif
 #if defined(HAS_RGB24TOARGBROW_WASMSIMD)
   if (TestCpuFlag(kCpuHasWASMSIMD)) {
     fn = RGB24ToARGBRow_Any_WASMSIMD;
@@ -213,6 +218,11 @@ static ARGBToRGB24RowFunc GetARGBToRGB24Row(int width) {
 #if defined(HAS_ARGBTORGB24ROW_RVV)
   if (TestCpuFlag(kCpuHasRVV)) {
     fn = ARGBToRGB24Row_RVV;
+  }
+#endif
+#if defined(HAS_ARGBTORGB24ROW_HVX)
+  if (TestCpuFlag(kCpuHasHVX)) {
+    fn = ARGBToRGB24Row_HVX;
   }
 #endif
 #if defined(HAS_ARGBTORGB24ROW_WASMSIMD)
@@ -388,6 +398,16 @@ static ScaleARGBColsFunc GetScaleARGBCols(int dst_width,
     }
   }
 #endif
+#if defined(HAS_SCALEARGBCOLS_RVV)
+  if (!filtering && TestCpuFlag(kCpuHasRVV)) {
+    fn = ScaleARGBCols_RVV;
+  }
+#endif
+#if defined(HAS_SCALEARGBCOLS_HVX)
+  if (!filtering && TestCpuFlag(kCpuHasHVX)) {
+    fn = ScaleARGBCols_HVX;
+  }
+#endif
   if (!filtering && dx == 0x8000 && x < 0x8000) {
     fn = ScaleARGBColsUp2_C;
 #if defined(HAS_SCALEARGBCOLSUP2_AVX2)
@@ -395,9 +415,34 @@ static ScaleARGBColsFunc GetScaleARGBCols(int dst_width,
       fn = ScaleARGBColsUp2_AVX2;
     }
 #endif
+#if defined(HAS_SCALEARGBCOLSUP2_NEON)
+    if (TestCpuFlag(kCpuHasNEON)) {
+      fn = ScaleARGBColsUp2_NEON;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      fn = ScaleARGBColsUp2_RVV;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      fn = ScaleARGBColsUp2_HVX;
+    }
+#endif
 #if defined(HAS_SCALEARGBCOLSUP2_WASMSIMD)
-    if (TestCpuFlag(kCpuHasWASMSIMD) && IS_ALIGNED(dst_width, 8)) {
+    if (TestCpuFlag(kCpuHasWASMSIMD)) {
       fn = ScaleARGBColsUp2_WASMSIMD;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      fn = ScaleARGBColsUp2_LSX;
+    }
+#endif
+#if defined(HAS_SCALEARGBCOLSUP2_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      fn = ScaleARGBColsUp2_LASX;
     }
 #endif
   }
@@ -538,6 +583,11 @@ static ScaleARGBRowDownEvenFunc GetScaleARGBRowDownEven(
 #if defined(HAS_SCALEARGBROWDOWNEVEN_RVV)
   if (!filtering && TestCpuFlag(kCpuHasRVV)) {
     fn = ScaleARGBRowDownEven_RVV;
+  }
+#endif
+#if defined(HAS_SCALEARGBROWDOWNEVEN_HVX)
+  if (TestCpuFlag(kCpuHasHVX)) {
+    fn = filtering ? ScaleARGBRowDownEvenBox_HVX : ScaleARGBRowDownEven_HVX;
   }
 #endif
 #if defined(HAS_SCALEARGBROWDOWNEVEN_WASMSIMD)

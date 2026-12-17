@@ -13233,6 +13233,2783 @@ void InterpolateRow_16_LASX(uint16_t* dst_ptr,
 }
 #endif  // HAS_INTERPOLATEROW_16_LASX
 
+#ifdef HAS_HALFWIDTHROW_LSX
+void HalfWidthRow_LSX(const uint8_t* src_ptr, uint8_t* dst_ptr, int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickev.b        $vr2, $vr1, $vr0               \n"
+      "vpickod.b        $vr3, $vr1, $vr0               \n"
+      "vavgr.bu         $vr0, $vr2, $vr3               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3");
+}
+#endif  // HAS_HALFWIDTHROW_LSX
+
+#ifdef HAS_HALFWIDTHROW_16_LSX
+void HalfWidthRow_16_LSX(const uint16_t* src_ptr,
+                         uint16_t* dst_ptr,
+                         int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickev.h        $vr2, $vr1, $vr0               \n"
+      "vpickod.h        $vr3, $vr1, $vr0               \n"
+      "vavgr.hu         $vr0, $vr2, $vr3               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -8             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3");
+}
+#endif  // HAS_HALFWIDTHROW_16_LSX
+
+#ifdef HAS_HALFWIDTHUVROW_LSX
+void HalfWidthUVRow_LSX(const uint8_t* src_uv, uint8_t* dst_uv, int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickev.h        $vr2, $vr1, $vr0               \n"
+      "vpickod.h        $vr3, $vr1, $vr0               \n"
+      "vavgr.bu         $vr0, $vr2, $vr3               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -8             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uv), [dst] "+r"(dst_uv), [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3");
+}
+#endif  // HAS_HALFWIDTHUVROW_LSX
+
+#ifdef HAS_HALFWIDTHUVROW_16_LSX
+void HalfWidthUVRow_16_LSX(const uint16_t* src_uv,
+                           uint16_t* dst_uv,
+                           int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickev.w        $vr2, $vr1, $vr0               \n"
+      "vpickod.w        $vr3, $vr1, $vr0               \n"
+      "vavgr.hu         $vr0, $vr2, $vr3               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -4             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uv), [dst] "+r"(dst_uv), [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3");
+}
+#endif  // HAS_HALFWIDTHUVROW_16_LSX
+
+#ifdef HAS_HALFBOXROW_LSX
+void HalfBoxRow_LSX(const uint8_t* src_ptr,
+                    ptrdiff_t src_stride,
+                    uint8_t* dst_ptr,
+                    int width) {
+  const uint8_t* src_nex = src_ptr + src_stride;
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vld              $vr2, %[nex], 0                \n"
+      "vld              $vr3, %[nex], 16               \n"
+      "vaddwev.h.bu     $vr4, $vr0, $vr2               \n"
+      "vaddwod.h.bu     $vr5, $vr0, $vr2               \n"
+      "vaddwev.h.bu     $vr6, $vr1, $vr3               \n"
+      "vaddwod.h.bu     $vr7, $vr1, $vr3               \n"
+      "vadd.h           $vr4, $vr4, $vr5               \n"
+      "vadd.h           $vr6, $vr6, $vr7               \n"
+      "vsrarni.b.h      $vr6, $vr4, 2                  \n"
+      "vst              $vr6, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[nex], %[nex], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_ptr), [nex] "+r"(src_nex), [dst] "+r"(dst_ptr),
+        [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7");
+}
+#endif  // HAS_HALFBOXROW_LSX
+
+#ifdef HAS_HALFBOXROW_16_LSX
+void HalfBoxRow_16_LSX(const uint16_t* src_ptr,
+                       ptrdiff_t src_stride,
+                       uint16_t* dst_ptr,
+                       int width) {
+  const uint16_t* src_nex = src_ptr + src_stride;
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vld              $vr2, %[nex], 0                \n"
+      "vld              $vr3, %[nex], 16               \n"
+      "vaddwev.w.hu     $vr4, $vr0, $vr2               \n"
+      "vaddwod.w.hu     $vr5, $vr0, $vr2               \n"
+      "vaddwev.w.hu     $vr6, $vr1, $vr3               \n"
+      "vaddwod.w.hu     $vr7, $vr1, $vr3               \n"
+      "vadd.w           $vr4, $vr4, $vr5               \n"
+      "vadd.w           $vr6, $vr6, $vr7               \n"
+      "vsrlrni.h.w      $vr6, $vr4, 2                  \n"
+      "vst              $vr6, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[nex], %[nex], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -8             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_ptr), [nex] "+r"(src_nex), [dst] "+r"(dst_ptr),
+        [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7");
+}
+#endif  // HAS_HALFBOXROW_16_LSX
+
+#ifdef HAS_HALFBOXUVROW_LSX
+void HalfBoxUVRow_LSX(const uint8_t* src_uv,
+                      ptrdiff_t src_stride_uv,
+                      uint8_t* dst_uv,
+                      int width) {
+  const uint8_t* src_nex = src_uv + src_stride_uv;
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vld              $vr2, %[nex], 0                \n"
+      "vld              $vr3, %[nex], 16               \n"
+      "vpickev.h        $vr4, $vr1, $vr0               \n"
+      "vpickod.h        $vr5, $vr1, $vr0               \n"
+      "vpickev.h        $vr6, $vr3, $vr2               \n"
+      "vpickod.h        $vr7, $vr3, $vr2               \n"
+      "vaddwev.h.bu     $vr0, $vr4, $vr5               \n"
+      "vaddwod.h.bu     $vr1, $vr4, $vr5               \n"
+      "vaddwev.h.bu     $vr2, $vr6, $vr7               \n"
+      "vaddwod.h.bu     $vr3, $vr6, $vr7               \n"
+      "vadd.h           $vr0, $vr0, $vr2               \n"
+      "vadd.h           $vr1, $vr1, $vr3               \n"
+      "vsrari.h         $vr0, $vr0, 2                  \n"
+      "vsrari.h         $vr1, $vr1, 2                  \n"
+      "vpackev.b        $vr0, $vr1, $vr0               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[nex], %[nex], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -8             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uv), [nex] "+r"(src_nex), [dst] "+r"(dst_uv),
+        [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7");
+}
+#endif  // HAS_HALFBOXUVROW_LSX
+
+#ifdef HAS_HALFBOXUVROW_16_LSX
+void HalfBoxUVRow_16_LSX(const uint16_t* src_uv,
+                         ptrdiff_t src_stride_uv,
+                         uint16_t* dst_uv,
+                         int width) {
+  const uint16_t* src_nex = src_uv + src_stride_uv;
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vld              $vr2, %[nex], 0                \n"
+      "vld              $vr3, %[nex], 16               \n"
+      "vpickev.w        $vr4, $vr1, $vr0               \n"
+      "vpickod.w        $vr5, $vr1, $vr0               \n"
+      "vpickev.w        $vr6, $vr3, $vr2               \n"
+      "vpickod.w        $vr7, $vr3, $vr2               \n"
+      "vaddwev.w.hu     $vr0, $vr4, $vr5               \n"
+      "vaddwod.w.hu     $vr1, $vr4, $vr5               \n"
+      "vaddwev.w.hu     $vr2, $vr6, $vr7               \n"
+      "vaddwod.w.hu     $vr3, $vr6, $vr7               \n"
+      "vadd.w           $vr0, $vr0, $vr2               \n"
+      "vadd.w           $vr1, $vr1, $vr3               \n"
+      "vsrlri.w         $vr0, $vr0, 2                  \n"
+      "vsrlri.w         $vr1, $vr1, 2                  \n"
+      "vpackev.h        $vr0, $vr1, $vr0               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[nex], %[nex], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -4             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uv), [nex] "+r"(src_nex), [dst] "+r"(dst_uv),
+        [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7");
+}
+#endif  // HAS_HALFBOXUVROW_16_LSX
+
+#ifdef HAS_HALFWIDTHROW_16TO8_LSX
+void HalfWidthRow_16To8_LSX(const uint16_t* src_uv,
+                            ptrdiff_t src_uv_stride,
+                            uint8_t* dst_uv,
+                            int scale,
+                            int width) {
+  const uint16_t* src_uv1 = src_uv + src_uv_stride;
+  asm volatile(
+      "vreplgr2vr.h     $vr6, %[scl]                   \n"
+
+      "1:                                              \n"
+      "vld              $vr0, %[src0], 0               \n"
+      "vld              $vr1, %[src0], 16              \n"
+      "vld              $vr2, %[src1], 0               \n"
+      "vld              $vr3, %[src1], 16              \n"
+      "vaddwev.w.hu     $vr4, $vr0, $vr2               \n"
+      "vaddwod.w.hu     $vr0, $vr0, $vr2               \n"
+      "vaddwev.w.hu     $vr5, $vr1, $vr3               \n"
+      "vaddwod.w.hu     $vr1, $vr1, $vr3               \n"
+      "vadd.w           $vr0, $vr0, $vr4               \n"
+      "vadd.w           $vr1, $vr1, $vr5               \n"
+      "vsrlrni.h.w      $vr1, $vr0, 2                  \n"
+      "vmuh.hu          $vr1, $vr1, $vr6               \n"
+      "vssrlni.bu.h     $vr1, $vr1, 0                  \n"
+      "vstelm.d         $vr1, %[dst], 0, 0             \n"
+      "addi.d           %[src0], %[src0], 32           \n"
+      "addi.d           %[src1], %[src1], 32           \n"
+      "addi.d           %[dst], %[dst], 8              \n"
+      "addi.d           %[cnt], %[cnt], -8             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src0] "+r"(src_uv), [src1] "+r"(src_uv1), [dst] "+r"(dst_uv),
+        [cnt] "+r"(width)
+      : [scl] "r"(scale)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6");
+}
+#endif  // HAS_HALFWIDTHROW_16TO8_LSX
+
+#ifdef HAS_DETILESPLITUVROW_LSX
+void DetileSplitUVRow_LSX(const uint8_t* src_uv,
+                          ptrdiff_t src_tile_stride,
+                          uint8_t* dst_u,
+                          uint8_t* dst_v,
+                          int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vpickev.b        $vr1, $vr0, $vr0               \n"
+      "vpickod.b        $vr2, $vr0, $vr0               \n"
+      "vstelm.d         $vr1, %[du], 0, 0              \n"
+      "vstelm.d         $vr2, %[dv], 0, 0              \n"
+      "add.d            %[src], %[src], %[str]         \n"
+      "addi.d           %[du], %[du], 8                \n"
+      "addi.d           %[dv], %[dv], 8                \n"
+      "addi.w           %[cnt], %[cnt], -16            \n"
+      "blt              $zero, %[cnt], 1b              \n"
+      :
+      [src] "+r"(src_uv), [du] "+r"(dst_u), [dv] "+r"(dst_v), [cnt] "+r"(width)
+      : [str] "r"(src_tile_stride)
+      : "memory", "$vr0", "$vr1", "$vr2");
+}
+#endif  // HAS_DETILESPLITUVROW_LSX
+
+#ifdef HAS_DETILESPLITUVROW_LASX
+void DetileSplitUVRow_LASX(const uint8_t* src_uv,
+                           ptrdiff_t src_tile_stride,
+                           uint8_t* dst_u,
+                           uint8_t* dst_v,
+                           int width) {
+  ptrdiff_t str2 = src_tile_stride * 2;
+  const uint8_t* src_uv1;
+  int c32 = 32;
+  asm volatile(
+      "blt              %[cnt], %[c32], 2f             \n"
+      "1:                                              \n"
+      "add.d            %[src1], %[src], %[str]        \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src1], 0               \n"
+      "xvpermi.q        $xr0, $xr1, 0x02               \n"
+      "xvpickev.b       $xr2, $xr0, $xr0               \n"
+      "xvpickod.b       $xr3, $xr0, $xr0               \n"
+      "xvpermi.d        $xr2, $xr2, 0xd8               \n"
+      "xvpermi.d        $xr3, $xr3, 0xd8               \n"
+      "vst              $vr2, %[du], 0                 \n"
+      "vst              $vr3, %[dv], 0                 \n"
+      "add.d            %[src], %[src], %[str2]        \n"
+      "addi.d           %[du], %[du], 16               \n"
+      "addi.d           %[dv], %[dv], 16               \n"
+      "addi.w           %[cnt], %[cnt], -32            \n"
+      "bge              %[cnt], %[c32], 1b             \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 3f              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vpickev.b        $vr1, $vr0, $vr0               \n"
+      "vpickod.b        $vr2, $vr0, $vr0               \n"
+      "vstelm.d         $vr1, %[du], 0, 0              \n"
+      "vstelm.d         $vr2, %[dv], 0, 0              \n"
+      "3:                                              \n"
+      : [src] "+r"(src_uv), [src1] "=&r"(src_uv1), [du] "+r"(dst_u),
+        [dv] "+r"(dst_v), [cnt] "+r"(width)
+      : [str] "r"(src_tile_stride), [str2] "r"(str2), [c32] "r"(c32)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3");
+}
+#endif  // HAS_DETILESPLITUVROW_LASX
+
+#ifdef HAS_DETILETOYUY2_LSX
+void DetileToYUY2_LSX(const uint8_t* src_y,
+                      ptrdiff_t src_y_tile_stride,
+                      const uint8_t* src_uv,
+                      ptrdiff_t src_uv_tile_stride,
+                      uint8_t* dst_yuy2,
+                      int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[sy], 0                 \n"
+      "vld              $vr1, %[suv], 0                \n"
+      "vilvl.b          $vr2, $vr1, $vr0               \n"
+      "vilvh.b          $vr3, $vr1, $vr0               \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "vst              $vr3, %[dst], 16               \n"
+      "add.d            %[sy], %[sy], %[ystr]          \n"
+      "add.d            %[suv], %[suv], %[uvstr]       \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -16            \n"
+      "blt              $zero, %[cnt], 1b              \n"
+      : [sy] "+r"(src_y), [suv] "+r"(src_uv), [dst] "+r"(dst_yuy2),
+        [cnt] "+r"(width)
+      : [ystr] "r"(src_y_tile_stride), [uvstr] "r"(src_uv_tile_stride)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3");
+}
+#endif  // HAS_DETILETOYUY2_LSX
+
+#ifdef HAS_DETILETOYUY2_LASX
+void DetileToYUY2_LASX(const uint8_t* src_y,
+                       ptrdiff_t src_y_tile_stride,
+                       const uint8_t* src_uv,
+                       ptrdiff_t src_uv_tile_stride,
+                       uint8_t* dst_yuy2,
+                       int width) {
+  ptrdiff_t ystr2 = src_y_tile_stride * 2;
+  ptrdiff_t uvstr2 = src_uv_tile_stride * 2;
+  const uint8_t* sy1;
+  const uint8_t* suv1;
+  asm volatile(
+      "1:                                              \n"
+      "add.d            %[sy1], %[sy], %[ystr]         \n"
+      "add.d            %[suv1], %[suv], %[uvstr]      \n"
+      "vld              $vr0, %[sy], 0                 \n"
+      "vld              $vr4, %[sy1], 0                \n"
+      "xvpermi.q        $xr0, $xr4, 0x02               \n"
+      "vld              $vr1, %[suv], 0                \n"
+      "vld              $vr5, %[suv1], 0               \n"
+      "xvpermi.q        $xr1, $xr5, 0x02               \n"
+      "xvilvl.b         $xr2, $xr1, $xr0               \n"
+      "xvilvh.b         $xr3, $xr1, $xr0               \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "vst              $vr3, %[dst], 16               \n"
+      "xvpermi.q        $xr2, $xr2, 0x01               \n"
+      "xvpermi.q        $xr3, $xr3, 0x01               \n"
+      "vst              $vr2, %[dst], 32               \n"
+      "vst              $vr3, %[dst], 48               \n"
+      "add.d            %[sy], %[sy], %[ystr2]         \n"
+      "add.d            %[suv], %[suv], %[uvstr2]      \n"
+      "addi.d           %[dst], %[dst], 64             \n"
+      "addi.w           %[cnt], %[cnt], -32            \n"
+      "blt              $zero, %[cnt], 1b              \n"
+      : [sy] "+r"(src_y), [suv] "+r"(src_uv), [dst] "+r"(dst_yuy2),
+        [cnt] "+r"(width), [sy1] "=&r"(sy1), [suv1] "=&r"(suv1)
+      : [ystr] "r"(src_y_tile_stride), [uvstr] "r"(src_uv_tile_stride),
+        [ystr2] "r"(ystr2), [uvstr2] "r"(uvstr2)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5");
+}
+#endif  // HAS_DETILETOYUY2_LASX
+
+#ifdef HAS_UNPACKMT2T_LSX
+void UnpackMT2T_LSX(const uint8_t* src, uint16_t* dst, size_t size) {
+  uint32_t mask = 0xffc0u;
+  size_t c80 = 80;
+  asm volatile(
+      "bltu             %[sz], %[c80], 2f              \n"
+      "vreplgr2vr.h     $vr10, %[mask]                 \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vld              $vr2, %[src], 32               \n"
+      "vld              $vr3, %[src], 48               \n"
+      "vld              $vr4, %[src], 64               \n"
+      "vslli.b          $vr5, $vr0, 6                  \n"
+      "vilvl.b          $vr6, $vr1, $vr5               \n"
+      "vilvh.b          $vr7, $vr1, $vr5               \n"
+      "vsrli.h          $vr8, $vr6, 10                 \n"
+      "vsrli.h          $vr9, $vr7, 10                 \n"
+      "vbitsel.v        $vr6, $vr8, $vr6, $vr10        \n"
+      "vbitsel.v        $vr7, $vr9, $vr7, $vr10        \n"
+      "vst              $vr6, %[dst], 0                \n"
+      "vst              $vr7, %[dst], 16               \n"
+      "vslli.b          $vr5, $vr0, 4                  \n"
+      "vilvl.b          $vr6, $vr2, $vr5               \n"
+      "vilvh.b          $vr7, $vr2, $vr5               \n"
+      "vsrli.h          $vr8, $vr6, 10                 \n"
+      "vsrli.h          $vr9, $vr7, 10                 \n"
+      "vbitsel.v        $vr6, $vr8, $vr6, $vr10        \n"
+      "vbitsel.v        $vr7, $vr9, $vr7, $vr10        \n"
+      "vst              $vr6, %[dst], 32               \n"
+      "vst              $vr7, %[dst], 48               \n"
+      "vslli.b          $vr5, $vr0, 2                  \n"
+      "vilvl.b          $vr6, $vr3, $vr5               \n"
+      "vilvh.b          $vr7, $vr3, $vr5               \n"
+      "vsrli.h          $vr8, $vr6, 10                 \n"
+      "vsrli.h          $vr9, $vr7, 10                 \n"
+      "vbitsel.v        $vr6, $vr8, $vr6, $vr10        \n"
+      "vbitsel.v        $vr7, $vr9, $vr7, $vr10        \n"
+      "vst              $vr6, %[dst], 64               \n"
+      "vst              $vr7, %[dst], 80               \n"
+      "vilvl.b          $vr6, $vr4, $vr0               \n"
+      "vilvh.b          $vr7, $vr4, $vr0               \n"
+      "vsrli.h          $vr8, $vr6, 10                 \n"
+      "vsrli.h          $vr9, $vr7, 10                 \n"
+      "vbitsel.v        $vr6, $vr8, $vr6, $vr10        \n"
+      "vbitsel.v        $vr7, $vr9, $vr7, $vr10        \n"
+      "vst              $vr6, %[dst], 96               \n"
+      "vst              $vr7, %[dst], 112              \n"
+      "addi.d           %[src], %[src], 80             \n"
+      "addi.d           %[dst], %[dst], 128            \n"
+      "addi.d           %[sz], %[sz], -80              \n"
+      "bgeu             %[sz], %[c80], 1b              \n"
+      "2:                                              \n"
+      : [src] "+r"(src), [dst] "+r"(dst), [sz] "+r"(size)
+      : [mask] "r"(mask), [c80] "r"(c80)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr9", "$vr10");
+}
+#endif  // HAS_UNPACKMT2T_LSX
+
+#ifdef HAS_UNPACKMT2T_LASX
+void UnpackMT2T_LASX(const uint8_t* src, uint16_t* dst, size_t size) {
+  uint32_t mask = 0xffc0u;
+  size_t c80 = 80;
+  asm volatile(
+      "bltu             %[sz], %[c80], 2f              \n"
+      "xvreplgr2vr.h    $xr10, %[mask]                 \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "xvld             $xr1, %[src], 16               \n"
+      "xvld             $xr2, %[src], 48               \n"
+      "vslli.b          $vr3, $vr0, 6                  \n"
+      "vslli.b          $vr4, $vr0, 4                  \n"
+      "xvpermi.q        $xr3, $xr4, 0x02               \n"
+      "vslli.b          $vr5, $vr0, 2                  \n"
+      "xvpermi.q        $xr5, $xr0, 0x02               \n"
+      "xvilvl.b         $xr6, $xr1, $xr3               \n"
+      "xvilvh.b         $xr7, $xr1, $xr3               \n"
+      "xvilvl.b         $xr8, $xr2, $xr5               \n"
+      "xvilvh.b         $xr9, $xr2, $xr5               \n"
+      "xvsrli.h         $xr11, $xr6, 10                \n"
+      "xvsrli.h         $xr12, $xr7, 10                \n"
+      "xvsrli.h         $xr13, $xr8, 10                \n"
+      "xvsrli.h         $xr14, $xr9, 10                \n"
+      "xvbitsel.v       $xr6, $xr11, $xr6, $xr10       \n"
+      "xvbitsel.v       $xr7, $xr12, $xr7, $xr10       \n"
+      "xvbitsel.v       $xr8, $xr13, $xr8, $xr10       \n"
+      "xvbitsel.v       $xr9, $xr14, $xr9, $xr10       \n"
+      "vst              $vr6, %[dst], 0                \n"
+      "vst              $vr7, %[dst], 16               \n"
+      "xvpermi.q        $xr6, $xr6, 0x01               \n"
+      "xvpermi.q        $xr7, $xr7, 0x01               \n"
+      "vst              $vr6, %[dst], 32               \n"
+      "vst              $vr7, %[dst], 48               \n"
+      "vst              $vr8, %[dst], 64               \n"
+      "vst              $vr9, %[dst], 80               \n"
+      "xvpermi.q        $xr8, $xr8, 0x01               \n"
+      "xvpermi.q        $xr9, $xr9, 0x01               \n"
+      "vst              $vr8, %[dst], 96               \n"
+      "vst              $vr9, %[dst], 112              \n"
+      "addi.d           %[src], %[src], 80             \n"
+      "addi.d           %[dst], %[dst], 128            \n"
+      "addi.d           %[sz], %[sz], -80              \n"
+      "bgeu             %[sz], %[c80], 1b              \n"
+      "2:                                              \n"
+      : [src] "+r"(src), [dst] "+r"(dst), [sz] "+r"(size)
+      : [mask] "r"(mask), [c80] "r"(c80)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7", "$xr8", "$xr9", "$xr10", "$xr11", "$xr12", "$xr13", "$xr14");
+}
+#endif  // HAS_UNPACKMT2T_LASX
+
+#ifdef HAS_I444ALPHATOARGBROW_LSX
+void I444AlphaToARGBRow_LSX(const uint8_t* src_y,
+                            const uint8_t* src_u,
+                            const uint8_t* src_v,
+                            const uint8_t* src_a,
+                            uint8_t* dst_argb,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  asm volatile(
+      "vldrepl.w        $vr20, %[c], 0                 \n"
+      "vldrepl.w        $vr21, %[c], 32                \n"
+      "vldrepl.w        $vr22, %[c], 64                \n"
+      "vldrepl.h        $vr23, %[c], 96                \n"
+      "vldrepl.h        $vr24, %[c], 128               \n"
+
+      "1:                                              \n"
+      "vldrepl.d        $vr0, %[sy], 0                 \n"
+      "vldrepl.d        $vr10, %[su], 0                \n"
+      "vldrepl.d        $vr11, %[sv], 0                \n"
+      "vldrepl.d        $vr5, %[sa], 0                 \n"
+      "vilvl.b          $vr1, $vr11, $vr10             \n"
+      "vilvl.b          $vr0, $vr0, $vr0               \n"
+      "vxori.b          $vr1, $vr1, 0x80               \n"
+      "vmuh.hu          $vr0, $vr0, $vr23              \n"
+      "vadd.h           $vr0, $vr0, $vr24              \n"
+      "vmulwev.h.bu.b   $vr2, $vr20, $vr1              \n"
+      "vmulwod.h.bu.b   $vr4, $vr22, $vr1              \n"
+      "vmulwev.h.bu.b   $vr3, $vr21, $vr1              \n"
+      "vmaddwod.h.bu.b  $vr3, $vr21, $vr1              \n"
+      "vsadd.h          $vr2, $vr0, $vr2               \n"
+      "vsadd.h          $vr4, $vr0, $vr4               \n"
+      "vssub.h          $vr3, $vr0, $vr3               \n"
+      "vssrani.bu.h     $vr2, $vr2, 6                  \n"
+      "vssrani.bu.h     $vr3, $vr3, 6                  \n"
+      "vssrani.bu.h     $vr4, $vr4, 6                  \n"
+      "vilvl.b          $vr6, $vr3, $vr2               \n"
+      "vilvl.b          $vr7, $vr5, $vr4               \n"
+      "vilvl.h          $vr8, $vr7, $vr6               \n"
+      "vilvh.h          $vr9, $vr7, $vr6               \n"
+      "vst              $vr8, %[dst], 0                \n"
+      "vst              $vr9, %[dst], 16               \n"
+      "addi.d           %[sy], %[sy], 8                \n"
+      "addi.d           %[su], %[su], 8                \n"
+      "addi.d           %[sv], %[sv], 8                \n"
+      "addi.d           %[sa], %[sa], 8                \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -8             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [sy] "+r"(src_y), [su] "+r"(src_u), [sv] "+r"(src_v), [sa] "+r"(src_a),
+        [dst] "+r"(dst_argb), [cnt] "+r"(width)
+      : [c] "r"(yuvconstants)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr9", "$vr10", "$vr11", "$vr20", "$vr21", "$vr22",
+        "$vr23", "$vr24");
+}
+#endif  // HAS_I444ALPHATOARGBROW_LSX
+
+#ifdef HAS_I444ALPHATOARGBROW_LASX
+void I444AlphaToARGBRow_LASX(const uint8_t* src_y,
+                             const uint8_t* src_u,
+                             const uint8_t* src_v,
+                             const uint8_t* src_a,
+                             uint8_t* dst_argb,
+                             const struct YuvConstants* yuvconstants,
+                             int width) {
+  asm volatile(
+      "xvldrepl.w       $xr20, %[c], 0                 \n"
+      "xvldrepl.w       $xr21, %[c], 32                \n"
+      "xvldrepl.w       $xr22, %[c], 64                \n"
+      "xvldrepl.h       $xr23, %[c], 96                \n"
+      "xvldrepl.h       $xr24, %[c], 128               \n"
+
+      "1:                                              \n"
+      "vld              $vr0, %[sy], 0                 \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "vld              $vr10, %[su], 0                \n"
+      "xvpermi.d        $xr10, $xr10, 0xd8             \n"
+      "vld              $vr11, %[sv], 0                \n"
+      "xvpermi.d        $xr11, $xr11, 0xd8             \n"
+      "vld              $vr5, %[sa], 0                 \n"
+      "xvpermi.d        $xr5, $xr5, 0xd8               \n"
+      "xvilvl.b         $xr1, $xr11, $xr10             \n"
+      "xvilvl.b         $xr0, $xr0, $xr0               \n"
+      "xvxori.b         $xr1, $xr1, 0x80               \n"
+      "xvmuh.hu         $xr0, $xr0, $xr23              \n"
+      "xvadd.h          $xr0, $xr0, $xr24              \n"
+      "xvmulwev.h.bu.b  $xr2, $xr20, $xr1              \n"
+      "xvmulwod.h.bu.b  $xr4, $xr22, $xr1              \n"
+      "xvmulwev.h.bu.b  $xr3, $xr21, $xr1              \n"
+      "xvmaddwod.h.bu.b $xr3, $xr21, $xr1              \n"
+      "xvsadd.h         $xr2, $xr0, $xr2               \n"
+      "xvsadd.h         $xr4, $xr0, $xr4               \n"
+      "xvssub.h         $xr3, $xr0, $xr3               \n"
+      "xvssrani.bu.h    $xr2, $xr2, 6                  \n"
+      "xvssrani.bu.h    $xr3, $xr3, 6                  \n"
+      "xvssrani.bu.h    $xr4, $xr4, 6                  \n"
+      "xvilvl.b         $xr6, $xr3, $xr2               \n"
+      "xvilvl.b         $xr7, $xr5, $xr4               \n"
+      "xvilvl.h         $xr8, $xr7, $xr6               \n"
+      "xvilvh.h         $xr9, $xr7, $xr6               \n"
+      "vst              $vr8, %[dst], 0                \n"
+      "xvpermi.q        $xr31, $xr8, 0x01              \n"
+      "vst              $vr31, %[dst], 32              \n"
+      "vst              $vr9, %[dst], 16               \n"
+      "xvpermi.q        $xr31, $xr9, 0x01              \n"
+      "vst              $vr31, %[dst], 48              \n"
+      "addi.d           %[sy], %[sy], 16               \n"
+      "addi.d           %[su], %[su], 16               \n"
+      "addi.d           %[sv], %[sv], 16               \n"
+      "addi.d           %[sa], %[sa], 16               \n"
+      "addi.d           %[dst], %[dst], 64             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [sy] "+r"(src_y), [su] "+r"(src_u), [sv] "+r"(src_v), [sa] "+r"(src_a),
+        [dst] "+r"(dst_argb), [cnt] "+r"(width)
+      : [c] "r"(yuvconstants)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7", "$xr8", "$xr9", "$xr10", "$xr11", "$xr20", "$xr21", "$xr22",
+        "$xr23", "$xr24", "$xr31");
+}
+#endif  // HAS_I444ALPHATOARGBROW_LASX
+
+#if defined(HAS_NV21TOYUV24ROW_LSX) || defined(HAS_NV21TOYUV24ROW_LASX)
+static const uint8_t kNV21ToYUV24Shuf0[16] = {0,  1, 16, 0,  1, 17, 2,  3,
+                                              18, 2, 3,  19, 4, 5,  20, 4};
+static const uint8_t kNV21ToYUV24Shuf1[16] = {5, 21, 6,  7, 22, 6,  7,  23,
+                                              8, 9,  24, 8, 9,  25, 10, 11};
+static const uint8_t kNV21ToYUV24Shuf2[16] = {26, 10, 11, 27, 12, 13, 28, 12,
+                                              13, 29, 14, 15, 30, 14, 15, 31};
+#endif
+
+#ifdef HAS_NV21TOYUV24ROW_LSX
+void NV21ToYUV24Row_LSX(const uint8_t* src_y,
+                        const uint8_t* src_vu,
+                        uint8_t* dst_yuv24,
+                        int width) {
+  asm volatile(
+      "vld              $vr5, %[s0], 0                 \n"
+      "vld              $vr6, %[s1], 0                 \n"
+      "vld              $vr7, %[s2], 0                 \n"
+      "1:                                              \n"
+      "vld              $vr0, %[vu], 0                 \n"
+      "vld              $vr1, %[y], 0                  \n"
+      "vshuf.b          $vr2, $vr1, $vr0, $vr5         \n"
+      "vshuf.b          $vr3, $vr1, $vr0, $vr6         \n"
+      "vshuf.b          $vr4, $vr1, $vr0, $vr7         \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "vst              $vr3, %[dst], 16               \n"
+      "vst              $vr4, %[dst], 32               \n"
+      "addi.d           %[y], %[y], 16                 \n"
+      "addi.d           %[vu], %[vu], 16               \n"
+      "addi.d           %[dst], %[dst], 48             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [y] "+r"(src_y), [vu] "+r"(src_vu), [dst] "+r"(dst_yuv24),
+        [cnt] "+r"(width)
+      : [s0] "r"(kNV21ToYUV24Shuf0), [s1] "r"(kNV21ToYUV24Shuf1),
+        [s2] "r"(kNV21ToYUV24Shuf2)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7");
+}
+#endif  // HAS_NV21TOYUV24ROW_LSX
+
+#ifdef HAS_NV21TOYUV24ROW_LASX
+void NV21ToYUV24Row_LASX(const uint8_t* src_y,
+                         const uint8_t* src_vu,
+                         uint8_t* dst_yuv24,
+                         int width) {
+  asm volatile(
+      "vld              $vr5, %[s0], 0                 \n"
+      "vld              $vr6, %[s1], 0                 \n"
+      "vld              $vr7, %[s2], 0                 \n"
+      "xvpermi.q        $xr5, $xr5, 0x00               \n"
+      "xvpermi.q        $xr6, $xr6, 0x00               \n"
+      "xvpermi.q        $xr7, $xr7, 0x00               \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[vu], 0                 \n"
+      "xvld             $xr1, %[y], 0                  \n"
+      "xvshuf.b         $xr2, $xr1, $xr0, $xr5         \n"
+      "xvshuf.b         $xr3, $xr1, $xr0, $xr6         \n"
+      "xvshuf.b         $xr4, $xr1, $xr0, $xr7         \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "vst              $vr3, %[dst], 16               \n"
+      "vst              $vr4, %[dst], 32               \n"
+      "xvpermi.q        $xr2, $xr2, 0x01               \n"
+      "xvpermi.q        $xr3, $xr3, 0x01               \n"
+      "xvpermi.q        $xr4, $xr4, 0x01               \n"
+      "vst              $vr2, %[dst], 48               \n"
+      "vst              $vr3, %[dst], 64               \n"
+      "vst              $vr4, %[dst], 80               \n"
+      "addi.d           %[y], %[y], 32                 \n"
+      "addi.d           %[vu], %[vu], 32               \n"
+      "addi.d           %[dst], %[dst], 96             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [y] "+r"(src_y), [vu] "+r"(src_vu), [dst] "+r"(dst_yuv24),
+        [cnt] "+r"(width)
+      : [s0] "r"(kNV21ToYUV24Shuf0), [s1] "r"(kNV21ToYUV24Shuf1),
+        [s2] "r"(kNV21ToYUV24Shuf2)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7");
+}
+#endif  // HAS_NV21TOYUV24ROW_LASX
+
+#ifdef HAS_ARGBCOLORTABLEROW_LSX
+void ARGBColorTableRow_LSX(uint8_t* dst_argb,
+                           const uint8_t* table_argb,
+                           int width) {
+  uint64_t t0, t1, t2, t3, idx;
+  int c4 = 4;
+  asm volatile(
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[dst], 0                \n"
+      "vpickve2gr.bu    %[idx], $vr0, 0                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 1                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 2                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 3                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 0                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 1                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 2                 \n"
+      "vinsgr2vr.b      $vr1, %[t3], 3                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 4                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 5                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 6                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 7                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 4                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 5                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 6                 \n"
+      "vinsgr2vr.b      $vr1, %[t3], 7                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 8                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 9                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 10               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 11               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 8                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 9                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 10                \n"
+      "vinsgr2vr.b      $vr1, %[t3], 11                \n"
+      "vpickve2gr.bu    %[idx], $vr0, 12               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 13               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 14               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 15               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 12                \n"
+      "vinsgr2vr.b      $vr1, %[t1], 13                \n"
+      "vinsgr2vr.b      $vr1, %[t2], 14                \n"
+      "vinsgr2vr.b      $vr1, %[t3], 15                \n"
+      "vst              $vr1, %[dst], 0                \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "ld.bu            %[idx], %[dst], 0              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 1              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 2              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 3              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "st.b             %[t0], %[dst], 0               \n"
+      "st.b             %[t1], %[dst], 1               \n"
+      "st.b             %[t2], %[dst], 2               \n"
+      "st.b             %[t3], %[dst], 3               \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [dst] "+r"(dst_argb), [cnt] "+r"(width), [t0] "=&r"(t0), [t1] "=&r"(t1),
+        [t2] "=&r"(t2), [t3] "=&r"(t3), [idx] "=&r"(idx)
+      : [tbl] "r"(table_argb), [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1");
+}
+#endif  // HAS_ARGBCOLORTABLEROW_LSX
+
+#ifdef HAS_ARGBCOLORTABLEROW_LASX
+void ARGBColorTableRow_LASX(uint8_t* dst_argb,
+                            const uint8_t* table_argb,
+                            int width) {
+  uint64_t t0, t1, t2, t3, idx;
+  int c8 = 8;
+  asm volatile(
+      "blt              %[cnt], %[c8], 2f              \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[dst], 0                \n"
+      "xvpermi.q        $xr2, $xr0, 0x01               \n"
+      "vpickve2gr.bu    %[idx], $vr0, 0                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 1                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 2                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 3                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 0                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 1                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 2                 \n"
+      "vinsgr2vr.b      $vr1, %[t3], 3                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 4                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 5                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 6                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 7                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 4                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 5                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 6                 \n"
+      "vinsgr2vr.b      $vr1, %[t3], 7                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 8                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 9                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 10               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 11               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 8                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 9                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 10                \n"
+      "vinsgr2vr.b      $vr1, %[t3], 11                \n"
+      "vpickve2gr.bu    %[idx], $vr0, 12               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 13               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 14               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 15               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 12                \n"
+      "vinsgr2vr.b      $vr1, %[t1], 13                \n"
+      "vinsgr2vr.b      $vr1, %[t2], 14                \n"
+      "vinsgr2vr.b      $vr1, %[t3], 15                \n"
+      "vpickve2gr.bu    %[idx], $vr2, 0                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 1                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 2                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 3                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 0                 \n"
+      "vinsgr2vr.b      $vr3, %[t1], 1                 \n"
+      "vinsgr2vr.b      $vr3, %[t2], 2                 \n"
+      "vinsgr2vr.b      $vr3, %[t3], 3                 \n"
+      "vpickve2gr.bu    %[idx], $vr2, 4                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 5                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 6                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 7                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 4                 \n"
+      "vinsgr2vr.b      $vr3, %[t1], 5                 \n"
+      "vinsgr2vr.b      $vr3, %[t2], 6                 \n"
+      "vinsgr2vr.b      $vr3, %[t3], 7                 \n"
+      "vpickve2gr.bu    %[idx], $vr2, 8                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 9                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 10               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 11               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 8                 \n"
+      "vinsgr2vr.b      $vr3, %[t1], 9                 \n"
+      "vinsgr2vr.b      $vr3, %[t2], 10                \n"
+      "vinsgr2vr.b      $vr3, %[t3], 11                \n"
+      "vpickve2gr.bu    %[idx], $vr2, 12               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 13               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 14               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 15               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 12                \n"
+      "vinsgr2vr.b      $vr3, %[t1], 13                \n"
+      "vinsgr2vr.b      $vr3, %[t2], 14                \n"
+      "vinsgr2vr.b      $vr3, %[t3], 15                \n"
+      "xvpermi.q        $xr1, $xr3, 0x02               \n"
+      "xvst             $xr1, %[dst], 0                \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "ld.bu            %[idx], %[dst], 0              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 1              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 2              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 3              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 3              \n"
+      "ldx.bu           %[t3], %[tbl], %[idx]          \n"
+      "st.b             %[t0], %[dst], 0               \n"
+      "st.b             %[t1], %[dst], 1               \n"
+      "st.b             %[t2], %[dst], 2               \n"
+      "st.b             %[t3], %[dst], 3               \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [dst] "+r"(dst_argb), [cnt] "+r"(width), [t0] "=&r"(t0), [t1] "=&r"(t1),
+        [t2] "=&r"(t2), [t3] "=&r"(t3), [idx] "=&r"(idx)
+      : [tbl] "r"(table_argb), [c8] "r"(c8)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3");
+}
+#endif  // HAS_ARGBCOLORTABLEROW_LASX
+
+#ifdef HAS_RGBCOLORTABLEROW_LSX
+void RGBColorTableRow_LSX(uint8_t* dst_argb,
+                          const uint8_t* table_argb,
+                          int width) {
+  uint64_t t0, t1, t2, idx;
+  uint32_t mask = 0x00ffffffu;
+  int c4 = 4;
+  asm volatile(
+      "blt              %[cnt], %[c4], 2f              \n"
+      "vreplgr2vr.w     $vr2, %[mask]                  \n"
+      "1:                                              \n"
+      "vld              $vr0, %[dst], 0                \n"
+      "vpickve2gr.bu    %[idx], $vr0, 0                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 1                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 2                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 0                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 1                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 2                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 4                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 5                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 6                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 4                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 5                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 6                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 8                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 9                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 10               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 8                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 9                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 10                \n"
+      "vpickve2gr.bu    %[idx], $vr0, 12               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 13               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 14               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 12                \n"
+      "vinsgr2vr.b      $vr1, %[t1], 13                \n"
+      "vinsgr2vr.b      $vr1, %[t2], 14                \n"
+      "vbitsel.v        $vr0, $vr0, $vr1, $vr2         \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "ld.bu            %[idx], %[dst], 0              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 1              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 2              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "st.b             %[t0], %[dst], 0               \n"
+      "st.b             %[t1], %[dst], 1               \n"
+      "st.b             %[t2], %[dst], 2               \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [dst] "+r"(dst_argb), [cnt] "+r"(width), [t0] "=&r"(t0), [t1] "=&r"(t1),
+        [t2] "=&r"(t2), [idx] "=&r"(idx)
+      : [tbl] "r"(table_argb), [mask] "r"(mask), [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1", "$vr2");
+}
+#endif  // HAS_RGBCOLORTABLEROW_LSX
+
+#ifdef HAS_RGBCOLORTABLEROW_LASX
+void RGBColorTableRow_LASX(uint8_t* dst_argb,
+                           const uint8_t* table_argb,
+                           int width) {
+  uint64_t t0, t1, t2, idx;
+  uint32_t mask = 0x00ffffffu;
+  int c8 = 8;
+  asm volatile(
+      "blt              %[cnt], %[c8], 2f              \n"
+      "xvreplgr2vr.w    $xr4, %[mask]                  \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[dst], 0                \n"
+      "xvpermi.q        $xr2, $xr0, 0x01               \n"
+      "vpickve2gr.bu    %[idx], $vr0, 0                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 1                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 2                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 0                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 1                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 2                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 4                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 5                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 6                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 4                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 5                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 6                 \n"
+      "vpickve2gr.bu    %[idx], $vr0, 8                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 9                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 10               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 8                 \n"
+      "vinsgr2vr.b      $vr1, %[t1], 9                 \n"
+      "vinsgr2vr.b      $vr1, %[t2], 10                \n"
+      "vpickve2gr.bu    %[idx], $vr0, 12               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 13               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr0, 14               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr1, %[t0], 12                \n"
+      "vinsgr2vr.b      $vr1, %[t1], 13                \n"
+      "vinsgr2vr.b      $vr1, %[t2], 14                \n"
+      "vpickve2gr.bu    %[idx], $vr2, 0                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 1                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 2                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 0                 \n"
+      "vinsgr2vr.b      $vr3, %[t1], 1                 \n"
+      "vinsgr2vr.b      $vr3, %[t2], 2                 \n"
+      "vpickve2gr.bu    %[idx], $vr2, 4                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 5                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 6                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 4                 \n"
+      "vinsgr2vr.b      $vr3, %[t1], 5                 \n"
+      "vinsgr2vr.b      $vr3, %[t2], 6                 \n"
+      "vpickve2gr.bu    %[idx], $vr2, 8                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 9                \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 10               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 8                 \n"
+      "vinsgr2vr.b      $vr3, %[t1], 9                 \n"
+      "vinsgr2vr.b      $vr3, %[t2], 10                \n"
+      "vpickve2gr.bu    %[idx], $vr2, 12               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 13               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "vpickve2gr.bu    %[idx], $vr2, 14               \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "vinsgr2vr.b      $vr3, %[t0], 12                \n"
+      "vinsgr2vr.b      $vr3, %[t1], 13                \n"
+      "vinsgr2vr.b      $vr3, %[t2], 14                \n"
+      "xvpermi.q        $xr1, $xr3, 0x02               \n"
+      "xvbitsel.v       $xr0, $xr0, $xr1, $xr4         \n"
+      "xvst             $xr0, %[dst], 0                \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "ld.bu            %[idx], %[dst], 0              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t0], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 1              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 1              \n"
+      "ldx.bu           %[t1], %[tbl], %[idx]          \n"
+      "ld.bu            %[idx], %[dst], 2              \n"
+      "slli.d           %[idx], %[idx], 2              \n"
+      "addi.d           %[idx], %[idx], 2              \n"
+      "ldx.bu           %[t2], %[tbl], %[idx]          \n"
+      "st.b             %[t0], %[dst], 0               \n"
+      "st.b             %[t1], %[dst], 1               \n"
+      "st.b             %[t2], %[dst], 2               \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [dst] "+r"(dst_argb), [cnt] "+r"(width), [t0] "=&r"(t0), [t1] "=&r"(t1),
+        [t2] "=&r"(t2), [idx] "=&r"(idx)
+      : [tbl] "r"(table_argb), [mask] "r"(mask), [c8] "r"(c8)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4");
+}
+#endif  // HAS_RGBCOLORTABLEROW_LASX
+
+#ifdef HAS_ARGBLUMACOLORTABLEROW_LSX
+void ARGBLumaColorTableRow_LSX(const uint8_t* src_argb,
+                               uint8_t* dst_argb,
+                               int width,
+                               const uint8_t* luma,
+                               uint32_t lumacoeff) {
+  uint32_t coeff = lumacoeff & 0x00ffffffu;
+  uint32_t mask = 0x7f00u;
+  uint64_t lptr, b, g, r, a;
+  int c4 = 4;
+  asm volatile(
+      "vreplgr2vr.w     $vr10, %[coeff]                \n"
+      "vreplgr2vr.w     $vr11, %[mask]                 \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vmulwev.h.bu     $vr1, $vr0, $vr10              \n"
+      "vmulwod.h.bu     $vr2, $vr0, $vr10              \n"
+      "vhaddw.wu.hu     $vr1, $vr1, $vr1               \n"
+      "vhaddw.wu.hu     $vr2, $vr2, $vr2               \n"
+      "vadd.w           $vr1, $vr1, $vr2               \n"
+      "vand.v           $vr1, $vr1, $vr11              \n"
+      "vpickve2gr.wu    %[lptr], $vr1, 0               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 0                \n"
+      "ld.bu            %[g], %[src], 1                \n"
+      "ld.bu            %[r], %[src], 2                \n"
+      "ld.bu            %[a], %[src], 3                \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 0                \n"
+      "st.b             %[g], %[dst], 1                \n"
+      "st.b             %[r], %[dst], 2                \n"
+      "st.b             %[a], %[dst], 3                \n"
+      "vpickve2gr.wu    %[lptr], $vr1, 1               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 4                \n"
+      "ld.bu            %[g], %[src], 5                \n"
+      "ld.bu            %[r], %[src], 6                \n"
+      "ld.bu            %[a], %[src], 7                \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 4                \n"
+      "st.b             %[g], %[dst], 5                \n"
+      "st.b             %[r], %[dst], 6                \n"
+      "st.b             %[a], %[dst], 7                \n"
+      "vpickve2gr.wu    %[lptr], $vr1, 2               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 8                \n"
+      "ld.bu            %[g], %[src], 9                \n"
+      "ld.bu            %[r], %[src], 10               \n"
+      "ld.bu            %[a], %[src], 11               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 8                \n"
+      "st.b             %[g], %[dst], 9                \n"
+      "st.b             %[r], %[dst], 10               \n"
+      "st.b             %[a], %[dst], 11               \n"
+      "vpickve2gr.wu    %[lptr], $vr1, 3               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 12               \n"
+      "ld.bu            %[g], %[src], 13               \n"
+      "ld.bu            %[r], %[src], 14               \n"
+      "ld.bu            %[a], %[src], 15               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 12               \n"
+      "st.b             %[g], %[dst], 13               \n"
+      "st.b             %[r], %[dst], 14               \n"
+      "st.b             %[a], %[dst], 15               \n"
+      "addi.d           %[src], %[src], 16             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vmulwev.h.bu     $vr1, $vr0, $vr10              \n"
+      "vmulwod.h.bu     $vr2, $vr0, $vr10              \n"
+      "vhaddw.wu.hu     $vr1, $vr1, $vr1               \n"
+      "vhaddw.wu.hu     $vr2, $vr2, $vr2               \n"
+      "vadd.w           $vr1, $vr1, $vr2               \n"
+      "vand.v           $vr1, $vr1, $vr11              \n"
+      "vpickve2gr.wu    %[lptr], $vr1, 0               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 0                \n"
+      "ld.bu            %[g], %[src], 1                \n"
+      "ld.bu            %[r], %[src], 2                \n"
+      "ld.bu            %[a], %[src], 3                \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 0                \n"
+      "st.b             %[g], %[dst], 1                \n"
+      "st.b             %[r], %[dst], 2                \n"
+      "st.b             %[a], %[dst], 3                \n"
+      "addi.d           %[src], %[src], 4              \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [src] "+r"(src_argb), [dst] "+r"(dst_argb), [cnt] "+r"(width),
+        [lptr] "=&r"(lptr), [b] "=&r"(b), [g] "=&r"(g), [r] "=&r"(r),
+        [a] "=&r"(a)
+      : [luma] "r"(luma), [coeff] "r"(coeff), [mask] "r"(mask), [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr10", "$vr11");
+}
+#endif  // HAS_ARGBLUMACOLORTABLEROW_LSX
+
+#ifdef HAS_ARGBLUMACOLORTABLEROW_LASX
+void ARGBLumaColorTableRow_LASX(const uint8_t* src_argb,
+                                uint8_t* dst_argb,
+                                int width,
+                                const uint8_t* luma,
+                                uint32_t lumacoeff) {
+  uint32_t coeff = lumacoeff & 0x00ffffffu;
+  uint32_t mask = 0x7f00u;
+  uint64_t lptr, b, g, r, a;
+  int c8 = 8;
+  asm volatile(
+      "xvreplgr2vr.w    $xr10, %[coeff]                \n"
+      "xvreplgr2vr.w    $xr11, %[mask]                 \n"
+      "blt              %[cnt], %[c8], 2f              \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvmulwev.h.bu    $xr1, $xr0, $xr10              \n"
+      "xvmulwod.h.bu    $xr2, $xr0, $xr10              \n"
+      "xvhaddw.wu.hu    $xr1, $xr1, $xr1               \n"
+      "xvhaddw.wu.hu    $xr2, $xr2, $xr2               \n"
+      "xvadd.w          $xr1, $xr1, $xr2               \n"
+      "xvand.v          $xr1, $xr1, $xr11              \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 0               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 0                \n"
+      "ld.bu            %[g], %[src], 1                \n"
+      "ld.bu            %[r], %[src], 2                \n"
+      "ld.bu            %[a], %[src], 3                \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 0                \n"
+      "st.b             %[g], %[dst], 1                \n"
+      "st.b             %[r], %[dst], 2                \n"
+      "st.b             %[a], %[dst], 3                \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 1               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 4                \n"
+      "ld.bu            %[g], %[src], 5                \n"
+      "ld.bu            %[r], %[src], 6                \n"
+      "ld.bu            %[a], %[src], 7                \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 4                \n"
+      "st.b             %[g], %[dst], 5                \n"
+      "st.b             %[r], %[dst], 6                \n"
+      "st.b             %[a], %[dst], 7                \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 2               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 8                \n"
+      "ld.bu            %[g], %[src], 9                \n"
+      "ld.bu            %[r], %[src], 10               \n"
+      "ld.bu            %[a], %[src], 11               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 8                \n"
+      "st.b             %[g], %[dst], 9                \n"
+      "st.b             %[r], %[dst], 10               \n"
+      "st.b             %[a], %[dst], 11               \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 3               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 12               \n"
+      "ld.bu            %[g], %[src], 13               \n"
+      "ld.bu            %[r], %[src], 14               \n"
+      "ld.bu            %[a], %[src], 15               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 12               \n"
+      "st.b             %[g], %[dst], 13               \n"
+      "st.b             %[r], %[dst], 14               \n"
+      "st.b             %[a], %[dst], 15               \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 4               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 16               \n"
+      "ld.bu            %[g], %[src], 17               \n"
+      "ld.bu            %[r], %[src], 18               \n"
+      "ld.bu            %[a], %[src], 19               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 16               \n"
+      "st.b             %[g], %[dst], 17               \n"
+      "st.b             %[r], %[dst], 18               \n"
+      "st.b             %[a], %[dst], 19               \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 5               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 20               \n"
+      "ld.bu            %[g], %[src], 21               \n"
+      "ld.bu            %[r], %[src], 22               \n"
+      "ld.bu            %[a], %[src], 23               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 20               \n"
+      "st.b             %[g], %[dst], 21               \n"
+      "st.b             %[r], %[dst], 22               \n"
+      "st.b             %[a], %[dst], 23               \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 6               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 24               \n"
+      "ld.bu            %[g], %[src], 25               \n"
+      "ld.bu            %[r], %[src], 26               \n"
+      "ld.bu            %[a], %[src], 27               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 24               \n"
+      "st.b             %[g], %[dst], 25               \n"
+      "st.b             %[r], %[dst], 26               \n"
+      "st.b             %[a], %[dst], 27               \n"
+      "xvpickve2gr.wu   %[lptr], $xr1, 7               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 28               \n"
+      "ld.bu            %[g], %[src], 29               \n"
+      "ld.bu            %[r], %[src], 30               \n"
+      "ld.bu            %[a], %[src], 31               \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 28               \n"
+      "st.b             %[g], %[dst], 29               \n"
+      "st.b             %[r], %[dst], 30               \n"
+      "st.b             %[a], %[dst], 31               \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vmulwev.h.bu     $vr1, $vr0, $vr10              \n"
+      "vmulwod.h.bu     $vr2, $vr0, $vr10              \n"
+      "vhaddw.wu.hu     $vr1, $vr1, $vr1               \n"
+      "vhaddw.wu.hu     $vr2, $vr2, $vr2               \n"
+      "vadd.w           $vr1, $vr1, $vr2               \n"
+      "vand.v           $vr1, $vr1, $vr11              \n"
+      "vpickve2gr.wu    %[lptr], $vr1, 0               \n"
+      "add.d            %[lptr], %[luma], %[lptr]      \n"
+      "ld.bu            %[b], %[src], 0                \n"
+      "ld.bu            %[g], %[src], 1                \n"
+      "ld.bu            %[r], %[src], 2                \n"
+      "ld.bu            %[a], %[src], 3                \n"
+      "ldx.bu           %[b], %[lptr], %[b]            \n"
+      "ldx.bu           %[g], %[lptr], %[g]            \n"
+      "ldx.bu           %[r], %[lptr], %[r]            \n"
+      "st.b             %[b], %[dst], 0                \n"
+      "st.b             %[g], %[dst], 1                \n"
+      "st.b             %[r], %[dst], 2                \n"
+      "st.b             %[a], %[dst], 3                \n"
+      "addi.d           %[src], %[src], 4              \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [src] "+r"(src_argb), [dst] "+r"(dst_argb), [cnt] "+r"(width),
+        [lptr] "=&r"(lptr), [b] "=&r"(b), [g] "=&r"(g), [r] "=&r"(r),
+        [a] "=&r"(a)
+      : [luma] "r"(luma), [coeff] "r"(coeff), [mask] "r"(mask), [c8] "r"(c8)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr10", "$xr11");
+}
+#endif  // HAS_ARGBLUMACOLORTABLEROW_LASX
+
+#ifdef HAS_ARGBPOLYNOMIALROW_LSX
+void ARGBPolynomialRow_LSX(const uint8_t* src_argb,
+                           uint8_t* dst_argb,
+                           const float* poly,
+                           int width) {
+  int c255 = 255;
+  asm volatile(
+      "bge              $zero, %[cnt], 2f              \n"
+      "vld              $vr10, %[p], 0                 \n"
+      "vld              $vr11, %[p], 16                \n"
+      "vld              $vr12, %[p], 32                \n"
+      "vld              $vr13, %[p], 48                \n"
+      "vxor.v           $vr14, $vr14, $vr14            \n"
+      "vreplgr2vr.w     $vr15, %[c255]                 \n"
+      "1:                                              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vilvl.b          $vr0, $vr14, $vr0              \n"
+      "vilvl.h          $vr0, $vr14, $vr0              \n"
+      "vffint.s.w       $vr0, $vr0                     \n"
+      "vfmul.s          $vr1, $vr0, $vr0               \n"
+      "vfmul.s          $vr2, $vr1, $vr0               \n"
+      "vfmul.s          $vr3, $vr11, $vr0              \n"
+      "vfadd.s          $vr3, $vr10, $vr3              \n"
+      "vfmul.s          $vr4, $vr12, $vr1              \n"
+      "vfadd.s          $vr3, $vr3, $vr4               \n"
+      "vfmul.s          $vr5, $vr13, $vr2              \n"
+      "vfadd.s          $vr3, $vr3, $vr5               \n"
+      "vftintrz.w.s     $vr3, $vr3                     \n"
+      "vmaxi.w          $vr3, $vr3, 0                  \n"
+      "vmin.w           $vr3, $vr3, $vr15              \n"
+      "vpickev.h        $vr3, $vr3, $vr3               \n"
+      "vpickev.b        $vr3, $vr3, $vr3               \n"
+      "vstelm.w         $vr3, %[dst], 0, 0             \n"
+      "addi.d           %[src], %[src], 4              \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 1b              \n"
+      "2:                                              \n"
+      : [src] "+r"(src_argb), [dst] "+r"(dst_argb), [cnt] "+r"(width)
+      : [p] "r"(poly), [c255] "r"(c255)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr10",
+        "$vr11", "$vr12", "$vr13", "$vr14", "$vr15");
+}
+#endif  // HAS_ARGBPOLYNOMIALROW_LSX
+
+#ifdef HAS_ARGBPOLYNOMIALROW_LASX
+void ARGBPolynomialRow_LASX(const uint8_t* src_argb,
+                            uint8_t* dst_argb,
+                            const float* poly,
+                            int width) {
+  int c255 = 255;
+  int c2 = 2;
+  asm volatile(
+      "bge              $zero, %[cnt], 4f              \n"
+      "vld              $vr10, %[p], 0                 \n"
+      "vld              $vr11, %[p], 16                \n"
+      "vld              $vr12, %[p], 32                \n"
+      "vld              $vr13, %[p], 48                \n"
+      "xvpermi.q        $xr10, $xr10, 0x00             \n"
+      "xvpermi.q        $xr11, $xr11, 0x00             \n"
+      "xvpermi.q        $xr12, $xr12, 0x00             \n"
+      "xvpermi.q        $xr13, $xr13, 0x00             \n"
+      "xvxor.v          $xr14, $xr14, $xr14            \n"
+      "xvreplgr2vr.w    $xr15, %[c255]                 \n"
+      "blt              %[cnt], %[c2], 2f              \n"
+      "1:                                              \n"
+      "vldrepl.d        $vr0, %[src], 0                \n"
+      "vext2xv.wu.bu    $xr0, $xr0                     \n"
+      "xvffint.s.w      $xr0, $xr0                     \n"
+      "xvfmul.s         $xr1, $xr0, $xr0               \n"
+      "xvfmul.s         $xr2, $xr1, $xr0               \n"
+      "xvfmul.s         $xr3, $xr11, $xr0              \n"
+      "xvfadd.s         $xr3, $xr10, $xr3              \n"
+      "xvfmul.s         $xr4, $xr12, $xr1              \n"
+      "xvfadd.s         $xr3, $xr3, $xr4               \n"
+      "xvfmul.s         $xr5, $xr13, $xr2              \n"
+      "xvfadd.s         $xr3, $xr3, $xr5               \n"
+      "xvftintrz.w.s    $xr3, $xr3                     \n"
+      "xvmaxi.w         $xr3, $xr3, 0                  \n"
+      "xvmin.w          $xr3, $xr3, $xr15              \n"
+      "xvpickev.h       $xr3, $xr3, $xr3               \n"
+      "xvpickev.b       $xr3, $xr3, $xr3               \n"
+      "xvpermi.q        $xr4, $xr3, 0x01               \n"
+      "vstelm.w         $vr3, %[dst], 0, 0             \n"
+      "vstelm.w         $vr4, %[dst], 4, 0             \n"
+      "addi.d           %[src], %[src], 8              \n"
+      "addi.d           %[dst], %[dst], 8              \n"
+      "addi.w           %[cnt], %[cnt], -2             \n"
+      "bge              %[cnt], %[c2], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vilvl.b          $vr0, $vr14, $vr0              \n"
+      "vilvl.h          $vr0, $vr14, $vr0              \n"
+      "vffint.s.w       $vr0, $vr0                     \n"
+      "vfmul.s          $vr1, $vr0, $vr0               \n"
+      "vfmul.s          $vr2, $vr1, $vr0               \n"
+      "vfmul.s          $vr3, $vr11, $vr0              \n"
+      "vfadd.s          $vr3, $vr10, $vr3              \n"
+      "vfmul.s          $vr4, $vr12, $vr1              \n"
+      "vfadd.s          $vr3, $vr3, $vr4               \n"
+      "vfmul.s          $vr5, $vr13, $vr2              \n"
+      "vfadd.s          $vr3, $vr3, $vr5               \n"
+      "vftintrz.w.s     $vr3, $vr3                     \n"
+      "vmaxi.w          $vr3, $vr3, 0                  \n"
+      "vmin.w           $vr3, $vr3, $vr15              \n"
+      "vpickev.h        $vr3, $vr3, $vr3               \n"
+      "vpickev.b        $vr3, $vr3, $vr3               \n"
+      "vstelm.w         $vr3, %[dst], 0, 0             \n"
+      "4:                                              \n"
+      : [src] "+r"(src_argb), [dst] "+r"(dst_argb), [cnt] "+r"(width)
+      : [p] "r"(poly), [c255] "r"(c255), [c2] "r"(c2)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr10",
+        "$xr11", "$xr12", "$xr13", "$xr14", "$xr15");
+}
+#endif  // HAS_ARGBPOLYNOMIALROW_LASX
+
+#ifdef HAS_SOBELXROW_LSX
+void SobelXRow_LSX(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   const uint8_t* src_y2,
+                   uint8_t* dst_sobelx,
+                   int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s1], 0                 \n"
+      "vld              $vr2, %[s2], 0                 \n"
+      "vld              $vr3, %[s0], 2                 \n"
+      "vld              $vr4, %[s1], 2                 \n"
+      "vld              $vr5, %[s2], 2                 \n"
+      "vaddwev.h.bu     $vr6, $vr0, $vr2               \n"
+      "vaddwev.h.bu     $vr7, $vr1, $vr1               \n"
+      "vadd.h           $vr6, $vr6, $vr7               \n"
+      "vaddwev.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwev.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr6, $vr6, $vr8               \n"
+      "vaddwod.h.bu     $vr7, $vr0, $vr2               \n"
+      "vaddwod.h.bu     $vr8, $vr1, $vr1               \n"
+      "vadd.h           $vr7, $vr7, $vr8               \n"
+      "vaddwod.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwod.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr7, $vr7, $vr8               \n"
+      "vsat.hu          $vr6, $vr6, 7                  \n"
+      "vsat.hu          $vr7, $vr7, 7                  \n"
+      "vpackev.b        $vr0, $vr7, $vr6               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 16               \n"
+      "addi.d           %[s1], %[s1], 16               \n"
+      "addi.d           %[s2], %[s2], 16               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -16            \n"
+      "blt              $zero, %[cnt], 1b              \n"
+      : [s0] "+r"(src_y0), [s1] "+r"(src_y1), [s2] "+r"(src_y2),
+        [dst] "+r"(dst_sobelx), [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr9");
+}
+#endif  // HAS_SOBELXROW_LSX
+
+#ifdef HAS_SOBELXROW_LASX
+void SobelXRow_LASX(const uint8_t* src_y0,
+                    const uint8_t* src_y1,
+                    const uint8_t* src_y2,
+                    uint8_t* dst_sobelx,
+                    int width) {
+  int c32 = 32;
+  asm volatile(
+      "blt              %[cnt], %[c32], 2f             \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[s0], 0                 \n"
+      "xvld             $xr1, %[s1], 0                 \n"
+      "xvld             $xr2, %[s2], 0                 \n"
+      "xvld             $xr3, %[s0], 2                 \n"
+      "xvld             $xr4, %[s1], 2                 \n"
+      "xvld             $xr5, %[s2], 2                 \n"
+      "xvaddwev.h.bu    $xr6, $xr0, $xr2               \n"
+      "xvaddwev.h.bu    $xr7, $xr1, $xr1               \n"
+      "xvadd.h          $xr6, $xr6, $xr7               \n"
+      "xvaddwev.h.bu    $xr8, $xr3, $xr5               \n"
+      "xvaddwev.h.bu    $xr9, $xr4, $xr4               \n"
+      "xvadd.h          $xr8, $xr8, $xr9               \n"
+      "xvabsd.hu        $xr6, $xr6, $xr8               \n"
+      "xvaddwod.h.bu    $xr7, $xr0, $xr2               \n"
+      "xvaddwod.h.bu    $xr8, $xr1, $xr1               \n"
+      "xvadd.h          $xr7, $xr7, $xr8               \n"
+      "xvaddwod.h.bu    $xr8, $xr3, $xr5               \n"
+      "xvaddwod.h.bu    $xr9, $xr4, $xr4               \n"
+      "xvadd.h          $xr8, $xr8, $xr9               \n"
+      "xvabsd.hu        $xr7, $xr7, $xr8               \n"
+      "xvsat.hu         $xr6, $xr6, 7                  \n"
+      "xvsat.hu         $xr7, $xr7, 7                  \n"
+      "xvpackev.b       $xr0, $xr7, $xr6               \n"
+      "xvst             $xr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 32               \n"
+      "addi.d           %[s1], %[s1], 32               \n"
+      "addi.d           %[s2], %[s2], 32               \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -32            \n"
+      "bge              %[cnt], %[c32], 1b             \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s1], 0                 \n"
+      "vld              $vr2, %[s2], 0                 \n"
+      "vld              $vr3, %[s0], 2                 \n"
+      "vld              $vr4, %[s1], 2                 \n"
+      "vld              $vr5, %[s2], 2                 \n"
+      "vaddwev.h.bu     $vr6, $vr0, $vr2               \n"
+      "vaddwev.h.bu     $vr7, $vr1, $vr1               \n"
+      "vadd.h           $vr6, $vr6, $vr7               \n"
+      "vaddwev.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwev.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr6, $vr6, $vr8               \n"
+      "vaddwod.h.bu     $vr7, $vr0, $vr2               \n"
+      "vaddwod.h.bu     $vr8, $vr1, $vr1               \n"
+      "vadd.h           $vr7, $vr7, $vr8               \n"
+      "vaddwod.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwod.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr7, $vr7, $vr8               \n"
+      "vsat.hu          $vr6, $vr6, 7                  \n"
+      "vsat.hu          $vr7, $vr7, 7                  \n"
+      "vpackev.b        $vr0, $vr7, $vr6               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 16               \n"
+      "addi.d           %[s1], %[s1], 16               \n"
+      "addi.d           %[s2], %[s2], 16               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -16            \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [s0] "+r"(src_y0), [s1] "+r"(src_y1), [s2] "+r"(src_y2),
+        [dst] "+r"(dst_sobelx), [cnt] "+r"(width)
+      : [c32] "r"(c32)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7", "$xr8", "$xr9");
+}
+#endif  // HAS_SOBELXROW_LASX
+
+#ifdef HAS_SOBELYROW_LSX
+void SobelYRow_LSX(const uint8_t* src_y0,
+                   const uint8_t* src_y1,
+                   uint8_t* dst_sobely,
+                   int width) {
+  asm volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s0], 1                 \n"
+      "vld              $vr2, %[s0], 2                 \n"
+      "vld              $vr3, %[s1], 0                 \n"
+      "vld              $vr4, %[s1], 1                 \n"
+      "vld              $vr5, %[s1], 2                 \n"
+      "vaddwev.h.bu     $vr6, $vr0, $vr2               \n"
+      "vaddwev.h.bu     $vr7, $vr1, $vr1               \n"
+      "vadd.h           $vr6, $vr6, $vr7               \n"
+      "vaddwev.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwev.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr6, $vr6, $vr8               \n"
+      "vaddwod.h.bu     $vr7, $vr0, $vr2               \n"
+      "vaddwod.h.bu     $vr8, $vr1, $vr1               \n"
+      "vadd.h           $vr7, $vr7, $vr8               \n"
+      "vaddwod.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwod.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr7, $vr7, $vr8               \n"
+      "vsat.hu          $vr6, $vr6, 7                  \n"
+      "vsat.hu          $vr7, $vr7, 7                  \n"
+      "vpackev.b        $vr0, $vr7, $vr6               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 16               \n"
+      "addi.d           %[s1], %[s1], 16               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -16            \n"
+      "blt              $zero, %[cnt], 1b              \n"
+      : [s0] "+r"(src_y0), [s1] "+r"(src_y1), [dst] "+r"(dst_sobely),
+        [cnt] "+r"(width)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr9");
+}
+#endif  // HAS_SOBELYROW_LSX
+
+#ifdef HAS_SOBELYROW_LASX
+void SobelYRow_LASX(const uint8_t* src_y0,
+                    const uint8_t* src_y1,
+                    uint8_t* dst_sobely,
+                    int width) {
+  int c32 = 32;
+  asm volatile(
+      "blt              %[cnt], %[c32], 2f             \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[s0], 0                 \n"
+      "xvld             $xr1, %[s0], 1                 \n"
+      "xvld             $xr2, %[s0], 2                 \n"
+      "xvld             $xr3, %[s1], 0                 \n"
+      "xvld             $xr4, %[s1], 1                 \n"
+      "xvld             $xr5, %[s1], 2                 \n"
+      "xvaddwev.h.bu    $xr6, $xr0, $xr2               \n"
+      "xvaddwev.h.bu    $xr7, $xr1, $xr1               \n"
+      "xvadd.h          $xr6, $xr6, $xr7               \n"
+      "xvaddwev.h.bu    $xr8, $xr3, $xr5               \n"
+      "xvaddwev.h.bu    $xr9, $xr4, $xr4               \n"
+      "xvadd.h          $xr8, $xr8, $xr9               \n"
+      "xvabsd.hu        $xr6, $xr6, $xr8               \n"
+      "xvaddwod.h.bu    $xr7, $xr0, $xr2               \n"
+      "xvaddwod.h.bu    $xr8, $xr1, $xr1               \n"
+      "xvadd.h          $xr7, $xr7, $xr8               \n"
+      "xvaddwod.h.bu    $xr8, $xr3, $xr5               \n"
+      "xvaddwod.h.bu    $xr9, $xr4, $xr4               \n"
+      "xvadd.h          $xr8, $xr8, $xr9               \n"
+      "xvabsd.hu        $xr7, $xr7, $xr8               \n"
+      "xvsat.hu         $xr6, $xr6, 7                  \n"
+      "xvsat.hu         $xr7, $xr7, 7                  \n"
+      "xvpackev.b       $xr0, $xr7, $xr6               \n"
+      "xvst             $xr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 32               \n"
+      "addi.d           %[s1], %[s1], 32               \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -32            \n"
+      "bge              %[cnt], %[c32], 1b             \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s0], 1                 \n"
+      "vld              $vr2, %[s0], 2                 \n"
+      "vld              $vr3, %[s1], 0                 \n"
+      "vld              $vr4, %[s1], 1                 \n"
+      "vld              $vr5, %[s1], 2                 \n"
+      "vaddwev.h.bu     $vr6, $vr0, $vr2               \n"
+      "vaddwev.h.bu     $vr7, $vr1, $vr1               \n"
+      "vadd.h           $vr6, $vr6, $vr7               \n"
+      "vaddwev.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwev.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr6, $vr6, $vr8               \n"
+      "vaddwod.h.bu     $vr7, $vr0, $vr2               \n"
+      "vaddwod.h.bu     $vr8, $vr1, $vr1               \n"
+      "vadd.h           $vr7, $vr7, $vr8               \n"
+      "vaddwod.h.bu     $vr8, $vr3, $vr5               \n"
+      "vaddwod.h.bu     $vr9, $vr4, $vr4               \n"
+      "vadd.h           $vr8, $vr8, $vr9               \n"
+      "vabsd.hu         $vr7, $vr7, $vr8               \n"
+      "vsat.hu          $vr6, $vr6, 7                  \n"
+      "vsat.hu          $vr7, $vr7, 7                  \n"
+      "vpackev.b        $vr0, $vr7, $vr6               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 16               \n"
+      "addi.d           %[s1], %[s1], 16               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -16            \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [s0] "+r"(src_y0), [s1] "+r"(src_y1), [dst] "+r"(dst_sobely),
+        [cnt] "+r"(width)
+      : [c32] "r"(c32)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7", "$xr8", "$xr9");
+}
+#endif  // HAS_SOBELYROW_LASX
+
+#ifdef HAS_COMPUTECUMULATIVESUMROW_LSX
+void ComputeCumulativeSumRow_LSX(const uint8_t* row,
+                                 int32_t* cumsum,
+                                 const int32_t* previous_cumsum,
+                                 int width) {
+  int c4 = 4;
+  asm volatile(
+      "vxor.v           $vr10, $vr10, $vr10            \n"
+      "vxor.v           $vr11, $vr11, $vr11            \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[row], 0                \n"
+      "vilvl.b          $vr1, $vr11, $vr0              \n"
+      "vilvh.b          $vr2, $vr11, $vr0              \n"
+      "vilvl.h          $vr3, $vr11, $vr1              \n"
+      "vilvh.h          $vr4, $vr11, $vr1              \n"
+      "vilvl.h          $vr5, $vr11, $vr2              \n"
+      "vilvh.h          $vr6, $vr11, $vr2              \n"
+      "vadd.w           $vr7, $vr3, $vr4               \n"
+      "vadd.w           $vr8, $vr5, $vr6               \n"
+      "vadd.w           $vr3, $vr10, $vr3              \n"
+      "vadd.w           $vr4, $vr10, $vr7              \n"
+      "vadd.w           $vr5, $vr4, $vr5               \n"
+      "vadd.w           $vr10, $vr4, $vr8              \n"
+      "vld              $vr0, %[prev], 0               \n"
+      "vld              $vr1, %[prev], 16              \n"
+      "vld              $vr2, %[prev], 32              \n"
+      "vld              $vr6, %[prev], 48              \n"
+      "vadd.w           $vr3, $vr3, $vr0               \n"
+      "vadd.w           $vr4, $vr4, $vr1               \n"
+      "vadd.w           $vr5, $vr5, $vr2               \n"
+      "vadd.w           $vr6, $vr10, $vr6              \n"
+      "vst              $vr3, %[cs], 0                 \n"
+      "vst              $vr4, %[cs], 16                \n"
+      "vst              $vr5, %[cs], 32                \n"
+      "vst              $vr6, %[cs], 48                \n"
+      "addi.d           %[row], %[row], 16             \n"
+      "addi.d           %[cs], %[cs], 64               \n"
+      "addi.d           %[prev], %[prev], 64           \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[row], 0                \n"
+      "vilvl.b          $vr0, $vr11, $vr0              \n"
+      "vilvl.h          $vr0, $vr11, $vr0              \n"
+      "vadd.w           $vr10, $vr10, $vr0             \n"
+      "vld              $vr1, %[prev], 0               \n"
+      "vadd.w           $vr1, $vr10, $vr1              \n"
+      "vst              $vr1, %[cs], 0                 \n"
+      "addi.d           %[row], %[row], 4              \n"
+      "addi.d           %[cs], %[cs], 16               \n"
+      "addi.d           %[prev], %[prev], 16           \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [row] "+r"(row), [cs] "+r"(cumsum), [prev] "+r"(previous_cumsum),
+        [cnt] "+r"(width)
+      : [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr10", "$vr11");
+}
+#endif  // HAS_COMPUTECUMULATIVESUMROW_LSX
+
+#ifdef HAS_COMPUTECUMULATIVESUMROW_LASX
+void ComputeCumulativeSumRow_LASX(const uint8_t* row,
+                                  int32_t* cumsum,
+                                  const int32_t* previous_cumsum,
+                                  int width) {
+  int c4 = 4;
+  asm volatile(
+      "xvxor.v          $xr10, $xr10, $xr10            \n"
+      "xvxor.v          $xr11, $xr11, $xr11            \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vldrepl.d        $vr0, %[row], 0                \n"
+      "vldrepl.d        $vr1, %[row], 8                \n"
+      "vext2xv.wu.bu    $xr0, $xr0                     \n"
+      "vext2xv.wu.bu    $xr1, $xr1                     \n"
+      "xvpermi.q        $xr2, $xr0, 0x01               \n"
+      "xvpermi.q        $xr3, $xr1, 0x01               \n"
+      "vadd.w           $vr4, $vr0, $vr2               \n"
+      "vadd.w           $vr5, $vr1, $vr3               \n"
+      "vadd.w           $vr0, $vr10, $vr0              \n"
+      "vadd.w           $vr4, $vr10, $vr4              \n"
+      "vadd.w           $vr1, $vr4, $vr1               \n"
+      "vadd.w           $vr10, $vr4, $vr5              \n"
+      "xvpermi.q        $xr0, $xr4, 0x02               \n"
+      "xvpermi.q        $xr1, $xr10, 0x02              \n"
+      "xvld             $xr6, %[prev], 0               \n"
+      "xvld             $xr7, %[prev], 32              \n"
+      "xvadd.w          $xr0, $xr0, $xr6               \n"
+      "xvadd.w          $xr1, $xr1, $xr7               \n"
+      "xvst             $xr0, %[cs], 0                 \n"
+      "xvst             $xr1, %[cs], 32                \n"
+      "addi.d           %[row], %[row], 16             \n"
+      "addi.d           %[cs], %[cs], 64               \n"
+      "addi.d           %[prev], %[prev], 64           \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[row], 0                \n"
+      "vilvl.b          $vr0, $vr11, $vr0              \n"
+      "vilvl.h          $vr0, $vr11, $vr0              \n"
+      "vadd.w           $vr10, $vr10, $vr0             \n"
+      "vld              $vr1, %[prev], 0               \n"
+      "vadd.w           $vr1, $vr10, $vr1              \n"
+      "vst              $vr1, %[cs], 0                 \n"
+      "addi.d           %[row], %[row], 4              \n"
+      "addi.d           %[cs], %[cs], 16               \n"
+      "addi.d           %[prev], %[prev], 16           \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [row] "+r"(row), [cs] "+r"(cumsum), [prev] "+r"(previous_cumsum),
+        [cnt] "+r"(width)
+      : [c4] "r"(c4)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7", "$xr10", "$xr11");
+}
+#endif  // HAS_COMPUTECUMULATIVESUMROW_LASX
+
+#ifdef HAS_CUMULATIVESUMTOAVERAGEROW_LSX
+void CumulativeSumToAverageRow_LSX(const int32_t* topleft,
+                                   const int32_t* botleft,
+                                   int width,
+                                   int area,
+                                   uint8_t* dst,
+                                   int count) {
+  const int32_t* topright = topleft + width;
+  const int32_t* botright = botleft + width;
+  float ooa = 1.0f / static_cast<float>(area);
+  int c4 = 4;
+  asm volatile(
+      "vldrepl.w        $vr10, %[ooa], 0               \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[br], 0                 \n"
+      "vld              $vr1, %[tl], 0                 \n"
+      "vld              $vr2, %[bl], 0                 \n"
+      "vld              $vr3, %[tr], 0                 \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vadd.w           $vr2, $vr2, $vr3               \n"
+      "vsub.w           $vr0, $vr0, $vr2               \n"
+      "vffint.s.wu      $vr0, $vr0                     \n"
+      "vfmul.s          $vr0, $vr0, $vr10              \n"
+      "vftintrz.wu.s    $vr0, $vr0                     \n"
+      "vld              $vr1, %[br], 16                \n"
+      "vld              $vr2, %[tl], 16                \n"
+      "vld              $vr3, %[bl], 16                \n"
+      "vld              $vr4, %[tr], 16                \n"
+      "vadd.w           $vr1, $vr1, $vr2               \n"
+      "vadd.w           $vr3, $vr3, $vr4               \n"
+      "vsub.w           $vr1, $vr1, $vr3               \n"
+      "vffint.s.wu      $vr1, $vr1                     \n"
+      "vfmul.s          $vr1, $vr1, $vr10              \n"
+      "vftintrz.wu.s    $vr1, $vr1                     \n"
+      "vld              $vr2, %[br], 32                \n"
+      "vld              $vr3, %[tl], 32                \n"
+      "vld              $vr4, %[bl], 32                \n"
+      "vld              $vr5, %[tr], 32                \n"
+      "vadd.w           $vr2, $vr2, $vr3               \n"
+      "vadd.w           $vr4, $vr4, $vr5               \n"
+      "vsub.w           $vr2, $vr2, $vr4               \n"
+      "vffint.s.wu      $vr2, $vr2                     \n"
+      "vfmul.s          $vr2, $vr2, $vr10              \n"
+      "vftintrz.wu.s    $vr2, $vr2                     \n"
+      "vld              $vr3, %[br], 48                \n"
+      "vld              $vr4, %[tl], 48                \n"
+      "vld              $vr5, %[bl], 48                \n"
+      "vld              $vr6, %[tr], 48                \n"
+      "vadd.w           $vr3, $vr3, $vr4               \n"
+      "vadd.w           $vr5, $vr5, $vr6               \n"
+      "vsub.w           $vr3, $vr3, $vr5               \n"
+      "vffint.s.wu      $vr3, $vr3                     \n"
+      "vfmul.s          $vr3, $vr3, $vr10              \n"
+      "vftintrz.wu.s    $vr3, $vr3                     \n"
+      "vpickev.h        $vr0, $vr1, $vr0               \n"
+      "vpickev.h        $vr2, $vr3, $vr2               \n"
+      "vpickev.b        $vr0, $vr2, $vr0               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[tl], %[tl], 64               \n"
+      "addi.d           %[bl], %[bl], 64               \n"
+      "addi.d           %[tr], %[tr], 64               \n"
+      "addi.d           %[br], %[br], 64               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vld              $vr0, %[br], 0                 \n"
+      "vld              $vr1, %[tl], 0                 \n"
+      "vld              $vr2, %[bl], 0                 \n"
+      "vld              $vr3, %[tr], 0                 \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vadd.w           $vr2, $vr2, $vr3               \n"
+      "vsub.w           $vr0, $vr0, $vr2               \n"
+      "vffint.s.wu      $vr0, $vr0                     \n"
+      "vfmul.s          $vr0, $vr0, $vr10              \n"
+      "vftintrz.wu.s    $vr0, $vr0                     \n"
+      "vpickev.h        $vr0, $vr0, $vr0               \n"
+      "vpickev.b        $vr0, $vr0, $vr0               \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[tl], %[tl], 16               \n"
+      "addi.d           %[bl], %[bl], 16               \n"
+      "addi.d           %[tr], %[tr], 16               \n"
+      "addi.d           %[br], %[br], 16               \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [tl] "+r"(topleft), [bl] "+r"(botleft), [tr] "+r"(topright),
+        [br] "+r"(botright), [dst] "+r"(dst), [cnt] "+r"(count)
+      : [ooa] "r"(&ooa), [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr10");
+}
+#endif  // HAS_CUMULATIVESUMTOAVERAGEROW_LSX
+
+#ifdef HAS_CUMULATIVESUMTOAVERAGEROW_LASX
+void CumulativeSumToAverageRow_LASX(const int32_t* topleft,
+                                    const int32_t* botleft,
+                                    int width,
+                                    int area,
+                                    uint8_t* dst,
+                                    int count) {
+  const int32_t* topright = topleft + width;
+  const int32_t* botright = botleft + width;
+  float ooa = 1.0f / static_cast<float>(area);
+  int c4 = 4;
+  asm volatile(
+      "xvldrepl.w       $xr10, %[ooa], 0               \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[br], 0                 \n"
+      "xvld             $xr1, %[tl], 0                 \n"
+      "xvld             $xr2, %[bl], 0                 \n"
+      "xvld             $xr3, %[tr], 0                 \n"
+      "xvadd.w          $xr0, $xr0, $xr1               \n"
+      "xvadd.w          $xr2, $xr2, $xr3               \n"
+      "xvsub.w          $xr0, $xr0, $xr2               \n"
+      "xvffint.s.wu     $xr0, $xr0                     \n"
+      "xvfmul.s         $xr0, $xr0, $xr10              \n"
+      "xvftintrz.wu.s   $xr0, $xr0                     \n"
+      "xvld             $xr1, %[br], 32                \n"
+      "xvld             $xr2, %[tl], 32                \n"
+      "xvld             $xr3, %[bl], 32                \n"
+      "xvld             $xr4, %[tr], 32                \n"
+      "xvadd.w          $xr1, $xr1, $xr2               \n"
+      "xvadd.w          $xr3, $xr3, $xr4               \n"
+      "xvsub.w          $xr1, $xr1, $xr3               \n"
+      "xvffint.s.wu     $xr1, $xr1                     \n"
+      "xvfmul.s         $xr1, $xr1, $xr10              \n"
+      "xvftintrz.wu.s   $xr1, $xr1                     \n"
+      "xvpickev.h       $xr0, $xr1, $xr0               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "xvpickev.b       $xr0, $xr0, $xr0               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[tl], %[tl], 64               \n"
+      "addi.d           %[bl], %[bl], 64               \n"
+      "addi.d           %[tr], %[tr], 64               \n"
+      "addi.d           %[br], %[br], 64               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vld              $vr0, %[br], 0                 \n"
+      "vld              $vr1, %[tl], 0                 \n"
+      "vld              $vr2, %[bl], 0                 \n"
+      "vld              $vr3, %[tr], 0                 \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vadd.w           $vr2, $vr2, $vr3               \n"
+      "vsub.w           $vr0, $vr0, $vr2               \n"
+      "vffint.s.wu      $vr0, $vr0                     \n"
+      "vfmul.s          $vr0, $vr0, $vr10              \n"
+      "vftintrz.wu.s    $vr0, $vr0                     \n"
+      "vpickev.h        $vr0, $vr0, $vr0               \n"
+      "vpickev.b        $vr0, $vr0, $vr0               \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[tl], %[tl], 16               \n"
+      "addi.d           %[bl], %[bl], 16               \n"
+      "addi.d           %[tr], %[tr], 16               \n"
+      "addi.d           %[br], %[br], 16               \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [tl] "+r"(topleft), [bl] "+r"(botleft), [tr] "+r"(topright),
+        [br] "+r"(botright), [dst] "+r"(dst), [cnt] "+r"(count)
+      : [ooa] "r"(&ooa), [c4] "r"(c4)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr10");
+}
+#endif  // HAS_CUMULATIVESUMTOAVERAGEROW_LASX
+
+#ifdef HAS_GAUSSROW_F32_LSX
+void GaussRow_F32_LSX(const float* src, float* dst, int width) {
+  float k4 = 4.0f;
+  float k6 = 6.0f;
+  float ks = 1.0f / 256.0f;
+  int c4 = 4;
+  asm volatile(
+      "vldrepl.w        $vr10, %[k4], 0                \n"
+      "vldrepl.w        $vr11, %[k6], 0                \n"
+      "vldrepl.w        $vr12, %[ks], 0                \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 4                \n"
+      "vld              $vr2, %[src], 8                \n"
+      "vld              $vr3, %[src], 12               \n"
+      "vld              $vr4, %[src], 16               \n"
+      "vfmul.s          $vr1, $vr1, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr1               \n"
+      "vfmul.s          $vr2, $vr2, $vr11              \n"
+      "vfadd.s          $vr0, $vr0, $vr2               \n"
+      "vfmul.s          $vr3, $vr3, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr3               \n"
+      "vfadd.s          $vr0, $vr0, $vr4               \n"
+      "vfmul.s          $vr0, $vr0, $vr12              \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 16             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vldrepl.w        $vr1, %[src], 4                \n"
+      "vldrepl.w        $vr2, %[src], 8                \n"
+      "vldrepl.w        $vr3, %[src], 12               \n"
+      "vldrepl.w        $vr4, %[src], 16               \n"
+      "vfmul.s          $vr1, $vr1, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr1               \n"
+      "vfmul.s          $vr2, $vr2, $vr11              \n"
+      "vfadd.s          $vr0, $vr0, $vr2               \n"
+      "vfmul.s          $vr3, $vr3, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr3               \n"
+      "vfadd.s          $vr0, $vr0, $vr4               \n"
+      "vfmul.s          $vr0, $vr0, $vr12              \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[src], %[src], 4              \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [src] "+r"(src), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k4] "r"(&k4), [k6] "r"(&k6), [ks] "r"(&ks), [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr10", "$vr11",
+        "$vr12");
+}
+#endif  // HAS_GAUSSROW_F32_LSX
+
+#ifdef HAS_GAUSSROW_F32_LASX
+void GaussRow_F32_LASX(const float* src, float* dst, int width) {
+  float k4 = 4.0f;
+  float k6 = 6.0f;
+  float ks = 1.0f / 256.0f;
+  int c8 = 8;
+  asm volatile(
+      "xvldrepl.w       $xr10, %[k4], 0                \n"
+      "xvldrepl.w       $xr11, %[k6], 0                \n"
+      "xvldrepl.w       $xr12, %[ks], 0                \n"
+      "blt              %[cnt], %[c8], 2f              \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvld             $xr1, %[src], 4                \n"
+      "xvld             $xr2, %[src], 8                \n"
+      "xvld             $xr3, %[src], 12               \n"
+      "xvld             $xr4, %[src], 16               \n"
+      "xvfmul.s         $xr1, $xr1, $xr10              \n"
+      "xvfadd.s         $xr0, $xr0, $xr1               \n"
+      "xvfmul.s         $xr2, $xr2, $xr11              \n"
+      "xvfadd.s         $xr0, $xr0, $xr2               \n"
+      "xvfmul.s         $xr3, $xr3, $xr10              \n"
+      "xvfadd.s         $xr0, $xr0, $xr3               \n"
+      "xvfadd.s         $xr0, $xr0, $xr4               \n"
+      "xvfmul.s         $xr0, $xr0, $xr12              \n"
+      "xvst             $xr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vldrepl.w        $vr1, %[src], 4                \n"
+      "vldrepl.w        $vr2, %[src], 8                \n"
+      "vldrepl.w        $vr3, %[src], 12               \n"
+      "vldrepl.w        $vr4, %[src], 16               \n"
+      "vfmul.s          $vr1, $vr1, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr1               \n"
+      "vfmul.s          $vr2, $vr2, $vr11              \n"
+      "vfadd.s          $vr0, $vr0, $vr2               \n"
+      "vfmul.s          $vr3, $vr3, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr3               \n"
+      "vfadd.s          $vr0, $vr0, $vr4               \n"
+      "vfmul.s          $vr0, $vr0, $vr12              \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[src], %[src], 4              \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [src] "+r"(src), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k4] "r"(&k4), [k6] "r"(&k6), [ks] "r"(&ks), [c8] "r"(c8)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr10", "$xr11",
+        "$xr12");
+}
+#endif  // HAS_GAUSSROW_F32_LASX
+
+#ifdef HAS_GAUSSCOL_F32_LSX
+void GaussCol_F32_LSX(const float* src0,
+                      const float* src1,
+                      const float* src2,
+                      const float* src3,
+                      const float* src4,
+                      float* dst,
+                      int width) {
+  float k4 = 4.0f;
+  float k6 = 6.0f;
+  int c4 = 4;
+  asm volatile(
+      "vldrepl.w        $vr10, %[k4], 0                \n"
+      "vldrepl.w        $vr11, %[k6], 0                \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s1], 0                 \n"
+      "vld              $vr2, %[s2], 0                 \n"
+      "vld              $vr3, %[s3], 0                 \n"
+      "vld              $vr4, %[s4], 0                 \n"
+      "vfmul.s          $vr1, $vr1, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr1               \n"
+      "vfmul.s          $vr2, $vr2, $vr11              \n"
+      "vfadd.s          $vr0, $vr0, $vr2               \n"
+      "vfmul.s          $vr3, $vr3, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr3               \n"
+      "vfadd.s          $vr0, $vr0, $vr4               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 16               \n"
+      "addi.d           %[s1], %[s1], 16               \n"
+      "addi.d           %[s2], %[s2], 16               \n"
+      "addi.d           %[s3], %[s3], 16               \n"
+      "addi.d           %[s4], %[s4], 16               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[s0], 0                 \n"
+      "vldrepl.w        $vr1, %[s1], 0                 \n"
+      "vldrepl.w        $vr2, %[s2], 0                 \n"
+      "vldrepl.w        $vr3, %[s3], 0                 \n"
+      "vldrepl.w        $vr4, %[s4], 0                 \n"
+      "vfmul.s          $vr1, $vr1, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr1               \n"
+      "vfmul.s          $vr2, $vr2, $vr11              \n"
+      "vfadd.s          $vr0, $vr0, $vr2               \n"
+      "vfmul.s          $vr3, $vr3, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr3               \n"
+      "vfadd.s          $vr0, $vr0, $vr4               \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[s0], %[s0], 4                \n"
+      "addi.d           %[s1], %[s1], 4                \n"
+      "addi.d           %[s2], %[s2], 4                \n"
+      "addi.d           %[s3], %[s3], 4                \n"
+      "addi.d           %[s4], %[s4], 4                \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [s0] "+r"(src0), [s1] "+r"(src1), [s2] "+r"(src2), [s3] "+r"(src3),
+        [s4] "+r"(src4), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k4] "r"(&k4), [k6] "r"(&k6), [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr10", "$vr11");
+}
+#endif  // HAS_GAUSSCOL_F32_LSX
+
+#ifdef HAS_GAUSSCOL_F32_LASX
+void GaussCol_F32_LASX(const float* src0,
+                       const float* src1,
+                       const float* src2,
+                       const float* src3,
+                       const float* src4,
+                       float* dst,
+                       int width) {
+  float k4 = 4.0f;
+  float k6 = 6.0f;
+  int c8 = 8;
+  asm volatile(
+      "xvldrepl.w       $xr10, %[k4], 0                \n"
+      "xvldrepl.w       $xr11, %[k6], 0                \n"
+      "blt              %[cnt], %[c8], 2f              \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[s0], 0                 \n"
+      "xvld             $xr1, %[s1], 0                 \n"
+      "xvld             $xr2, %[s2], 0                 \n"
+      "xvld             $xr3, %[s3], 0                 \n"
+      "xvld             $xr4, %[s4], 0                 \n"
+      "xvfmul.s         $xr1, $xr1, $xr10              \n"
+      "xvfadd.s         $xr0, $xr0, $xr1               \n"
+      "xvfmul.s         $xr2, $xr2, $xr11              \n"
+      "xvfadd.s         $xr0, $xr0, $xr2               \n"
+      "xvfmul.s         $xr3, $xr3, $xr10              \n"
+      "xvfadd.s         $xr0, $xr0, $xr3               \n"
+      "xvfadd.s         $xr0, $xr0, $xr4               \n"
+      "xvst             $xr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 32               \n"
+      "addi.d           %[s1], %[s1], 32               \n"
+      "addi.d           %[s2], %[s2], 32               \n"
+      "addi.d           %[s3], %[s3], 32               \n"
+      "addi.d           %[s4], %[s4], 32               \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[s0], 0                 \n"
+      "vldrepl.w        $vr1, %[s1], 0                 \n"
+      "vldrepl.w        $vr2, %[s2], 0                 \n"
+      "vldrepl.w        $vr3, %[s3], 0                 \n"
+      "vldrepl.w        $vr4, %[s4], 0                 \n"
+      "vfmul.s          $vr1, $vr1, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr1               \n"
+      "vfmul.s          $vr2, $vr2, $vr11              \n"
+      "vfadd.s          $vr0, $vr0, $vr2               \n"
+      "vfmul.s          $vr3, $vr3, $vr10              \n"
+      "vfadd.s          $vr0, $vr0, $vr3               \n"
+      "vfadd.s          $vr0, $vr0, $vr4               \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[s0], %[s0], 4                \n"
+      "addi.d           %[s1], %[s1], 4                \n"
+      "addi.d           %[s2], %[s2], 4                \n"
+      "addi.d           %[s3], %[s3], 4                \n"
+      "addi.d           %[s4], %[s4], 4                \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [s0] "+r"(src0), [s1] "+r"(src1), [s2] "+r"(src2), [s3] "+r"(src3),
+        [s4] "+r"(src4), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k4] "r"(&k4), [k6] "r"(&k6), [c8] "r"(c8)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr10", "$xr11");
+}
+#endif  // HAS_GAUSSCOL_F32_LASX
+
+#ifdef HAS_GAUSSROW_LSX
+void GaussRow_LSX(const uint32_t* src, uint16_t* dst, int width) {
+  uint32_t k6 = 6;
+  uint32_t k128 = 128;
+  int c4 = 4;
+  asm volatile(
+      "vreplgr2vr.w     $vr10, %[k6]                   \n"
+      "vreplgr2vr.w     $vr11, %[k128]                 \n"
+      "blt              %[cnt], %[c4], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 4                \n"
+      "vld              $vr2, %[src], 8                \n"
+      "vld              $vr3, %[src], 12               \n"
+      "vld              $vr4, %[src], 16               \n"
+      "vadd.w           $vr0, $vr0, $vr4               \n"
+      "vadd.w           $vr1, $vr1, $vr3               \n"
+      "vslli.w          $vr1, $vr1, 2                  \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vmadd.w          $vr0, $vr2, $vr10              \n"
+      "vadd.w           $vr0, $vr0, $vr11              \n"
+      "vsrli.w          $vr0, $vr0, 8                  \n"
+      "vpickev.h        $vr0, $vr0, $vr0               \n"
+      "vstelm.d         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[src], %[src], 16             \n"
+      "addi.d           %[dst], %[dst], 8              \n"
+      "addi.w           %[cnt], %[cnt], -4             \n"
+      "bge              %[cnt], %[c4], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vldrepl.w        $vr1, %[src], 4                \n"
+      "vldrepl.w        $vr2, %[src], 8                \n"
+      "vldrepl.w        $vr3, %[src], 12               \n"
+      "vldrepl.w        $vr4, %[src], 16               \n"
+      "vadd.w           $vr0, $vr0, $vr4               \n"
+      "vadd.w           $vr1, $vr1, $vr3               \n"
+      "vslli.w          $vr1, $vr1, 2                  \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vmadd.w          $vr0, $vr2, $vr10              \n"
+      "vadd.w           $vr0, $vr0, $vr11              \n"
+      "vsrli.w          $vr0, $vr0, 8                  \n"
+      "vstelm.h         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[src], %[src], 4              \n"
+      "addi.d           %[dst], %[dst], 2              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [src] "+r"(src), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k6] "r"(k6), [k128] "r"(k128), [c4] "r"(c4)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr10", "$vr11");
+}
+#endif  // HAS_GAUSSROW_LSX
+
+#ifdef HAS_GAUSSROW_LASX
+void GaussRow_LASX(const uint32_t* src, uint16_t* dst, int width) {
+  uint32_t k6 = 6;
+  uint32_t k128 = 128;
+  int c8 = 8;
+  asm volatile(
+      "xvreplgr2vr.w    $xr10, %[k6]                   \n"
+      "xvreplgr2vr.w    $xr11, %[k128]                 \n"
+      "blt              %[cnt], %[c8], 2f              \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvld             $xr1, %[src], 4                \n"
+      "xvld             $xr2, %[src], 8                \n"
+      "xvld             $xr3, %[src], 12               \n"
+      "xvld             $xr4, %[src], 16               \n"
+      "xvadd.w          $xr0, $xr0, $xr4               \n"
+      "xvadd.w          $xr1, $xr1, $xr3               \n"
+      "xvslli.w         $xr1, $xr1, 2                  \n"
+      "xvadd.w          $xr0, $xr0, $xr1               \n"
+      "xvmadd.w         $xr0, $xr2, $xr10              \n"
+      "xvadd.w          $xr0, $xr0, $xr11              \n"
+      "xvsrli.w         $xr0, $xr0, 8                  \n"
+      "xvpickev.h       $xr0, $xr0, $xr0               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.w        $vr0, %[src], 0                \n"
+      "vldrepl.w        $vr1, %[src], 4                \n"
+      "vldrepl.w        $vr2, %[src], 8                \n"
+      "vldrepl.w        $vr3, %[src], 12               \n"
+      "vldrepl.w        $vr4, %[src], 16               \n"
+      "vadd.w           $vr0, $vr0, $vr4               \n"
+      "vadd.w           $vr1, $vr1, $vr3               \n"
+      "vslli.w          $vr1, $vr1, 2                  \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vmadd.w          $vr0, $vr2, $vr10              \n"
+      "vadd.w           $vr0, $vr0, $vr11              \n"
+      "vsrli.w          $vr0, $vr0, 8                  \n"
+      "vstelm.h         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[src], %[src], 4              \n"
+      "addi.d           %[dst], %[dst], 2              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [src] "+r"(src), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k6] "r"(k6), [k128] "r"(k128), [c8] "r"(c8)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr10", "$xr11");
+}
+#endif  // HAS_GAUSSROW_LASX
+
+#ifdef HAS_GAUSSCOL_LSX
+void GaussCol_LSX(const uint16_t* src0,
+                  const uint16_t* src1,
+                  const uint16_t* src2,
+                  const uint16_t* src3,
+                  const uint16_t* src4,
+                  uint32_t* dst,
+                  int width) {
+  uint32_t k6 = 6;
+  int c8 = 8;
+  asm volatile(
+      "vxor.v           $vr11, $vr11, $vr11            \n"
+      "vreplgr2vr.w     $vr10, %[k6]                   \n"
+      "blt              %[cnt], %[c8], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s1], 0                 \n"
+      "vld              $vr2, %[s2], 0                 \n"
+      "vld              $vr3, %[s3], 0                 \n"
+      "vld              $vr4, %[s4], 0                 \n"
+      "vilvl.h          $vr5, $vr11, $vr0              \n"
+      "vilvh.h          $vr6, $vr11, $vr0              \n"
+      "vilvl.h          $vr7, $vr11, $vr4              \n"
+      "vilvh.h          $vr8, $vr11, $vr4              \n"
+      "vadd.w           $vr5, $vr5, $vr7               \n"
+      "vadd.w           $vr6, $vr6, $vr8               \n"
+      "vilvl.h          $vr7, $vr11, $vr1              \n"
+      "vilvh.h          $vr8, $vr11, $vr1              \n"
+      "vilvl.h          $vr0, $vr11, $vr3              \n"
+      "vilvh.h          $vr9, $vr11, $vr3              \n"
+      "vadd.w           $vr7, $vr7, $vr0               \n"
+      "vadd.w           $vr8, $vr8, $vr9               \n"
+      "vslli.w          $vr7, $vr7, 2                  \n"
+      "vslli.w          $vr8, $vr8, 2                  \n"
+      "vadd.w           $vr5, $vr5, $vr7               \n"
+      "vadd.w           $vr6, $vr6, $vr8               \n"
+      "vilvl.h          $vr7, $vr11, $vr2              \n"
+      "vilvh.h          $vr8, $vr11, $vr2              \n"
+      "vmadd.w          $vr5, $vr7, $vr10              \n"
+      "vmadd.w          $vr6, $vr8, $vr10              \n"
+      "vst              $vr5, %[dst], 0                \n"
+      "vst              $vr6, %[dst], 16               \n"
+      "addi.d           %[s0], %[s0], 16               \n"
+      "addi.d           %[s1], %[s1], 16               \n"
+      "addi.d           %[s2], %[s2], 16               \n"
+      "addi.d           %[s3], %[s3], 16               \n"
+      "addi.d           %[s4], %[s4], 16               \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.h        $vr0, %[s0], 0                 \n"
+      "vldrepl.h        $vr1, %[s1], 0                 \n"
+      "vldrepl.h        $vr2, %[s2], 0                 \n"
+      "vldrepl.h        $vr3, %[s3], 0                 \n"
+      "vldrepl.h        $vr4, %[s4], 0                 \n"
+      "vilvl.h          $vr0, $vr11, $vr0              \n"
+      "vilvl.h          $vr1, $vr11, $vr1              \n"
+      "vilvl.h          $vr2, $vr11, $vr2              \n"
+      "vilvl.h          $vr3, $vr11, $vr3              \n"
+      "vilvl.h          $vr4, $vr11, $vr4              \n"
+      "vadd.w           $vr0, $vr0, $vr4               \n"
+      "vadd.w           $vr1, $vr1, $vr3               \n"
+      "vslli.w          $vr1, $vr1, 2                  \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vmadd.w          $vr0, $vr2, $vr10              \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[s0], %[s0], 2                \n"
+      "addi.d           %[s1], %[s1], 2                \n"
+      "addi.d           %[s2], %[s2], 2                \n"
+      "addi.d           %[s3], %[s3], 2                \n"
+      "addi.d           %[s4], %[s4], 2                \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [s0] "+r"(src0), [s1] "+r"(src1), [s2] "+r"(src2), [s3] "+r"(src3),
+        [s4] "+r"(src4), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k6] "r"(k6), [c8] "r"(c8)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr9", "$vr10", "$vr11");
+}
+#endif  // HAS_GAUSSCOL_LSX
+
+#ifdef HAS_GAUSSCOL_LASX
+void GaussCol_LASX(const uint16_t* src0,
+                   const uint16_t* src1,
+                   const uint16_t* src2,
+                   const uint16_t* src3,
+                   const uint16_t* src4,
+                   uint32_t* dst,
+                   int width) {
+  uint32_t k6 = 6;
+  int c8 = 8;
+  asm volatile(
+      "vxor.v           $vr11, $vr11, $vr11            \n"
+      "xvreplgr2vr.w    $xr10, %[k6]                   \n"
+      "blt              %[cnt], %[c8], 2f              \n"
+      "1:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s1], 0                 \n"
+      "vld              $vr2, %[s2], 0                 \n"
+      "vld              $vr3, %[s3], 0                 \n"
+      "vld              $vr4, %[s4], 0                 \n"
+      "vext2xv.wu.hu    $xr0, $xr0                     \n"
+      "vext2xv.wu.hu    $xr1, $xr1                     \n"
+      "vext2xv.wu.hu    $xr2, $xr2                     \n"
+      "vext2xv.wu.hu    $xr3, $xr3                     \n"
+      "vext2xv.wu.hu    $xr4, $xr4                     \n"
+      "xvadd.w          $xr0, $xr0, $xr4               \n"
+      "xvadd.w          $xr1, $xr1, $xr3               \n"
+      "xvslli.w         $xr1, $xr1, 2                  \n"
+      "xvadd.w          $xr0, $xr0, $xr1               \n"
+      "xvmadd.w         $xr0, $xr2, $xr10              \n"
+      "xvst             $xr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 16               \n"
+      "addi.d           %[s1], %[s1], 16               \n"
+      "addi.d           %[s2], %[s2], 16               \n"
+      "addi.d           %[s3], %[s3], 16               \n"
+      "addi.d           %[s4], %[s4], 16               \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.w           %[cnt], %[cnt], -8             \n"
+      "bge              %[cnt], %[c8], 1b              \n"
+      "2:                                              \n"
+      "bge              $zero, %[cnt], 4f              \n"
+      "3:                                              \n"
+      "vldrepl.h        $vr0, %[s0], 0                 \n"
+      "vldrepl.h        $vr1, %[s1], 0                 \n"
+      "vldrepl.h        $vr2, %[s2], 0                 \n"
+      "vldrepl.h        $vr3, %[s3], 0                 \n"
+      "vldrepl.h        $vr4, %[s4], 0                 \n"
+      "vilvl.h          $vr0, $vr11, $vr0              \n"
+      "vilvl.h          $vr1, $vr11, $vr1              \n"
+      "vilvl.h          $vr2, $vr11, $vr2              \n"
+      "vilvl.h          $vr3, $vr11, $vr3              \n"
+      "vilvl.h          $vr4, $vr11, $vr4              \n"
+      "vadd.w           $vr0, $vr0, $vr4               \n"
+      "vadd.w           $vr1, $vr1, $vr3               \n"
+      "vslli.w          $vr1, $vr1, 2                  \n"
+      "vadd.w           $vr0, $vr0, $vr1               \n"
+      "vmadd.w          $vr0, $vr2, $vr10              \n"
+      "vstelm.w         $vr0, %[dst], 0, 0             \n"
+      "addi.d           %[s0], %[s0], 2                \n"
+      "addi.d           %[s1], %[s1], 2                \n"
+      "addi.d           %[s2], %[s2], 2                \n"
+      "addi.d           %[s3], %[s3], 2                \n"
+      "addi.d           %[s4], %[s4], 2                \n"
+      "addi.d           %[dst], %[dst], 4              \n"
+      "addi.w           %[cnt], %[cnt], -1             \n"
+      "blt              $zero, %[cnt], 3b              \n"
+      "4:                                              \n"
+      : [s0] "+r"(src0), [s1] "+r"(src1), [s2] "+r"(src2), [s3] "+r"(src3),
+        [s4] "+r"(src4), [dst] "+r"(dst), [cnt] "+r"(width)
+      : [k6] "r"(k6), [c8] "r"(c8)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr10", "$xr11");
+}
+#endif  // HAS_GAUSSCOL_LASX
+
 #ifdef __cplusplus
 }  // extern "C"
 }  // namespace libyuv
