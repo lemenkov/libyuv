@@ -1812,6 +1812,18 @@ TEST_F(LibYUVConvertTest, TestMJPGSize) {
   printf("test jpeg size %d x %d\n", width, height);
 }
 
+TEST_F(LibYUVConvertTest, TestMJPGSizeNullArgs) {
+  int width = 0;
+  int height = 0;
+  EXPECT_EQ(-1, MJPGSize(NULL, kTest2JpgLen, &width, &height));
+  EXPECT_EQ(-1, MJPGSize(kTest2Jpg, kTest2JpgLen, NULL, &height));
+  EXPECT_EQ(-1, MJPGSize(kTest2Jpg, kTest2JpgLen, &width, NULL));
+  EXPECT_EQ(-1, MJPGSize(kTest2Jpg, kTest2JpgLen, NULL, NULL));
+  EXPECT_EQ(0, MJPGSize(kTest2Jpg, kTest2JpgLen, &width, &height));
+  EXPECT_GT(width, 0);
+  EXPECT_GT(height, 0);
+}
+
 TEST_F(LibYUVConvertTest, TestMJPGToI420) {
   int width = 0;
   int height = 0;

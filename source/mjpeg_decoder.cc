@@ -66,21 +66,54 @@ void ErrorHandler(jpeg_common_struct* cinfo);
 void OutputHandler(jpeg_common_struct* cinfo);
 
 MJpegDecoder::MJpegDecoder()
-    : has_scanline_padding_(false),
+    : decompress_struct_(NULL),
+      source_mgr_(NULL),
+      error_mgr_(NULL),
+      has_scanline_padding_(false),
       num_outbufs_(0),
       scanlines_(NULL),
       scanlines_sizes_(NULL),
       databuf_(NULL),
       databuf_strides_(NULL) {
+  buf_.data = NULL;
+  buf_.len = 0;
+  buf_vec_.buffers = &buf_;
+  buf_vec_.len = 1;
+  buf_vec_.pos = 0;
+
   decompress_struct_ = static_cast<jpeg_decompress_struct*>(
       malloc(sizeof(jpeg_decompress_struct)));
   source_mgr_ = static_cast<jpeg_source_mgr*>(malloc(sizeof(jpeg_source_mgr)));
+  if (!decompress_struct_ || !source_mgr_) {
+    free(decompress_struct_);
+    free(source_mgr_);
+    decompress_struct_ = NULL;
+    source_mgr_ = NULL;
+    return;
+  }
 #ifdef HAVE_SETJMP
   error_mgr_ = static_cast<SetJmpErrorMgr*>(malloc(sizeof(SetJmpErrorMgr)));
+  if (!error_mgr_) {
+    free(decompress_struct_);
+    free(source_mgr_);
+    decompress_struct_ = NULL;
+    source_mgr_ = NULL;
+    return;
+  }
   decompress_struct_->err = jpeg_std_error(&error_mgr_->base);
   // Override standard exit()-based error handler.
   error_mgr_->base.error_exit = &ErrorHandler;
   error_mgr_->base.output_message = &OutputHandler;
+  if (setjmp(error_mgr_->setjmp_buffer)) {
+    jpeg_destroy_decompress(decompress_struct_);
+    free(decompress_struct_);
+    free(source_mgr_);
+    free(error_mgr_);
+    decompress_struct_ = NULL;
+    source_mgr_ = NULL;
+    error_mgr_ = NULL;
+    return;
+  }
 #endif
   decompress_struct_->client_data = NULL;
   source_mgr_->init_source = &init_source;
@@ -90,13 +123,13 @@ MJpegDecoder::MJpegDecoder()
   source_mgr_->term_source = &term_source;
   jpeg_create_decompress(decompress_struct_);
   decompress_struct_->src = source_mgr_;
-  buf_vec_.buffers = &buf_;
-  buf_vec_.len = 1;
 }
 
 MJpegDecoder::~MJpegDecoder() {
-  jpeg_destroy_decompress(decompress_struct_);
-  free(decompress_struct_);
+  if (decompress_struct_) {
+    jpeg_destroy_decompress(decompress_struct_);
+    free(decompress_struct_);
+  }
   free(source_mgr_);
 #ifdef HAVE_SETJMP
   free(error_mgr_);
@@ -105,6 +138,9 @@ MJpegDecoder::~MJpegDecoder() {
 }
 
 bool MJpegDecoder::LoadFrame(const uint8_t* src, size_t src_len) {
+  if (!decompress_struct_) {
+    return false;
+  }
   if (!ValidateJpeg(src, src_len)) {
     return false;
   }
@@ -124,7 +160,12 @@ bool MJpegDecoder::LoadFrame(const uint8_t* src, size_t src_len) {
     // ERROR: Bad MJPEG header
     return false;
   }
-  AllocOutputBuffers(GetNumComponents());
+  int num_components = GetNumComponents();
+  AllocOutputBuffers(num_components);
+  if (num_outbufs_ != num_components) {
+    jpeg_abort_decompress(decompress_struct_);
+    return false;
+  }
   for (int i = 0; i < num_outbufs_; ++i) {
     int scanlines_size = GetComponentScanlinesPerImcuRow(i);
     // databuf_[i] is sized by scanlines_size * stride, so a change in either
@@ -135,6 +176,11 @@ bool MJpegDecoder::LoadFrame(const uint8_t* src, size_t src_len) {
       free(scanlines_[i]);
       scanlines_[i] =
           static_cast<uint8_t**>(malloc(scanlines_size * sizeof(uint8_t*)));
+      if (!scanlines_[i]) {
+        DestroyOutputBuffers();
+        jpeg_abort_decompress(decompress_struct_);
+        return false;
+      }
       scanlines_sizes_[i] = scanlines_size;
     }
 
@@ -154,6 +200,11 @@ bool MJpegDecoder::LoadFrame(const uint8_t* src, size_t src_len) {
     if (scanlines_changed || databuf_strides_[i] != databuf_stride) {
       free(databuf_[i]);
       databuf_[i] = static_cast<uint8_t*>(malloc(databuf_size));
+      if (!databuf_[i]) {
+        DestroyOutputBuffers();
+        jpeg_abort_decompress(decompress_struct_);
+        return false;
+      }
       databuf_strides_[i] = databuf_stride;
     }
 
@@ -174,22 +225,34 @@ static int DivideAndRoundDown(int numerator, int denominator) {
 
 // Returns width of the last loaded frame.
 int MJpegDecoder::GetWidth() {
+  if (!decompress_struct_) {
+    return 0;
+  }
   return decompress_struct_->image_width;
 }
 
 // Returns height of the last loaded frame.
 int MJpegDecoder::GetHeight() {
+  if (!decompress_struct_) {
+    return 0;
+  }
   return decompress_struct_->image_height;
 }
 
 // Returns format of the last loaded frame. The return value is one of the
 // kColorSpace* constants.
 int MJpegDecoder::GetColorSpace() {
+  if (!decompress_struct_) {
+    return kColorSpaceUnknown;
+  }
   return decompress_struct_->jpeg_color_space;
 }
 
 // Number of color components in the color space.
 int MJpegDecoder::GetNumComponents() {
+  if (!decompress_struct_) {
+    return 0;
+  }
   return decompress_struct_->num_components;
 }
 
@@ -239,6 +302,9 @@ int MJpegDecoder::GetComponentSize(int component) {
 }
 
 bool MJpegDecoder::UnloadFrame() {
+  if (!decompress_struct_) {
+    return false;
+  }
 #ifdef HAVE_SETJMP
   if (setjmp(error_mgr_->setjmp_buffer)) {
     // We called jpeg_abort_decompress, it experienced an error, and we called
@@ -254,6 +320,9 @@ bool MJpegDecoder::UnloadFrame() {
 bool MJpegDecoder::DecodeToBuffers(uint8_t** planes,
                                    int dst_width,
                                    int dst_height) {
+  if (!decompress_struct_ || num_outbufs_ <= 0) {
+    return false;
+  }
   if (dst_width != GetWidth() || dst_height <= 0 || dst_height > GetHeight()) {
     // ERROR: Bad dimensions
     return false;
@@ -354,6 +423,9 @@ bool MJpegDecoder::DecodeToCallback(CallbackFunction fn,
                                     void* opaque,
                                     int dst_width,
                                     int dst_height) {
+  if (!decompress_struct_ || num_outbufs_ <= 0) {
+    return false;
+  }
   if (dst_width != GetWidth() || dst_height <= 0 || dst_height > GetHeight()) {
     // ERROR: Bad dimensions
     return false;
@@ -510,6 +582,10 @@ void MJpegDecoder::AllocOutputBuffers(int num_outbufs) {
     scanlines_sizes_ = static_cast<int*>(calloc(num_outbufs, sizeof(int)));
     databuf_ = static_cast<uint8_t**>(calloc(num_outbufs, sizeof(uint8_t*)));
     databuf_strides_ = static_cast<int*>(calloc(num_outbufs, sizeof(int)));
+    if (!scanlines_ || !scanlines_sizes_ || !databuf_ || !databuf_strides_) {
+      DestroyOutputBuffers();
+      return;
+    }
 
     num_outbufs_ = num_outbufs;
   }

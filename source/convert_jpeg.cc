@@ -96,6 +96,9 @@ int MJPGSize(const uint8_t* src_mjpg,
              size_t src_size_mjpg,
              int* width,
              int* height) {
+  if (!src_mjpg || !width || !height) {
+    return -1;
+  }
   MJpegDecoder mjpeg_decoder;
   bool ret = mjpeg_decoder.LoadFrame(src_mjpg, src_size_mjpg);
   if (ret) {
