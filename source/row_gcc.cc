@@ -10334,11 +10334,11 @@ void HalfRow_AVX2(const uint8_t* src_uv,
 #endif  // HAS_HALFROW_AVX2
 
 #ifdef HAS_HALFROW_AVX512BW
-LIBYUV_TARGET_AVX512BW
-void HalfRow_AVX512BW(const uint8_t* src_uv,
-                      ptrdiff_t src_uv_stride,
-                      uint8_t* dst_uv,
-                      int width) {
+LIBYUV_TARGET_AVX512BW LIBYUV_NOINLINE void HalfRow_AVX512BW(
+    const uint8_t* src_uv,
+    ptrdiff_t src_uv_stride,
+    uint8_t* dst_uv,
+    int width) {
   uintptr_t temp;
   asm volatile(
       "sub         $0x40,%[width]                \n"
@@ -10402,11 +10402,11 @@ void HalfRow_16_AVX2(const uint16_t* src_uv,
 #endif  // HAS_HALFROW_16_AVX2
 
 #ifdef HAS_HALFROW_16_AVX512BW
-LIBYUV_TARGET_AVX512BW
-void HalfRow_16_AVX512BW(const uint16_t* src_uv,
-                         ptrdiff_t src_uv_stride,
-                         uint16_t* dst_uv,
-                         int width) {
+LIBYUV_TARGET_AVX512BW LIBYUV_NOINLINE void HalfRow_16_AVX512BW(
+    const uint16_t* src_uv,
+    ptrdiff_t src_uv_stride,
+    uint16_t* dst_uv,
+    int width) {
   const uint16_t* src_uv1 = src_uv + src_uv_stride;
   uintptr_t temp;
   asm volatile(
@@ -12958,8 +12958,9 @@ void CopyRow_AVX(const uint8_t* src, uint8_t* dst, int width) {
 #endif  // HAS_COPYROW_AVX
 
 #ifdef HAS_COPYROW_AVX512BW
-LIBYUV_TARGET_AVX512BW
-void CopyRow_AVX512BW(const uint8_t* src, uint8_t* dst, int width) {
+LIBYUV_TARGET_AVX512BW LIBYUV_NOINLINE void CopyRow_AVX512BW(const uint8_t* src,
+                                                             uint8_t* dst,
+                                                             int width) {
   uintptr_t temp;
   uintptr_t head;
   asm volatile(
@@ -16515,6 +16516,11 @@ void InterpolateRow_AVX2(uint8_t* dst_ptr,
                          ptrdiff_t src_stride,
                          int width,
                          int source_y_fraction) {
+  if (source_y_fraction > 128) {
+    src_ptr += src_stride;
+    src_stride = -src_stride;
+    source_y_fraction = 256 - source_y_fraction;
+  }
   asm volatile(
       "sub         %1,%0                         \n"
       "cmp         $0x0,%3                       \n"
@@ -16522,33 +16528,29 @@ void InterpolateRow_AVX2(uint8_t* dst_ptr,
       "cmp         $0x80,%3                      \n"
       "je          50f                           \n"
 
-      "vmovd       %3,%%xmm0                     \n"
-      "neg         %3                            \n"
+      // source_y_fraction is in [1, 127]. Pack signed (-y1, +y1) pairs:
+      // (y1 << 8) | (-y1 & 0xff) == y1 * 255 + 256.
+      "imul        $0xff,%3,%3                   \n"
       "add         $0x100,%3                     \n"
       "vmovd       %3,%%xmm5                     \n"
-      "vpunpcklbw  %%xmm0,%%xmm5,%%xmm5          \n"
-      "vpunpcklwd  %%xmm5,%%xmm5,%%xmm5          \n"
-      "vbroadcastss %%xmm5,%%ymm5                \n"
-      "vpcmpeqb    %%ymm4,%%ymm4,%%ymm4          \n"
-      "vpabsb      %%ymm4,%%ymm4                 \n"
-      "vpsllw      $7,%%ymm4,%%ymm4              \n"
+      "vpbroadcastw %%xmm5,%%ymm5                \n"
+      "vpcmpeqw    %%ymm4,%%ymm4,%%ymm4          \n"
+      "vpsrlw      $15,%%ymm4,%%ymm4             \n"
+      "vpsllw      $7,%%ymm4,%%ymm4              \n"  // 0x0080
 
-      // General purpose row blend.
+      // General purpose row blend: s0 + (((s1 - s0) * y1 + 128) >> 8).
       LABELALIGN
       "1:          \n"
       "vmovdqu     (%1),%%ymm0                   \n"
       "vmovdqu     0x00(%1,%4,1),%%ymm2          \n"
       "vpunpckhbw  %%ymm2,%%ymm0,%%ymm1          \n"
-      "vpunpcklbw  %%ymm2,%%ymm0,%%ymm0          \n"
-      "vpsubb      %%ymm4,%%ymm1,%%ymm1          \n"
-      "vpsubb      %%ymm4,%%ymm0,%%ymm0          \n"
-      "vpmaddubsw  %%ymm1,%%ymm5,%%ymm1          \n"
-      "vpmaddubsw  %%ymm0,%%ymm5,%%ymm0          \n"
-      "vpaddw      %%ymm4,%%ymm1,%%ymm1          \n"
-      "vpaddw      %%ymm4,%%ymm0,%%ymm0          \n"
-      "vpsrlw      $0x8,%%ymm1,%%ymm1            \n"
-      "vpsrlw      $0x8,%%ymm0,%%ymm0            \n"
-      "vpackuswb   %%ymm1,%%ymm0,%%ymm0          \n"
+      "vpunpcklbw  %%ymm2,%%ymm0,%%ymm2          \n"
+      "vpmaddubsw  %%ymm5,%%ymm1,%%ymm1          \n"
+      "vpmaddubsw  %%ymm5,%%ymm2,%%ymm2          \n"
+      "vpmulhrsw   %%ymm4,%%ymm1,%%ymm1          \n"
+      "vpmulhrsw   %%ymm4,%%ymm2,%%ymm2          \n"
+      "vpacksswb   %%ymm1,%%ymm2,%%ymm1          \n"
+      "vpaddb      %%ymm0,%%ymm1,%%ymm0          \n"
       "vmovdqu     %%ymm0,0x00(%1,%0,1)          \n"
       "lea         0x20(%1),%1                   \n"
       "sub         $0x20,%2                      \n"
@@ -16594,39 +16596,43 @@ void InterpolateRow_AVX512BW(uint8_t* dst_ptr,
                              ptrdiff_t src_stride,
                              int width,
                              int source_y_fraction) {
+  if (source_y_fraction == 0) {
+    CopyRow_AVX512BW(src_ptr, dst_ptr, width);
+    return;
+  }
+  if (source_y_fraction == 128) {
+    HalfRow_AVX512BW(src_ptr, src_stride, dst_ptr, width);
+    return;
+  }
+  if (source_y_fraction > 128) {
+    src_ptr += src_stride;
+    src_stride = -src_stride;
+    source_y_fraction = 256 - source_y_fraction;
+  }
+  // source_y_fraction is in [1, 127]. Pack signed (-y1, +y1) pairs.
+  int weights = (source_y_fraction << 8) + (256 - source_y_fraction);
   asm volatile(
       "sub         %1,%0                         \n"
-      "cmp         $0x0,%3                       \n"
-      "je          100f                          \n"
-      "cmp         $0x80,%3                      \n"
-      "je          50f                           \n"
-
-      "imul        $0xff,%3,%3                   \n"
-      "add         $0x100,%3                     \n"
       "vpbroadcastw %3,%%zmm5                    \n"
-      "vpternlogd  $0xff,%%zmm4,%%zmm4,%%zmm4    \n"
-      "vpabsb      %%zmm4,%%zmm4                 \n"
-      "vpsllw      $7,%%zmm4,%%zmm4              \n"
+      "mov         $0x80,%3                      \n"
+      "vpbroadcastw %3,%%zmm4                    \n"  // 0x0080
 
       "sub         $0x40,%2                      \n"
       "jl          2f                            \n"
 
-      // General purpose row blend.
+      // General purpose row blend: s0 + (((s1 - s0) * y1 + 128) >> 8).
       LABELALIGN
       "1:          \n"
       "vmovdqu64   (%1),%%zmm0                   \n"
       "vmovdqu64   0x00(%1,%4,1),%%zmm2          \n"
       "vpunpckhbw  %%zmm2,%%zmm0,%%zmm1          \n"
-      "vpunpcklbw  %%zmm2,%%zmm0,%%zmm0          \n"
-      "vpsubb      %%zmm4,%%zmm1,%%zmm1          \n"
-      "vpsubb      %%zmm4,%%zmm0,%%zmm0          \n"
-      "vpmaddubsw  %%zmm1,%%zmm5,%%zmm1          \n"
-      "vpmaddubsw  %%zmm0,%%zmm5,%%zmm0          \n"
-      "vpaddw      %%zmm4,%%zmm1,%%zmm1          \n"
-      "vpaddw      %%zmm4,%%zmm0,%%zmm0          \n"
-      "vpsrlw      $0x8,%%zmm1,%%zmm1            \n"
-      "vpsrlw      $0x8,%%zmm0,%%zmm0            \n"
-      "vpackuswb   %%zmm1,%%zmm0,%%zmm0          \n"
+      "vpunpcklbw  %%zmm2,%%zmm0,%%zmm2          \n"
+      "vpmaddubsw  %%zmm5,%%zmm1,%%zmm1          \n"
+      "vpmaddubsw  %%zmm5,%%zmm2,%%zmm2          \n"
+      "vpmulhrsw   %%zmm4,%%zmm1,%%zmm1          \n"
+      "vpmulhrsw   %%zmm4,%%zmm2,%%zmm2          \n"
+      "vpacksswb   %%zmm1,%%zmm2,%%zmm1          \n"
+      "vpaddb      %%zmm0,%%zmm1,%%zmm0          \n"
       "vmovdqu64   %%zmm0,0x00(%1,%0,1)          \n"
       "lea         0x40(%1),%1                   \n"
       "sub         $0x40,%2                      \n"
@@ -16641,74 +16647,22 @@ void InterpolateRow_AVX512BW(uint8_t* dst_ptr,
       "vmovdqu8    (%1),%%zmm0%{%%k1%}%{z%}      \n"
       "vmovdqu8    0x00(%1,%4,1),%%zmm2%{%%k1%}%{z%}\n"
       "vpunpckhbw  %%zmm2,%%zmm0,%%zmm1          \n"
-      "vpunpcklbw  %%zmm2,%%zmm0,%%zmm0          \n"
-      "vpsubb      %%zmm4,%%zmm1,%%zmm1          \n"
-      "vpsubb      %%zmm4,%%zmm0,%%zmm0          \n"
-      "vpmaddubsw  %%zmm1,%%zmm5,%%zmm1          \n"
-      "vpmaddubsw  %%zmm0,%%zmm5,%%zmm0          \n"
-      "vpaddw      %%zmm4,%%zmm1,%%zmm1          \n"
-      "vpaddw      %%zmm4,%%zmm0,%%zmm0          \n"
-      "vpsrlw      $0x8,%%zmm1,%%zmm1            \n"
-      "vpsrlw      $0x8,%%zmm0,%%zmm0            \n"
-      "vpackuswb   %%zmm1,%%zmm0,%%zmm0          \n"
-      "vmovdqu8    %%zmm0,0x00(%1,%0,1)%{%%k1%}  \n"
-      "jmp         99f                           \n"
-
-      // Blend 50 / 50.
-      LABELALIGN
-      "50:         \n"
-      "sub         $0x40,%2                      \n"
-      "jl          52f                           \n"
-      LABELALIGN
-      "51:         \n"
-      "vmovdqu64   (%1),%%zmm0                   \n"
-      "vpavgb      0x00(%1,%4,1),%%zmm0,%%zmm0   \n"
-      "vmovdqu64   %%zmm0,0x00(%1,%0,1)          \n"
-      "lea         0x40(%1),%1                   \n"
-      "sub         $0x40,%2                      \n"
-      "jge         51b                           \n"
-
-      "52:         \n"
-      "add         $0x40,%2                      \n"
-      "jle         99f                           \n"
-      "mov         $-1,%q3                       \n"
-      "bzhi        %q2,%q3,%q3                   \n"
-      "kmovq       %q3,%%k1                      \n"
-      "vmovdqu8    (%1),%%zmm0%{%%k1%}%{z%}      \n"
-      "vmovdqu8    0x00(%1,%4,1),%%zmm2%{%%k1%}%{z%}\n"
-      "vpavgb      %%zmm2,%%zmm0,%%zmm0          \n"
-      "vmovdqu8    %%zmm0,0x00(%1,%0,1)%{%%k1%}  \n"
-      "jmp         99f                           \n"
-
-      // Blend 100 / 0 - Copy row unchanged.
-      LABELALIGN
-      "100:        \n"
-      "sub         $0x40,%2                      \n"
-      "jl          102f                          \n"
-      LABELALIGN
-      "101:        \n"
-      "vmovdqu64   (%1),%%zmm0                   \n"
-      "vmovdqu64   %%zmm0,0x00(%1,%0,1)          \n"
-      "lea         0x40(%1),%1                   \n"
-      "sub         $0x40,%2                      \n"
-      "jge         101b                          \n"
-
-      "102:        \n"
-      "add         $0x40,%2                      \n"
-      "jle         99f                           \n"
-      "mov         $-1,%q3                       \n"
-      "bzhi        %q2,%q3,%q3                   \n"
-      "kmovq       %q3,%%k1                      \n"
-      "vmovdqu8    (%1),%%zmm0%{%%k1%}%{z%}      \n"
+      "vpunpcklbw  %%zmm2,%%zmm0,%%zmm2          \n"
+      "vpmaddubsw  %%zmm5,%%zmm1,%%zmm1          \n"
+      "vpmaddubsw  %%zmm5,%%zmm2,%%zmm2          \n"
+      "vpmulhrsw   %%zmm4,%%zmm1,%%zmm1          \n"
+      "vpmulhrsw   %%zmm4,%%zmm2,%%zmm2          \n"
+      "vpacksswb   %%zmm1,%%zmm2,%%zmm1          \n"
+      "vpaddb      %%zmm0,%%zmm1,%%zmm0          \n"
       "vmovdqu8    %%zmm0,0x00(%1,%0,1)%{%%k1%}  \n"
 
       "99:         \n"
       "vzeroupper  \n"
-      : "+r"(dst_ptr),           // %0
-        "+r"(src_ptr),           // %1
-        "+r"(width),             // %2
-        "+r"(source_y_fraction)  // %3
-      : "r"(src_stride)          // %4
+      : "+r"(dst_ptr),   // %0
+        "+r"(src_ptr),   // %1
+        "+r"(width),     // %2
+        "+r"(weights)    // %3
+      : "r"(src_stride)  // %4
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "k1");
 }
 #endif  // HAS_INTERPOLATEROW_AVX512BW
@@ -16739,12 +16693,10 @@ void InterpolateRow_16_AVX2(uint16_t* dst_ptr,
 
       LABELALIGN
       "1:          \n"
-      "vmovdqu     (%1),%%ymm0                   \n"
-      "vmovdqu     (%1,%4,2),%%ymm1              \n"
+      "vpxor       (%1),%%ymm4,%%ymm0            \n"
+      "vpxor       (%1,%4,2),%%ymm4,%%ymm1       \n"
       "vpunpckhwd  %%ymm1,%%ymm0,%%ymm2          \n"
       "vpunpcklwd  %%ymm1,%%ymm0,%%ymm0          \n"
-      "vpsubw      %%ymm4,%%ymm2,%%ymm2          \n"
-      "vpsubw      %%ymm4,%%ymm0,%%ymm0          \n"
       "vpmaddwd    %%ymm5,%%ymm2,%%ymm2          \n"
       "vpmaddwd    %%ymm5,%%ymm0,%%ymm0          \n"
       "vpaddd      %%ymm3,%%ymm2,%%ymm2          \n"
@@ -20760,6 +20712,14 @@ void OMITFP InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
                                        ptrdiff_t src_stride,
                                        int width,
                                        int source_y_fraction) {
+  if (source_y_fraction == 0) {
+    CopyRow_16_AVX512BW(src_ptr, dst_ptr, width);
+    return;
+  }
+  if (source_y_fraction == 128) {
+    HalfRow_16_AVX512BW(src_ptr, src_stride, dst_ptr, width);
+    return;
+  }
   int y1_fraction = source_y_fraction;
   int y0_fraction = 256 - y1_fraction;
   const uint16_t* src_ptr1 = src_ptr + src_stride;
@@ -20767,11 +20727,6 @@ void OMITFP InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
   uintptr_t temp1;
   uintptr_t temp2;
   asm volatile(
-      "cmpl        $0x0,%[y1]                    \n"
-      "je          10f                           \n"
-      "cmpl        $0x80,%[y1]                   \n"
-      "je          20f                           \n"
-
       "vpbroadcastd %[y_frac],%%zmm16            \n"
       "vpternlogd  $0xff,%%zmm17,%%zmm17,%%zmm17 \n"
       "vpsllw      $15,%%zmm17,%%zmm17           \n"  // 0x8000
@@ -20783,20 +20738,16 @@ void OMITFP InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
       // 64-pixel general blend loop (2x unrolled, 128B/iter).
       LABELALIGN
       "1:                                        \n"
-      "vmovdqu16   (%[src]),%%zmm0               \n"
-      "vmovdqu16   (%[src1]),%%zmm1              \n"
-      "vmovdqu16   0x40(%[src]),%%zmm3           \n"
-      "vmovdqu16   0x40(%[src1]),%%zmm4          \n"
+      "vpxord      (%[src]),%%zmm17,%%zmm0       \n"
+      "vpxord      (%[src1]),%%zmm17,%%zmm1      \n"
+      "vpxord      0x40(%[src]),%%zmm17,%%zmm3   \n"
+      "vpxord      0x40(%[src1]),%%zmm17,%%zmm4  \n"
       "lea         0x80(%[src]),%[src]           \n"
       "lea         0x80(%[src1]),%[src1]         \n"
       "vpunpcklwd  %%zmm1,%%zmm0,%%zmm2          \n"
       "vpunpckhwd  %%zmm1,%%zmm0,%%zmm0          \n"
       "vpunpcklwd  %%zmm4,%%zmm3,%%zmm5          \n"
       "vpunpckhwd  %%zmm4,%%zmm3,%%zmm3          \n"
-      "vpsubw      %%zmm17,%%zmm2,%%zmm2         \n"
-      "vpsubw      %%zmm17,%%zmm0,%%zmm0         \n"
-      "vpsubw      %%zmm17,%%zmm5,%%zmm5         \n"
-      "vpsubw      %%zmm17,%%zmm3,%%zmm3         \n"
       "vpmaddwd    %%zmm16,%%zmm2,%%zmm2         \n"
       "vpmaddwd    %%zmm16,%%zmm0,%%zmm0         \n"
       "vpmaddwd    %%zmm16,%%zmm5,%%zmm5         \n"
@@ -20822,14 +20773,12 @@ void OMITFP InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
       "jle         99f                           \n"
       "cmp         $0x20,%[width]                \n"
       "jl          3f                            \n"
-      "vmovdqu16   (%[src]),%%zmm0               \n"
-      "vmovdqu16   (%[src1]),%%zmm1              \n"
+      "vpxord      (%[src]),%%zmm17,%%zmm0       \n"
+      "vpxord      (%[src1]),%%zmm17,%%zmm1      \n"
       "lea         0x40(%[src]),%[src]           \n"
       "lea         0x40(%[src1]),%[src1]         \n"
       "vpunpcklwd  %%zmm1,%%zmm0,%%zmm2          \n"
       "vpunpckhwd  %%zmm1,%%zmm0,%%zmm0          \n"
-      "vpsubw      %%zmm17,%%zmm2,%%zmm2         \n"
-      "vpsubw      %%zmm17,%%zmm0,%%zmm0         \n"
       "vpmaddwd    %%zmm16,%%zmm2,%%zmm2         \n"
       "vpmaddwd    %%zmm16,%%zmm0,%%zmm0         \n"
       "vpaddd      %%zmm18,%%zmm2,%%zmm2         \n"
@@ -20860,85 +20809,14 @@ void OMITFP InterpolateRow_16_AVX512BW(uint16_t* dst_ptr,
       "vpsrad      $8,%%zmm0,%%zmm0              \n"
       "vpackusdw   %%zmm0,%%zmm2,%%zmm0          \n"
       "vmovdqu16   %%zmm0,(%[dst])%{%%k1%}       \n"
-      "jmp         99f                           \n"
-
-      // y1 == 0 fast copy path (64 uint16_t = 128B per iter).
-      "10:                                       \n"
-      "sub         $0x40,%[width]                \n"
-      "jl          12f                           \n" LABELALIGN
-      "11:                                       \n"
-      "vmovdqu16   (%[src]),%%zmm0               \n"
-      "vmovdqu16   0x40(%[src]),%%zmm1           \n"
-      "lea         0x80(%[src]),%[src]           \n"
-      "vmovdqu16   %%zmm0,(%[dst])               \n"
-      "vmovdqu16   %%zmm1,0x40(%[dst])           \n"
-      "lea         0x80(%[dst]),%[dst]           \n"
-      "sub         $0x40,%[width]                \n"
-      "jge         11b                           \n"
-      "12:                                       \n"
-      "add         $0x40,%[width]                \n"
-      "jle         99f                           \n"
-      "cmp         $0x20,%[width]                \n"
-      "jl          13f                           \n"
-      "vmovdqu16   (%[src]),%%zmm0               \n"
-      "lea         0x40(%[src]),%[src]           \n"
-      "vmovdqu16   %%zmm0,(%[dst])               \n"
-      "lea         0x40(%[dst]),%[dst]           \n"
-      "sub         $0x20,%[width]                \n"
-      "jle         99f                           \n"
-      "13:                                       \n"
-      "mov         $-1,%[temp1]                  \n"
-      "bzhi        %q[width],%[temp1],%[temp2]   \n"
-      "kmovd       %k[temp2],%%k1                \n"
-      "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}  \n"
-      "vmovdqu16   %%zmm0,(%[dst])%{%%k1%}       \n"
-      "jmp         99f                           \n"
-
-      // y1 == 128 fast 50/50 average path (64 uint16_t = 128B per iter).
-      "20:                                       \n"
-      "sub         $0x40,%[width]                \n"
-      "jl          22f                           \n" LABELALIGN
-      "21:                                       \n"
-      "vmovdqu16   (%[src]),%%zmm0               \n"
-      "vmovdqu16   0x40(%[src]),%%zmm1           \n"
-      "vpavgw      (%[src1]),%%zmm0,%%zmm0       \n"
-      "vpavgw      0x40(%[src1]),%%zmm1,%%zmm1   \n"
-      "lea         0x80(%[src]),%[src]           \n"
-      "lea         0x80(%[src1]),%[src1]         \n"
-      "vmovdqu16   %%zmm0,(%[dst])               \n"
-      "vmovdqu16   %%zmm1,0x40(%[dst])           \n"
-      "lea         0x80(%[dst]),%[dst]           \n"
-      "sub         $0x40,%[width]                \n"
-      "jge         21b                           \n"
-      "22:                                       \n"
-      "add         $0x40,%[width]                \n"
-      "jle         99f                           \n"
-      "cmp         $0x20,%[width]                \n"
-      "jl          23f                           \n"
-      "vmovdqu16   (%[src]),%%zmm0               \n"
-      "vpavgw      (%[src1]),%%zmm0,%%zmm0       \n"
-      "lea         0x40(%[src]),%[src]           \n"
-      "lea         0x40(%[src1]),%[src1]         \n"
-      "vmovdqu16   %%zmm0,(%[dst])               \n"
-      "lea         0x40(%[dst]),%[dst]           \n"
-      "sub         $0x20,%[width]                \n"
-      "jle         99f                           \n"
-      "23:                                       \n"
-      "mov         $-1,%[temp1]                  \n"
-      "bzhi        %q[width],%[temp1],%[temp2]   \n"
-      "kmovd       %k[temp2],%%k1                \n"
-      "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}  \n"
-      "vmovdqu16   (%[src1]),%%zmm1%{%%k1%}%{z%} \n"
-      "vpavgw      %%zmm1,%%zmm0,%%zmm0          \n"
-      "vmovdqu16   %%zmm0,(%[dst])%{%%k1%}       \n"
 
       "99:                                       \n"
       "vzeroupper                                \n"
       : [dst] "+r"(dst_ptr), [src] "+r"(src_ptr), [src1] "+r"(src_ptr1),
         [width] "+r"(width), [temp1] "=&r"(temp1), [temp2] "=&r"(temp2)
-      : [y1] "r"(y1_fraction), [y_frac] "r"(y_fractions)
-      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5",
-        "xmm16", "xmm17", "xmm18", "k1");
+      : [y_frac] "r"(y_fractions)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm16",
+        "xmm17", "xmm18", "k1");
 }
 #endif  // HAS_INTERPOLATEROW_16_AVX512BW
 

@@ -108,12 +108,84 @@ void ScaleFilterCols_16_RVV(uint16_t* dst_ptr,
                             int dst_width,
                             int x,
                             int dx) {
+  if (dst_width <= 0) {
+    return;
+  }
   int64_t x_last = (int64_t)x + (int64_t)(dst_width - 1) * (int64_t)dx;
   if (x < 0 || x_last < 0 || x_last > 0x7fff0000LL) {
     ScaleFilterCols_16_C(dst_ptr, src_ptr, dst_width, x, dx);
     return;
   }
-  int vl, vl_dx;
+  if (dx > 0 && dx <= 0x20000) {
+    int max_valid_end = (int)(x_last >> 16) + 2;
+    size_t vl, base, load_n;
+    const uint16_t* src_base;
+    int vl_dx;
+    asm volatile(
+        "vsetvli        %[vl], %[w], e32, m4, ta, ma      \n"
+        "vmv.v.x        v0, %[x]                          \n"
+        "vid.v          v4                                \n"
+        "vmacc.vx       v0, %[dx], v4                     \n"
+
+        "1:                                               \n"
+        "srli           %[base], %[x], 16                 \n"
+        "sub            %[load_n], %[max_end], %[base]    \n"
+        "slli           %[src_base], %[vl], 1             \n"
+        "blt            %[load_n], %[src_base], 2f        \n"
+        "mv             %[load_n], %[src_base]            \n"
+        "2:                                               \n"
+        "slli           %[src_base], %[base], 1           \n"
+        "add            %[src_base], %[src_ptr], %[src_base]\n"
+        "vsrl.vi        v4, v0, 16                        \n"
+        "vsub.vx        v4, v4, %[base]                   \n"
+        "vand.vx        v8, v0, %[c_ffff]                 \n"
+        "mul            %[vl_dx], %[vl], %[dx]            \n"
+        "vadd.vx        v0, v0, %[vl_dx]                  \n"
+        "add            %[x], %[x], %[vl_dx]              \n"
+        "vsetvli        zero, %[vl], e16, m2, ta, ma      \n"
+        "vnsrl.wi       v20, v4, 0                        \n"
+        "vsetvli        zero, %[load_n], e16, m4, ta, ma  \n"
+        "vle16.v        v12, (%[src_base])                \n"
+        "vsetvli        zero, %[vl], e16, m4, ta, ma      \n"
+        "vrgather.vv    v16, v12, v20                     \n"
+        "vadd.vi        v20, v20, 1                       \n"
+        "vrgather.vv    v24, v12, v20                     \n"
+        "vsetvli        zero, %[vl], e16, m2, ta, ma      \n"
+        "vwsubu.vv      v20, v24, v16                     \n"
+        "vsetvli        zero, %[vl], e32, m4, ta, ma      \n"
+        "vzext.vf2      v12, v16                          \n"
+        "vsll.vi        v12, v12, 16                      \n"
+        "vadd.vx        v12, v12, %[c_8000]               \n"
+        "vmacc.vv       v12, v20, v8                      \n"
+        "vsetvli        zero, %[vl], e16, m2, ta, ma      \n"
+        "vnsrl.wi       v16, v12, 16                      \n"
+        "vse16.v        v16, (%[dst_ptr])                 \n"
+        "sub            %[w], %[w], %[vl]                 \n"
+        "slli           %[vl_dx], %[vl], 1                \n"
+        "add            %[dst_ptr], %[dst_ptr], %[vl_dx]  \n"
+        "vsetvli        %[vl], %[w], e32, m4, ta, ma      \n"
+        "bgtz           %[w], 1b                          \n"
+        : [w] "+r"(dst_width),           // %[w]
+          [dst_ptr] "+r"(dst_ptr),       // %[dst_ptr]
+          [x] "+r"(x),                   // %[x]
+          [vl] "=&r"(vl),                // %[vl]
+          [vl_dx] "=&r"(vl_dx),          // %[vl_dx]
+          [base] "=&r"(base),            // %[base]
+          [load_n] "=&r"(load_n),        // %[load_n]
+          [src_base] "=&r"(src_base)     // %[src_base]
+        : [src_ptr] "r"(src_ptr),        // %[src_ptr]
+          [dx] "r"(dx),                  // %[dx]
+          [max_end] "r"(max_valid_end),  // %[max_end]
+          [c_ffff] "r"(0xffff),          // %[c_ffff]
+          [c_8000] "r"(0x8000)           // %[c_8000]
+        : RVV_VL_CLOBBER "vtype", "memory", "v0", "v1", "v2", "v3", "v4", "v5",
+          "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15",
+          "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",
+          "v26", "v27");
+    return;
+  }
+  size_t vl;
+  int vl_dx;
   asm volatile(
       "vsetvli        %[vl], %[w], e32, m4, ta, ma   \n"
       "vmv.v.x        v0, %[x]                       \n"
@@ -151,9 +223,9 @@ void ScaleFilterCols_16_RVV(uint16_t* dst_ptr,
         [dx] "r"(dx),             // %[dx]
         [c_ffff] "r"(0xffff),     // %[c_ffff]
         [c_8000] "r"(0x8000)      // %[c_8000]
-      : RVV_VL_CLOBBER "memory", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
-        "v8", "v9", "v10", "v11", "v16", "v17", "v18", "v19", "v20", "v21",
-        "v22", "v23", "v24", "v25", "v26", "v27");
+      : RVV_VL_CLOBBER "vtype", "memory", "v0", "v1", "v2", "v3", "v4", "v5",
+        "v6", "v7", "v8", "v9", "v10", "v11", "v16", "v17", "v18", "v19", "v20",
+        "v21", "v22", "v23", "v24", "v25", "v26", "v27");
 }
 #endif
 
@@ -4355,6 +4427,353 @@ void ScaleUVRowDown4Box_16_RVV(const uint16_t* src_uv,
       : RVV_VL_CLOBBER "memory", "v0", "v8", "v9", "v10", "v11", "v12", "v13",
         "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 #endif
+}
+#endif
+
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_RVV
+void ScaleUVRowDownEvenBox_16_RVV(const uint16_t* src_uv,
+                                  ptrdiff_t src_stride,
+                                  int src_stepx,
+                                  uint16_t* dst_uv,
+                                  int dst_width) {
+  if (dst_width <= 0) {
+    return;
+  }
+  // Require 4-byte alignment for vlse32.v loads of {U, V} uint16_t pairs.
+  if (((uintptr_t)src_uv & 3) || (src_stride & 1)) {
+    ScaleUVRowDownEvenBox_16_C(src_uv, src_stride, src_stepx, dst_uv,
+                               dst_width);
+    return;
+  }
+  const uint16_t* s1 = src_uv + src_stride;
+  ptrdiff_t step_bytes = (ptrdiff_t)src_stepx * 4;
+  size_t vl, vl2;
+  ptrdiff_t p;
+  asm volatile(
+      "csrwi       vxrm, 0                        \n"
+
+      "1:                                         \n"
+      "vsetvli     %[vl], %[w], e32, m2, ta, ma   \n"
+      "vlse32.v    v8, (%[s0]), %[step]           \n"
+      "addi        %[p], %[s0], 4                 \n"
+      "vlse32.v    v10, (%[p]), %[step]           \n"
+      "vlse32.v    v12, (%[s1]), %[step]          \n"
+      "addi        %[p], %[s1], 4                 \n"
+      "vlse32.v    v14, (%[p]), %[step]           \n"
+      "slli        %[vl2], %[vl], 1               \n"
+      "vsetvli     zero, %[vl2], e16, m2, ta, ma  \n"
+      "vwaddu.vv   v16, v8, v10                   \n"
+      "vwaddu.vv   v20, v12, v14                  \n"
+      "vsetvli     zero, zero, e32, m4, ta, ma    \n"
+      "vadd.vv     v16, v16, v20                  \n"
+      "vsetvli     zero, zero, e16, m2, ta, ma    \n"
+      "vnclipu.wi  v8, v16, 2                     \n"
+      "vse16.v     v8, (%[dst])                   \n"
+      "sub         %[w], %[w], %[vl]              \n"
+      "slli        %[vl2], %[vl], 2               \n"
+      "add         %[dst], %[dst], %[vl2]         \n"
+      "mul         %[p], %[vl], %[step]           \n"
+      "add         %[s0], %[s0], %[p]             \n"
+      "add         %[s1], %[s1], %[p]             \n"
+      "bgtz        %[w], 1b                       \n"
+      : [w] "+r"(dst_width),    // %[w]
+        [s0] "+r"(src_uv),      // %[s0]
+        [s1] "+r"(s1),          // %[s1]
+        [dst] "+r"(dst_uv),     // %[dst]
+        [vl] "=&r"(vl),         // %[vl]
+        [vl2] "=&r"(vl2),       // %[vl2]
+        [p] "=&r"(p)            // %[p]
+      : [step] "r"(step_bytes)  // %[step]
+      : RVV_VL_CLOBBER "vtype", "memory", "v8", "v9", "v10", "v11", "v12",
+        "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
+        "v23");
+}
+#endif
+
+#ifdef HAS_SCALEROWDOWN4BILINEAR_RVV
+void ScaleRowDown4Bilinear_RVV(const uint8_t* src_ptr,
+                               ptrdiff_t src_stride,
+                               uint8_t* dst_ptr,
+                               int dst_width) {
+  if (dst_width <= 0) {
+    return;
+  }
+  const uint8_t* s1 = src_ptr + src_stride;
+  size_t vl, vl2, vl4;
+  asm volatile(
+      "csrwi       vxrm, 0                        \n"
+
+      "1:                                         \n"
+      "vsetvli     %[vl], %[w], e8, m2, ta, ma    \n"
+      "slli        %[vl4], %[vl], 2               \n"
+      "vsetvli     zero, %[vl4], e8, m8, ta, ma   \n"
+      "vle8.v      v8, (%[s0])                    \n"
+      "vle8.v      v16, (%[s1])                   \n"
+      "vaaddu.vv   v8, v8, v16                    \n"
+      "slli        %[vl2], %[vl], 1               \n"
+      "vsetvli     zero, %[vl2], e8, m4, ta, ma   \n"
+      "vnsrl.wi    v16, v8, 0                     \n"
+      "vnsrl.wi    v20, v8, 8                     \n"
+      "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
+      "vnsrl.wi    v8, v20, 0                     \n"
+      "vnsrl.wi    v10, v16, 8                    \n"
+      "vaaddu.vv   v8, v8, v10                    \n"
+      "vse8.v      v8, (%[dst])                   \n"
+      "add         %[s0], %[s0], %[vl4]           \n"
+      "add         %[s1], %[s1], %[vl4]           \n"
+      "add         %[dst], %[dst], %[vl]          \n"
+      "sub         %[w], %[w], %[vl]              \n"
+      "bgtz        %[w], 1b                       \n"
+      : [w] "+r"(dst_width),  // %[w]
+        [s0] "+r"(src_ptr),   // %[s0]
+        [s1] "+r"(s1),        // %[s1]
+        [dst] "+r"(dst_ptr),  // %[dst]
+        [vl] "=&r"(vl),       // %[vl]
+        [vl2] "=&r"(vl2),     // %[vl2]
+        [vl4] "=&r"(vl4)      // %[vl4]
+      :
+      : RVV_VL_CLOBBER "vtype", "memory", "v8", "v9", "v10", "v11", "v12",
+        "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
+        "v23");
+}
+#endif
+
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_RVV
+void ScaleRowDown4Bilinear_16_RVV(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width) {
+  if (dst_width <= 0) {
+    return;
+  }
+  const uint16_t* s1 = src_ptr + src_stride;
+  size_t vl, vl2, vl4;
+  asm volatile(
+      "csrwi       vxrm, 0                        \n"
+
+      "1:                                         \n"
+      "vsetvli     %[vl], %[w], e16, m2, ta, ma   \n"
+      "slli        %[vl4], %[vl], 2               \n"
+      "vsetvli     zero, %[vl4], e16, m8, ta, ma  \n"
+      "vle16.v     v8, (%[s0])                    \n"
+      "vle16.v     v16, (%[s1])                   \n"
+      "vaaddu.vv   v8, v8, v16                    \n"
+      "slli        %[vl2], %[vl], 1               \n"
+      "vsetvli     zero, %[vl2], e16, m4, ta, ma  \n"
+      "vnsrl.wi    v16, v8, 0                     \n"
+      "vnsrl.wi    v20, v8, 16                    \n"
+      "vsetvli     zero, %[vl], e16, m2, ta, ma   \n"
+      "vnsrl.wi    v8, v20, 0                     \n"
+      "vnsrl.wi    v10, v16, 16                   \n"
+      "vaaddu.vv   v8, v8, v10                    \n"
+      "vse16.v     v8, (%[dst])                   \n"
+      "slli        %[vl4], %[vl], 3               \n"
+      "add         %[s0], %[s0], %[vl4]           \n"
+      "add         %[s1], %[s1], %[vl4]           \n"
+      "add         %[dst], %[dst], %[vl2]         \n"
+      "sub         %[w], %[w], %[vl]              \n"
+      "bgtz        %[w], 1b                       \n"
+      : [w] "+r"(dst_width),  // %[w]
+        [s0] "+r"(src_ptr),   // %[s0]
+        [s1] "+r"(s1),        // %[s1]
+        [dst] "+r"(dst_ptr),  // %[dst]
+        [vl] "=&r"(vl),       // %[vl]
+        [vl2] "=&r"(vl2),     // %[vl2]
+        [vl4] "=&r"(vl4)      // %[vl4]
+      :
+      : RVV_VL_CLOBBER "vtype", "memory", "v8", "v9", "v10", "v11", "v12",
+        "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
+        "v23");
+}
+#endif
+
+#ifdef HAS_SCALEUVADDCOLS_RVV
+void ScaleUVAddCols_RVV(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_uv,
+                        uint8_t* dst_uv) {
+  if (dst_width <= 0) {
+    return;
+  }
+  int minbw = dx >> 16;
+  if (x < 0 || dx <= 0 || minbw < 1 || boxheight <= 0 ||
+      (int64_t)x + (int64_t)dst_width * (int64_t)dx > 0x7fffffffLL) {
+    ScaleUVAddCols_C(dst_width, boxheight, x, dx, src_uv, dst_uv);
+    return;
+  }
+  uint32_t s0 = 65536u / (uint32_t)(minbw * boxheight);
+  uint32_t s1 = 65536u / (uint32_t)((minbw + 1) * boxheight);
+  size_t vl;
+  int vl_dx, k;
+  const uint16_t* pu;
+  const uint16_t* pv;
+  asm volatile(
+      "vsetvli     %[vl], %[w], e32, m4, ta, ma   \n"
+      "vmv.v.x     v4, %[x]                       \n"
+      "vid.v       v8                             \n"
+      "vmacc.vx    v4, %[dx], v8                  \n"
+
+      "1:                                         \n"
+      "vsrl.vi     v16, v4, 16                    \n"
+      "vadd.vx     v20, v4, %[dx]                 \n"
+      "vsrl.vi     v20, v20, 16                   \n"
+      "vsub.vv     v20, v20, v16                  \n"
+      "vmsgtu.vx   v0, v20, %[w0]                 \n"
+      "mul         %[vl_dx], %[vl], %[dx]         \n"
+      "vadd.vx     v4, v4, %[vl_dx]               \n"
+      "vsll.vi     v16, v16, 2                    \n"
+      "vmv.v.i     v8, 0                          \n"
+      "vmv.v.i     v12, 0                         \n"
+      "mv          %[pu], %[src_u]                \n"
+      "addi        %[pv], %[src_u], 2             \n"
+      "mv          %[k], %[w0]                    \n"
+      "vsetvli     zero, zero, e16, m2, ta, ma    \n"
+      "2:                                         \n"
+      "vluxei32.v  v24, (%[pu]), v16              \n"
+      "vluxei32.v  v26, (%[pv]), v16              \n"
+      "vwaddu.wv   v8, v8, v24                    \n"
+      "vwaddu.wv   v12, v12, v26                  \n"
+      "addi        %[pu], %[pu], 4                \n"
+      "addi        %[pv], %[pv], 4                \n"
+      "addi        %[k], %[k], -1                 \n"
+      "bgtz        %[k], 2b                       \n"
+      "vsetvli     zero, zero, e16, m2, ta, mu    \n"
+      "vluxei32.v  v24, (%[pu]), v16, v0.t        \n"
+      "vluxei32.v  v26, (%[pv]), v16, v0.t        \n"
+      "vwaddu.wv   v8, v8, v24, v0.t              \n"
+      "vwaddu.wv   v12, v12, v26, v0.t            \n"
+      "vsetvli     zero, zero, e32, m4, ta, ma    \n"
+      "vmv.v.x     v20, %[s0]                     \n"
+      "vmerge.vxm  v20, v20, %[s1], v0            \n"
+      "vmul.vv     v8, v8, v20                    \n"
+      "vmul.vv     v12, v12, v20                  \n"
+      "vsetvli     zero, zero, e16, m2, ta, ma    \n"
+      "vnsrl.wi    v24, v8, 16                    \n"
+      "vnsrl.wi    v26, v12, 16                   \n"
+      "vsetvli     zero, zero, e8, m1, ta, ma     \n"
+      "vnsrl.wi    v20, v24, 0                    \n"
+      "vnsrl.wi    v21, v26, 0                    \n"
+      "vwaddu.vv   v24, v20, v21                  \n"
+      "vwmaccu.vx  v24, %[c_255], v21             \n"
+      "sub         %[w], %[w], %[vl]              \n"
+      "slli        %[vl], %[vl], 1                \n"
+      "vsetvli     zero, %[vl], e8, m2, ta, ma    \n"
+      "vse8.v      v24, (%[dst])                  \n"
+      "add         %[dst], %[dst], %[vl]          \n"
+      "vsetvli     %[vl], %[w], e32, m4, ta, ma   \n"
+      "bgtz        %[w], 1b                       \n"
+      : [w] "+r"(dst_width),   // %[w]
+        [dst] "+r"(dst_uv),    // %[dst]
+        [vl] "=&r"(vl),        // %[vl]
+        [vl_dx] "=&r"(vl_dx),  // %[vl_dx]
+        [k] "=&r"(k),          // %[k]
+        [pu] "=&r"(pu),        // %[pu]
+        [pv] "=&r"(pv)         // %[pv]
+      : [src_u] "r"(src_uv),   // %[src_u]
+        [x] "r"(x),            // %[x]
+        [dx] "r"(dx),          // %[dx]
+        [w0] "r"(minbw),       // %[w0]
+        [s0] "r"(s0),          // %[s0]
+        [s1] "r"(s1),          // %[s1]
+        [c_255] "r"(255)       // %[c_255]
+      : RVV_VL_CLOBBER "vtype", "memory", "v0", "v4", "v5", "v6", "v7", "v8",
+        "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18",
+        "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27");
+}
+#endif
+
+#ifdef HAS_SCALEUVADDCOLS_16_RVV
+void ScaleUVAddCols_16_RVV(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint32_t* src_uv,
+                           uint16_t* dst_uv) {
+  if (dst_width <= 0) {
+    return;
+  }
+  int minbw = dx >> 16;
+  if (x < 0 || dx <= 0 || minbw < 1 || boxheight <= 0 ||
+      (int64_t)x + (int64_t)dst_width * (int64_t)dx > 0x7fffffffLL) {
+    ScaleUVAddCols_16_C(dst_width, boxheight, x, dx, src_uv, dst_uv);
+    return;
+  }
+  uint32_t s0 = 65536u / (uint32_t)(minbw * boxheight);
+  uint32_t s1 = 65536u / (uint32_t)((minbw + 1) * boxheight);
+  size_t vl;
+  int vl_dx, k;
+  const uint32_t* pu;
+  const uint32_t* pv;
+  asm volatile(
+      "vsetvli     %[vl], %[w], e32, m4, ta, ma   \n"
+      "vmv.v.x     v4, %[x]                       \n"
+      "vid.v       v8                             \n"
+      "vmacc.vx    v4, %[dx], v8                  \n"
+
+      "1:                                         \n"
+      "vsrl.vi     v16, v4, 16                    \n"
+      "vadd.vx     v20, v4, %[dx]                 \n"
+      "vsrl.vi     v20, v20, 16                   \n"
+      "vsub.vv     v20, v20, v16                  \n"
+      "vmsgtu.vx   v0, v20, %[w0]                 \n"
+      "mul         %[vl_dx], %[vl], %[dx]         \n"
+      "vadd.vx     v4, v4, %[vl_dx]               \n"
+      "vsll.vi     v16, v16, 3                    \n"
+      "vmv.v.i     v8, 0                          \n"
+      "vmv.v.i     v12, 0                         \n"
+      "mv          %[pu], %[src_u]                \n"
+      "addi        %[pv], %[src_u], 4             \n"
+      "mv          %[k], %[w0]                    \n"
+      "2:                                         \n"
+      "vluxei32.v  v24, (%[pu]), v16              \n"
+      "vluxei32.v  v28, (%[pv]), v16              \n"
+      "vadd.vv     v8, v8, v24                    \n"
+      "vadd.vv     v12, v12, v28                  \n"
+      "addi        %[pu], %[pu], 8                \n"
+      "addi        %[pv], %[pv], 8                \n"
+      "addi        %[k], %[k], -1                 \n"
+      "bgtz        %[k], 2b                       \n"
+      "vsetvli     zero, zero, e32, m4, ta, mu    \n"
+      "vluxei32.v  v24, (%[pu]), v16, v0.t        \n"
+      "vluxei32.v  v28, (%[pv]), v16, v0.t        \n"
+      "vadd.vv     v8, v8, v24, v0.t              \n"
+      "vadd.vv     v12, v12, v28, v0.t            \n"
+      "vsetvli     zero, zero, e32, m4, ta, ma    \n"
+      "vmv.v.x     v20, %[s0]                     \n"
+      "vmerge.vxm  v20, v20, %[s1], v0            \n"
+      "vmul.vv     v8, v8, v20                    \n"
+      "vmul.vv     v12, v12, v20                  \n"
+      "vsrl.vi     v8, v8, 16                     \n"
+      "vand.vx     v12, v12, %[c_hi]              \n"
+      "vor.vv      v8, v8, v12                    \n"
+      "sub         %[w], %[w], %[vl]              \n"
+      "slli        %[vl], %[vl], 1                \n"
+      "vsetvli     zero, %[vl], e16, m4, ta, ma   \n"
+      "vse16.v     v8, (%[dst])                   \n"
+      "slli        %[vl], %[vl], 1                \n"
+      "add         %[dst], %[dst], %[vl]          \n"
+      "vsetvli     %[vl], %[w], e32, m4, ta, ma   \n"
+      "bgtz        %[w], 1b                       \n"
+      : [w] "+r"(dst_width),     // %[w]
+        [dst] "+r"(dst_uv),      // %[dst]
+        [vl] "=&r"(vl),          // %[vl]
+        [vl_dx] "=&r"(vl_dx),    // %[vl_dx]
+        [k] "=&r"(k),            // %[k]
+        [pu] "=&r"(pu),          // %[pu]
+        [pv] "=&r"(pv)           // %[pv]
+      : [src_u] "r"(src_uv),     // %[src_u]
+        [x] "r"(x),              // %[x]
+        [dx] "r"(dx),            // %[dx]
+        [w0] "r"(minbw),         // %[w0]
+        [s0] "r"(s0),            // %[s0]
+        [s1] "r"(s1),            // %[s1]
+        [c_hi] "r"(0xffff0000u)  // %[c_hi]
+      : RVV_VL_CLOBBER "vtype", "memory", "v0", "v4", "v5", "v6", "v7", "v8",
+        "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18",
+        "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+        "v29", "v30", "v31");
 }
 #endif
 

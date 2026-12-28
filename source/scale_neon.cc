@@ -2536,8 +2536,9 @@ void ScaleUVRowDownEvenBox_NEON(const uint8_t* src_uv,
       "vld1.32     {d3[1]}, [%1], r12            \n"
       "vaddl.u8    q2, d0, d2                    \n"
       "vaddl.u8    q3, d1, d3                    \n"
-      "vuzp.32     q2, q3                        \n"
-      "vadd.u16    q2, q2, q3                    \n"
+      // Each 16-bit lane is <= 510 (sum <= 1020), so vpadd.i32 cannot carry.
+      "vpadd.i32   d4, d4, d5                    \n"
+      "vpadd.i32   d5, d6, d7                    \n"
       "vrshrn.u16  d0, q2, #2                    \n"
       "subs        %3, %3, #4                    \n"
       "vst1.8      {d0}, [%2]!                   \n"

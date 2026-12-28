@@ -820,6 +820,45 @@ void ScaleRowDown4Box_AVX2(const uint8_t* src_ptr,
 }
 #endif  // HAS_SCALEROWDOWN4_AVX2
 
+#ifdef HAS_SCALEROWDOWN4BILINEAR_AVX2
+void ScaleRowDown4Bilinear_AVX2(const uint8_t* src_ptr,
+                                ptrdiff_t src_stride,
+                                uint8_t* dst_ptr,
+                                int dst_width) {
+  asm volatile(
+      "vpcmpeqd    %%ymm4,%%ymm4,%%ymm4          \n"
+      "vpsrld      $24,%%ymm4,%%ymm4             \n"  // 0x000000ff
+
+      LABELALIGN
+      "1:          \n"
+      "vmovdqu     (%[src]),%%ymm0               \n"
+      "vmovdqu     0x20(%[src]),%%ymm1           \n"
+      "vpavgb      (%[src],%[stride],1),%%ymm0,%%ymm0 \n"
+      "vpavgb      0x20(%[src],%[stride],1),%%ymm1,%%ymm1 \n"
+      "lea         0x40(%[src]),%[src]           \n"
+      "vpsrld      $8,%%ymm0,%%ymm2              \n"
+      "vpsrld      $16,%%ymm0,%%ymm0             \n"
+      "vpavgb      %%ymm2,%%ymm0,%%ymm0          \n"
+      "vpand       %%ymm4,%%ymm0,%%ymm0          \n"
+      "vpsrld      $8,%%ymm1,%%ymm3              \n"
+      "vpsrld      $16,%%ymm1,%%ymm1             \n"
+      "vpavgb      %%ymm3,%%ymm1,%%ymm1          \n"
+      "vpand       %%ymm4,%%ymm1,%%ymm1          \n"
+      "vpackusdw   %%ymm1,%%ymm0,%%ymm0          \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0           \n"
+      "vextracti128 $1,%%ymm0,%%xmm1             \n"
+      "vpackuswb   %%xmm1,%%xmm0,%%xmm0          \n"
+      "vmovdqu     %%xmm0,(%[dst])               \n"
+      "lea         0x10(%[dst]),%[dst]           \n"
+      "sub         $0x10,%[w]                    \n"
+      "jg          1b                            \n"
+      "vzeroupper  \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [stride] "r"(src_stride)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
+}
+#endif  // HAS_SCALEROWDOWN4BILINEAR_AVX2
+
 #ifdef HAS_SCALEROWDOWN4_16_AVX2
 static const uvec8 kShufDown4_16 = {4,   5,   12,  13,  128, 128, 128, 128,
                                     128, 128, 128, 128, 128, 128, 128, 128};
@@ -930,6 +969,49 @@ void ScaleRowDown4Box_16_AVX2(const uint16_t* src_ptr,
         "xmm7");
 }
 #endif  // HAS_SCALEROWDOWN4_16_AVX2
+
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_AVX2
+void ScaleRowDown4Bilinear_16_AVX2(const uint16_t* src_ptr,
+                                   ptrdiff_t src_stride,
+                                   uint16_t* dst_ptr,
+                                   int dst_width) {
+  const uint16_t* src_ptr1 = src_ptr + src_stride;
+  asm volatile(
+      "vpcmpeqd    %%ymm4,%%ymm4,%%ymm4          \n"
+      "vpsrld      $16,%%ymm4,%%ymm4             \n"  // 0x0000ffff
+
+      LABELALIGN
+      "1:          \n"
+      "vmovdqu     (%[src0]),%%ymm0              \n"
+      "vmovdqu     0x20(%[src0]),%%ymm1          \n"
+      "vpavgw      (%[src1]),%%ymm0,%%ymm0       \n"
+      "vpavgw      0x20(%[src1]),%%ymm1,%%ymm1   \n"
+      "lea         0x40(%[src0]),%[src0]         \n"
+      "lea         0x40(%[src1]),%[src1]         \n"
+      "vpsrlq      $16,%%ymm0,%%ymm2             \n"
+      "vpsrlq      $32,%%ymm0,%%ymm0             \n"
+      "vpavgw      %%ymm2,%%ymm0,%%ymm0          \n"
+      "vpshufd     $0x08,%%ymm0,%%ymm0           \n"
+      "vpsrlq      $16,%%ymm1,%%ymm3             \n"
+      "vpsrlq      $32,%%ymm1,%%ymm1             \n"
+      "vpavgw      %%ymm3,%%ymm1,%%ymm1          \n"
+      "vpshufd     $0x08,%%ymm1,%%ymm1           \n"
+      "vpunpcklqdq %%ymm1,%%ymm0,%%ymm0          \n"
+      "vpand       %%ymm4,%%ymm0,%%ymm0          \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0           \n"
+      "vextracti128 $1,%%ymm0,%%xmm1             \n"
+      "vpackusdw   %%xmm1,%%xmm0,%%xmm0          \n"
+      "vmovdqu     %%xmm0,(%[dst])               \n"
+      "lea         0x10(%[dst]),%[dst]           \n"
+      "sub         $0x8,%[w]                     \n"
+      "jg          1b                            \n"
+      "vzeroupper  \n"
+      : [src0] "+r"(src_ptr), [src1] "+r"(src_ptr1), [dst] "+r"(dst_ptr),
+        [w] "+r"(dst_width)
+      :
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
+}
+#endif  // HAS_SCALEROWDOWN4BILINEAR_16_AVX2
 
 #ifdef HAS_SCALEROWDOWN34_AVX2
 void ScaleRowDown34_AVX2(const uint8_t* src_ptr,
@@ -3772,12 +3854,15 @@ void ScaleAddCols1_16_AVX2(int dst_width,
 }
 #endif  // HAS_SCALEADDCOLS1_16_AVX2
 
-#ifdef HAS_SCALEADDCOLS2_16_AVX2
+#if defined(HAS_SCALEADDCOLS2_16_AVX2) || defined(HAS_SCALEUVADDCOLS_AVX2)
 static const uint32_t kMask32_8[16] = {
     0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
     0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
     0u,          0u,          0u,          0u,
     0u,          0u,          0u,          0u};
+#endif
+
+#ifdef HAS_SCALEADDCOLS2_16_AVX2
 
 void ScaleAddCols2_16_AVX2(int dst_width,
                            int boxheight,
@@ -3953,6 +4038,326 @@ void ScaleAddCols2_16_AVX2(int dst_width,
       : "memory", "cc", "xmm0", "xmm1", "xmm2");
 }
 #endif  // HAS_SCALEADDCOLS2_16_AVX2
+
+#ifdef HAS_SCALEUVADDCOLS_AVX2
+void ScaleUVAddCols_AVX2(int dst_width,
+                         int boxheight,
+                         int x,
+                         int dx,
+                         const uint16_t* src_uv,
+                         uint8_t* dst_uv) {
+  if (dst_width <= 0) {
+    return;
+  }
+  int minbw = dx >> 16;
+  int minbw1 = minbw + 1;
+  int w0 = minbw < 1 ? 1 : minbw;
+  int w1 = minbw1 < 1 ? 1 : minbw1;
+  uint32_t scale_rev[2];
+  scale_rev[0] = 65536u / (uint32_t)(w1 * boxheight);
+  scale_rev[1] = 65536u / (uint32_t)(w0 * boxheight);
+  const uint32_t* mptr1 =
+      (minbw >= 1 && minbw <= 7) ? &kMask32_8[7 - minbw] : kMask32_8;
+  int64_t x64 = x;
+  int64_t dx64 = dx;
+  int64_t x_end = (x64 + (int64_t)dst_width * dx64) >> 16;
+  int64_t limit = (x_end >= 8) ? (((x_end - 7) << 16) - 1) : -1;
+  intptr_t tmp0, tmp1, bw;
+  asm volatile(
+      "mov         $0x0602,%k[tmp0]              \n"
+      "vmovd       %k[tmp0],%%xmm3               \n"
+      "test        %q[x],%q[x]                   \n"
+      "js          81f                           \n"
+      "cmpl        $1,%[minbw]                   \n"
+      "jl          81f                           \n"
+      "cmpl        $7,%[minbw]                   \n"
+      "jg          40f                           \n"
+      // Path 1: 1 <= minbw <= 7 (masked 32-byte YMM loads).
+      "cmp         %[limit],%q[x]                \n"
+      "jg          81f                           \n"
+
+      LABELALIGN
+      "11:         \n"
+      "mov         %q[x],%q[tmp0]                \n"
+      "sar         $0x10,%q[tmp0]                \n"  // ix
+      "add         %q[dx],%q[x]                  \n"
+      "mov         %q[x],%q[bw]                  \n"
+      "sar         $0x10,%q[bw]                  \n"
+      "sub         %q[tmp0],%q[bw]               \n"  // bw
+      "neg         %k[bw]                        \n"
+      "addl        %[minbw1],%k[bw]              \n"  // idx (0 or 1)
+      "vmovdqu     (%[src],%q[tmp0],4),%%ymm0    \n"
+      "vpand       (%[mptr1],%q[bw],4),%%ymm0,%%ymm0 \n"
+      "vextracti128 $1,%%ymm0,%%xmm1             \n"
+      "vpaddw      %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpshufd     $0x4e,%%xmm0,%%xmm1           \n"
+      "vpaddw      %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpshufd     $0x55,%%xmm0,%%xmm1           \n"
+      "vpaddw      %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpmovzxwd   %%xmm0,%%xmm0                 \n"
+      "vpbroadcastd (%[stbl],%q[bw],4),%%xmm1    \n"
+      "vpmulld     %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpshufb     %%xmm3,%%xmm0,%%xmm0          \n"
+      "vmovd       %%xmm0,%k[tmp0]               \n"
+      "mov         %w[tmp0],(%[dst])             \n"
+      "add         $0x2,%[dst]                   \n"
+      "dec         %k[w]                         \n"
+      "jz          99f                           \n"
+      "cmp         %[limit],%q[x]                \n"
+      "jle         11b                           \n"
+      "jmp         81f                           \n"
+
+      // Path 2: minbw >= 8 (8-pixel YMM + 4-pixel XMM + 1-pixel tail).
+      LABELALIGN
+      "40:         \n"
+      "mov         %q[x],%q[tmp0]                \n"
+      "sar         $0x10,%q[tmp0]                \n"  // ix
+      "add         %q[dx],%q[x]                  \n"
+      "mov         %q[x],%q[bw]                  \n"
+      "sar         $0x10,%q[bw]                  \n"
+      "sub         %q[tmp0],%q[bw]               \n"  // bw
+      "movl        %[minbw1],%k[tmp1]            \n"
+      "sub         %k[bw],%k[tmp1]               \n"  // idx (0 or 1)
+      "vpbroadcastd (%[stbl],%q[tmp1],4),%%xmm2  \n"
+      "lea         (%[src],%q[tmp0],4),%q[tmp0]  \n"
+      "lea         (%q[tmp0],%q[bw],4),%q[tmp1]  \n"  // end ptr
+      "vpxor       %%ymm1,%%ymm1,%%ymm1          \n"
+      "sub         $0x8,%k[bw]                   \n"
+      "41:         \n"
+      "vpaddw      (%q[tmp0]),%%ymm1,%%ymm1      \n"
+      "lea         0x20(%q[tmp0]),%q[tmp0]       \n"
+      "sub         $0x8,%k[bw]                   \n"
+      "jge         41b                           \n"
+      "add         $0x8,%k[bw]                   \n"
+      "cmp         $0x4,%k[bw]                   \n"
+      "jl          43f                           \n"
+      "vmovdqu     (%q[tmp0]),%%xmm0             \n"
+      "lea         0x10(%q[tmp0]),%q[tmp0]       \n"
+      "vpaddw      %%ymm0,%%ymm1,%%ymm1          \n"
+      "43:         \n"
+      "vextracti128 $1,%%ymm1,%%xmm0             \n"
+      "vpaddw      %%xmm0,%%xmm1,%%xmm1          \n"
+      "vpshufd     $0x4e,%%xmm1,%%xmm0           \n"
+      "vpaddw      %%xmm0,%%xmm1,%%xmm1          \n"
+      "vpshufd     $0x55,%%xmm1,%%xmm0           \n"
+      "vpaddw      %%xmm0,%%xmm1,%%xmm1          \n"
+      "44:         \n"
+      "cmp         %q[tmp1],%q[tmp0]             \n"
+      "jae         45f                           \n"
+      "vmovd       (%q[tmp0]),%%xmm0             \n"
+      "add         $0x4,%q[tmp0]                 \n"
+      "vpaddw      %%xmm0,%%xmm1,%%xmm1          \n"
+      "jmp         44b                           \n"
+      "45:         \n"
+      "vpmovzxwd   %%xmm1,%%xmm1                 \n"
+      "vpmulld     %%xmm2,%%xmm1,%%xmm1          \n"
+      "vpshufb     %%xmm3,%%xmm1,%%xmm1          \n"
+      "vmovd       %%xmm1,%k[tmp0]               \n"
+      "mov         %w[tmp0],(%[dst])             \n"
+      "add         $0x2,%[dst]                   \n"
+      "dec         %k[w]                         \n"
+      "jg          40b                           \n"
+      "jmp         99f                           \n"
+
+      // Scalar-width tail / fallback (1 UV pair at a time).
+      "81:         \n"
+      "mov         %q[x],%q[tmp0]                \n"
+      "sar         $0x10,%q[tmp0]                \n"
+      "add         %q[dx],%q[x]                  \n"
+      "mov         %q[x],%q[bw]                  \n"
+      "sar         $0x10,%q[bw]                  \n"
+      "sub         %q[tmp0],%q[bw]               \n"
+      "cmp         $0x1,%q[bw]                   \n"
+      "jge         82f                           \n"
+      "mov         $0x1,%q[bw]                   \n"
+      "82:         \n"
+      "xor         %k[tmp1],%k[tmp1]             \n"
+      "cmpl        %[minbw],%k[bw]               \n"
+      "setle       %b[tmp1]                      \n"
+      "vpbroadcastd (%[stbl],%q[tmp1],4),%%xmm2  \n"
+      "lea         (%[src],%q[tmp0],4),%q[tmp0]  \n"
+      "lea         (%q[tmp0],%q[bw],4),%q[tmp1]  \n"
+      "vpxor       %%xmm1,%%xmm1,%%xmm1          \n"
+      "83:         \n"
+      "vmovd       (%q[tmp0]),%%xmm0             \n"
+      "add         $0x4,%q[tmp0]                 \n"
+      "vpaddw      %%xmm0,%%xmm1,%%xmm1          \n"
+      "cmp         %q[tmp1],%q[tmp0]             \n"
+      "jb          83b                           \n"
+      "vpmovzxwd   %%xmm1,%%xmm1                 \n"
+      "vpmulld     %%xmm2,%%xmm1,%%xmm1          \n"
+      "vpshufb     %%xmm3,%%xmm1,%%xmm1          \n"
+      "vmovd       %%xmm1,%k[tmp0]               \n"
+      "mov         %w[tmp0],(%[dst])             \n"
+      "add         $0x2,%[dst]                   \n"
+      "dec         %k[w]                         \n"
+      "jg          81b                           \n"
+
+      "99:         \n"
+      "vzeroupper  \n"
+      : [dst] "+r"(dst_uv), [w] "+r"(dst_width), [x] "+r"(x64),
+        [tmp0] "=&r"(tmp0), [tmp1] "=&r"(tmp1), [bw] "=&r"(bw)
+      : [src] "r"(src_uv), [dx] "r"(dx64), [mptr1] "r"(mptr1),
+        [stbl] "r"(scale_rev), [limit] "m"(limit), [minbw] "m"(minbw),
+        [minbw1] "m"(minbw1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+}
+#endif  // HAS_SCALEUVADDCOLS_AVX2
+
+#ifdef HAS_SCALEUVADDCOLS_16_AVX2
+static const uint64_t kMask64_4[7] = {~0ULL, ~0ULL, ~0ULL, ~0ULL,
+                                      0ULL,  0ULL,  0ULL};
+
+void ScaleUVAddCols_16_AVX2(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint32_t* src_uv,
+                            uint16_t* dst_uv) {
+  if (dst_width <= 0) {
+    return;
+  }
+  int minbw = dx >> 16;
+  int minbw1 = minbw + 1;
+  int w0 = minbw < 1 ? 1 : minbw;
+  int w1 = minbw1 < 1 ? 1 : minbw1;
+  uint32_t scale_rev[2];
+  scale_rev[0] = 65536u / (uint32_t)(w1 * boxheight);
+  scale_rev[1] = 65536u / (uint32_t)(w0 * boxheight);
+  const uint64_t* mptr1 =
+      (minbw >= 1 && minbw <= 3) ? &kMask64_4[3 - minbw] : kMask64_4;
+  int64_t x64 = x;
+  int64_t dx64 = dx;
+  int64_t x_end = (x64 + (int64_t)dst_width * dx64) >> 16;
+  int64_t limit = (x_end >= 4) ? (((x_end - 3) << 16) - 1) : -1;
+  intptr_t tmp0, tmp1, bw;
+  asm volatile(
+      "mov         $0x07060302,%k[tmp0]          \n"
+      "vmovd       %k[tmp0],%%xmm3               \n"
+      "test        %q[x],%q[x]                   \n"
+      "js          81f                           \n"
+      "cmpl        $1,%[minbw]                   \n"
+      "jl          81f                           \n"
+      "cmpl        $3,%[minbw]                   \n"
+      "jg          40f                           \n"
+      // Path 1: 1 <= minbw <= 3 (masked 32-byte YMM loads).
+      "cmp         %[limit],%q[x]                \n"
+      "jg          81f                           \n"
+
+      LABELALIGN
+      "11:         \n"
+      "mov         %q[x],%q[tmp0]                \n"
+      "sar         $0x10,%q[tmp0]                \n"  // ix
+      "add         %q[dx],%q[x]                  \n"
+      "mov         %q[x],%q[bw]                  \n"
+      "sar         $0x10,%q[bw]                  \n"
+      "sub         %q[tmp0],%q[bw]               \n"  // bw
+      "neg         %k[bw]                        \n"
+      "addl        %[minbw1],%k[bw]              \n"  // idx (0 or 1)
+      "vmovdqu     (%[src],%q[tmp0],8),%%ymm0    \n"
+      "vpand       (%[mptr1],%q[bw],8),%%ymm0,%%ymm0 \n"
+      "vextracti128 $1,%%ymm0,%%xmm1             \n"
+      "vpaddd      %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpshufd     $0x4e,%%xmm0,%%xmm1           \n"
+      "vpaddd      %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpbroadcastd (%[stbl],%q[bw],4),%%xmm1    \n"
+      "vpmulld     %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpshufb     %%xmm3,%%xmm0,%%xmm0          \n"
+      "vmovd       %%xmm0,(%[dst])               \n"
+      "add         $0x4,%[dst]                   \n"
+      "dec         %k[w]                         \n"
+      "jz          99f                           \n"
+      "cmp         %[limit],%q[x]                \n"
+      "jle         11b                           \n"
+      "jmp         81f                           \n"
+
+      // Path 2: minbw >= 4 (4-pixel YMM + 2-pixel XMM + 1-pixel tail).
+      LABELALIGN
+      "40:         \n"
+      "mov         %q[x],%q[tmp0]                \n"
+      "sar         $0x10,%q[tmp0]                \n"  // ix
+      "add         %q[dx],%q[x]                  \n"
+      "mov         %q[x],%q[bw]                  \n"
+      "sar         $0x10,%q[bw]                  \n"
+      "sub         %q[tmp0],%q[bw]               \n"  // bw
+      "movl        %[minbw1],%k[tmp1]            \n"
+      "sub         %k[bw],%k[tmp1]               \n"  // idx (0 or 1)
+      "vpbroadcastd (%[stbl],%q[tmp1],4),%%xmm2  \n"
+      "lea         (%[src],%q[tmp0],8),%q[tmp0]  \n"
+      "lea         (%q[tmp0],%q[bw],8),%q[tmp1]  \n"  // end ptr
+      "vpxor       %%ymm1,%%ymm1,%%ymm1          \n"
+      "sub         $0x4,%k[bw]                   \n"
+      "41:         \n"
+      "vpaddd      (%q[tmp0]),%%ymm1,%%ymm1      \n"
+      "lea         0x20(%q[tmp0]),%q[tmp0]       \n"
+      "sub         $0x4,%k[bw]                   \n"
+      "jge         41b                           \n"
+      "add         $0x4,%k[bw]                   \n"
+      "cmp         $0x2,%k[bw]                   \n"
+      "jl          43f                           \n"
+      "vmovdqu     (%q[tmp0]),%%xmm0             \n"
+      "lea         0x10(%q[tmp0]),%q[tmp0]       \n"
+      "vpaddd      %%ymm0,%%ymm1,%%ymm1          \n"
+      "43:         \n"
+      "vextracti128 $1,%%ymm1,%%xmm0             \n"
+      "vpaddd      %%xmm0,%%xmm1,%%xmm1          \n"
+      "vpshufd     $0x4e,%%xmm1,%%xmm0           \n"
+      "vpaddd      %%xmm0,%%xmm1,%%xmm1          \n"
+      "cmp         %q[tmp1],%q[tmp0]             \n"
+      "jae         45f                           \n"
+      "vmovq       (%q[tmp0]),%%xmm0             \n"
+      "vpaddd      %%xmm0,%%xmm1,%%xmm1          \n"
+      "45:         \n"
+      "vpmulld     %%xmm2,%%xmm1,%%xmm1          \n"
+      "vpshufb     %%xmm3,%%xmm1,%%xmm1          \n"
+      "vmovd       %%xmm1,(%[dst])               \n"
+      "add         $0x4,%[dst]                   \n"
+      "dec         %k[w]                         \n"
+      "jg          40b                           \n"
+      "jmp         99f                           \n"
+
+      // Scalar-width tail / fallback (1 UV pair at a time).
+      "81:         \n"
+      "mov         %q[x],%q[tmp0]                \n"
+      "sar         $0x10,%q[tmp0]                \n"
+      "add         %q[dx],%q[x]                  \n"
+      "mov         %q[x],%q[bw]                  \n"
+      "sar         $0x10,%q[bw]                  \n"
+      "sub         %q[tmp0],%q[bw]               \n"
+      "cmp         $0x1,%q[bw]                   \n"
+      "jge         82f                           \n"
+      "mov         $0x1,%q[bw]                   \n"
+      "82:         \n"
+      "xor         %k[tmp1],%k[tmp1]             \n"
+      "cmpl        %[minbw],%k[bw]               \n"
+      "setle       %b[tmp1]                      \n"
+      "vpbroadcastd (%[stbl],%q[tmp1],4),%%xmm2  \n"
+      "lea         (%[src],%q[tmp0],8),%q[tmp0]  \n"
+      "lea         (%q[tmp0],%q[bw],8),%q[tmp1]  \n"
+      "vpxor       %%xmm1,%%xmm1,%%xmm1          \n"
+      "83:         \n"
+      "vmovq       (%q[tmp0]),%%xmm0             \n"
+      "add         $0x8,%q[tmp0]                 \n"
+      "vpaddd      %%xmm0,%%xmm1,%%xmm1          \n"
+      "cmp         %q[tmp1],%q[tmp0]             \n"
+      "jb          83b                           \n"
+      "vpmulld     %%xmm2,%%xmm1,%%xmm1          \n"
+      "vpshufb     %%xmm3,%%xmm1,%%xmm1          \n"
+      "vmovd       %%xmm1,(%[dst])               \n"
+      "add         $0x4,%[dst]                   \n"
+      "dec         %k[w]                         \n"
+      "jg          81b                           \n"
+
+      "99:         \n"
+      "vzeroupper  \n"
+      : [dst] "+r"(dst_uv), [w] "+r"(dst_width), [x] "+r"(x64),
+        [tmp0] "=&r"(tmp0), [tmp1] "=&r"(tmp1), [bw] "=&r"(bw)
+      : [src] "r"(src_uv), [dx] "r"(dx64), [mptr1] "r"(mptr1),
+        [stbl] "r"(scale_rev), [limit] "m"(limit), [minbw] "m"(minbw),
+        [minbw1] "m"(minbw1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+}
+#endif  // HAS_SCALEUVADDCOLS_16_AVX2
 
 #ifdef HAS_SCALEADDCOLS_LARGE_AVX2
 void ScaleAddCols_Large_AVX2(int dst_width,
@@ -5961,15 +6366,28 @@ void ScaleFilterCols_16_AVX512BW(uint16_t* dst_ptr,
     return;
   }
   int64_t x_last = (int64_t)x + (int64_t)(dst_width - 1) * (int64_t)dx;
-  if (dx <= 0 || dx > 0x20000 || x < 0 || x_last > 0x7fff0000LL) {
+  if (dx <= 0 || dx > 0x40000 || x < 0 || x_last > 0x7fff0000LL) {
     ScaleFilterCols_16_AVX2(dst_ptr, src_ptr, dst_width, x, dx);
     return;
   }
   int max_valid_end = (int)(x_last >> 16) + 2;
+  int win = (dx <= 0x20000) ? 32 : 64;
+  int fast_iters = 0;
+  if (max_valid_end >= win) {
+    int64_t limit = ((int64_t)(max_valid_end - win + 1) << 16) - 1;
+    if ((int64_t)x <= limit) {
+      int64_t max_iters = (limit - (int64_t)x) / (16LL * dx) + 1;
+      fast_iters = dst_width >> 4;
+      if (max_iters < fast_iters) {
+        fast_iters = (int)max_iters;
+      }
+    }
+  }
+  int tail_width = dst_width - (fast_iters << 4);
   int dx16 = dx << 4;
   intptr_t base, tmp, mask;
-  // 1-ZMM (32 uint16 pixels = 64 bytes) gather via vpermw, 16 pixels/iter,
-  // with k1/k2 masked tail for remaining pixels near right edge.
+  // 1-ZMM (W=32, vpermw) for dx <= 0x20000 or 2-ZMM (W=64, vpermi2w) for
+  // 0x20000 < dx <= 0x40000, 16 pixels/iter, plus a shared masked tail loop.
   asm volatile(
       "vpbroadcastd %k[x],%%zmm2                   \n"
       "vpbroadcastd %k[dx],%%zmm3                  \n"
@@ -5981,16 +6399,16 @@ void ScaleFilterCols_16_AVX512BW(uint16_t* dst_ptr,
       "vpsrld      $0xf,%%zmm6,%%zmm7              \n"
       "vpslld      $0xf,%%zmm7,%%zmm7              \n"  // 0x00008000
       "vpslld      $0x1,%%zmm7,%%zmm10             \n"  // 0x00010000
+      "test        %k[fast],%k[fast]               \n"
+      "jle         2f                              \n"
+      "cmpl        $0x20000,%k[dx]                 \n"
+      "jg          3f                              \n"
 
+      // Fast loop for dx <= 0x20000 (W = 32, 1-ZMM vpermw).
       LABELALIGN
       "1:                                          \n"
-      "cmp         $0x10,%k[w]                     \n"
-      "jl          2f                              \n"
-      "movslq      %k[x],%q[base]                  \n"
-      "sar         $0x10,%q[base]                  \n"
-      "lea         0x20(%q[base]),%q[tmp]          \n"
-      "cmp         %k[max_end],%k[tmp]             \n"
-      "jg          2f                              \n"
+      "mov         %k[x],%k[base]                  \n"
+      "shr         $0x10,%k[base]                  \n"
       "addl        %k[dx16],%k[x]                  \n"
       "vmovdqu16   (%[src],%q[base],2),%%zmm0      \n"
       "vpsrld      $0x10,%%zmm2,%%zmm8             \n"
@@ -6012,34 +6430,68 @@ void ScaleFilterCols_16_AVX512BW(uint16_t* dst_ptr,
       "vpsrld      $0x10,%%zmm0,%%zmm0             \n"
       "vpmovdw     %%zmm0,(%[dst])                 \n"
       "lea         0x20(%[dst]),%[dst]             \n"
-      "subl        $0x10,%k[w]                     \n"
-      "jg          1b                              \n"
-      "jmp         99f                             \n"
+      "dec         %k[fast]                        \n"
+      "jnz         1b                              \n"
+      "jmp         2f                              \n"
 
-      // Masked tail loop (up to 16 pixels/iter, never reads past max_end).
+      // Fast loop for 0x20000 < dx <= 0x40000 (W = 64, 2-ZMM vpermi2w).
       LABELALIGN
-      "2:                                          \n"
-      "test        %k[w],%k[w]                     \n"
-      "jle         99f                             \n"
-      "movslq      %k[x],%q[base]                  \n"
-      "sar         $0x10,%q[base]                  \n"
+      "3:                                          \n"
+      "mov         %k[x],%k[base]                  \n"
+      "shr         $0x10,%k[base]                  \n"
       "addl        %k[dx16],%k[x]                  \n"
-      "mov         %k[max_end],%k[tmp]             \n"
-      "sub         %k[base],%k[tmp]                \n"
-      "mov         $0x20,%k[mask]                  \n"
-      "cmp         %k[mask],%k[tmp]                \n"
-      "cmovg       %k[mask],%k[tmp]                \n"
-      "mov         $-1,%q[mask]                    \n"
-      "bzhi        %q[tmp],%q[mask],%q[mask]       \n"
-      "kmovd       %k[mask],%%k1                   \n"
-      "vmovdqu16   (%[src],%q[base],2),%%zmm0%{%%k1%}%{z%} \n"
+      "vmovdqu16   (%[src],%q[base],2),%%zmm0      \n"
+      "vmovdqu16   0x40(%[src],%q[base],2),%%zmm1  \n"
       "vpsrld      $0x10,%%zmm2,%%zmm8             \n"
       "vpbroadcastd %k[base],%%zmm9                \n"
       "vpsubd      %%zmm9,%%zmm8,%%zmm8            \n"
       "vpslld      $0x10,%%zmm8,%%zmm9             \n"
       "vpaddd      %%zmm10,%%zmm9,%%zmm9           \n"
       "vpord       %%zmm9,%%zmm8,%%zmm8            \n"
-      "vpermw      %%zmm0,%%zmm8,%%zmm8            \n"
+      "vpermi2w    %%zmm1,%%zmm0,%%zmm8            \n"  // a | (b << 16)
+      "vpandd      %%zmm6,%%zmm2,%%zmm1            \n"  // f
+      "vpaddd      %%zmm3,%%zmm2,%%zmm2            \n"
+      "vpandd      %%zmm6,%%zmm8,%%zmm0            \n"  // a
+      "vpsrld      $0x10,%%zmm8,%%zmm8             \n"  // b
+      "vpsubd      %%zmm0,%%zmm8,%%zmm8            \n"  // b - a
+      "vpmulld     %%zmm1,%%zmm8,%%zmm8            \n"  // (b - a) * f
+      "vpslld      $0x10,%%zmm0,%%zmm0             \n"  // a << 16
+      "vpaddd      %%zmm7,%%zmm0,%%zmm0            \n"  // + 0x8000
+      "vpaddd      %%zmm8,%%zmm0,%%zmm0            \n"
+      "vpsrld      $0x10,%%zmm0,%%zmm0             \n"
+      "vpmovdw     %%zmm0,(%[dst])                 \n"
+      "lea         0x20(%[dst]),%[dst]             \n"
+      "dec         %k[fast]                        \n"
+      "jnz         3b                              \n"
+
+      // Shared masked tail loop (up to 16 pixels/iter, never reads past
+      // max_end).
+      LABELALIGN
+      "2:                                          \n"
+      "test        %k[w],%k[w]                     \n"
+      "jle         99f                             \n"
+      "mov         %k[x],%k[base]                  \n"
+      "shr         $0x10,%k[base]                  \n"
+      "addl        %k[dx16],%k[x]                  \n"
+      "movl        %[max_end],%k[tmp]              \n"
+      "sub         %k[base],%k[tmp]                \n"
+      "mov         $0x40,%k[mask]                  \n"
+      "cmp         %k[mask],%k[tmp]                \n"
+      "cmovg       %k[mask],%k[tmp]                \n"
+      "mov         $-1,%q[mask]                    \n"
+      "bzhi        %q[tmp],%q[mask],%q[mask]       \n"
+      "kmovd       %k[mask],%%k1                   \n"
+      "shr         $0x20,%q[mask]                  \n"
+      "kmovd       %k[mask],%%k3                   \n"
+      "vmovdqu16   (%[src],%q[base],2),%%zmm0%{%%k1%}%{z%} \n"
+      "vmovdqu16   0x40(%[src],%q[base],2),%%zmm1%{%%k3%}%{z%} \n"
+      "vpsrld      $0x10,%%zmm2,%%zmm8             \n"
+      "vpbroadcastd %k[base],%%zmm9                \n"
+      "vpsubd      %%zmm9,%%zmm8,%%zmm8            \n"
+      "vpslld      $0x10,%%zmm8,%%zmm9             \n"
+      "vpaddd      %%zmm10,%%zmm9,%%zmm9           \n"
+      "vpord       %%zmm9,%%zmm8,%%zmm8            \n"
+      "vpermi2w    %%zmm1,%%zmm0,%%zmm8            \n"
       "vpandd      %%zmm6,%%zmm2,%%zmm1            \n"
       "vpaddd      %%zmm3,%%zmm2,%%zmm2            \n"
       "vpandd      %%zmm6,%%zmm8,%%zmm0            \n"
@@ -6063,12 +6515,12 @@ void ScaleFilterCols_16_AVX512BW(uint16_t* dst_ptr,
 
       "99:                                         \n"
       "vzeroupper                                  \n"
-      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "+r"(x),
-        [base] "=&r"(base), [tmp] "=&r"(tmp), [mask] "=&r"(mask)
+      : [dst] "+r"(dst_ptr), [fast] "+r"(fast_iters), [w] "+r"(tail_width),
+        [x] "+r"(x), [base] "=&r"(base), [tmp] "=&r"(tmp), [mask] "=&r"(mask)
       : [src] "r"(src_ptr), [dx] "r"(dx), [dx16] "r"(dx16),
-        [max_end] "r"(max_valid_end), [kStep] "m"(kStep0_15_Filter16)
+        [max_end] "m"(max_valid_end), [kStep] "m"(kStep0_15_Filter16)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm6", "xmm7", "xmm8",
-        "xmm9", "xmm10", "k1", "k2");
+        "xmm9", "xmm10", "k1", "k2", "k3");
 }
 #endif  // HAS_SCALEFILTERCOLS_16_AVX512BW
 
@@ -8509,6 +8961,49 @@ void ScaleUVRowDownEvenBox_AVX2(const uint8_t* src_uv,
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm5", "xmm6", "xmm7");
 }
 #endif  // HAS_SCALEUVROWDOWNEVENBOX_AVX2
+
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_AVX2
+void ScaleUVRowDownEvenBox_16_AVX2(const uint16_t* src_uv,
+                                   ptrdiff_t src_stride,
+                                   int src_stepx,
+                                   uint16_t* dst_uv,
+                                   int dst_width) {
+  const uint16_t* src_uv1 = src_uv + src_stride;
+  ptrdiff_t step = (ptrdiff_t)src_stepx * 4;
+  asm volatile(
+      "vpcmpeqd    %%xmm4,%%xmm4,%%xmm4          \n"
+      "vpsrld      $31,%%xmm4,%%xmm4             \n"
+      "vpslld      $1,%%xmm4,%%xmm4              \n"  // 0x00000002
+
+      LABELALIGN
+      "1:          \n"
+      "vmovq       (%[src0]),%%xmm0              \n"
+      "vmovhps     0x00(%[src0],%[step],1),%%xmm0,%%xmm0 \n"
+      "lea         0x00(%[src0],%[step],2),%[src0] \n"
+      "vpmovzxwd   %%xmm0,%%ymm0                 \n"
+      "vmovq       (%[src1]),%%xmm1              \n"
+      "vmovhps     0x00(%[src1],%[step],1),%%xmm1,%%xmm1 \n"
+      "lea         0x00(%[src1],%[step],2),%[src1] \n"
+      "vpmovzxwd   %%xmm1,%%ymm1                 \n"
+      "vpaddd      %%ymm1,%%ymm0,%%ymm0          \n"
+      "vpsrldq     $0x8,%%ymm0,%%ymm1            \n"
+      "vpaddd      %%ymm1,%%ymm0,%%ymm0          \n"
+      "vextracti128 $1,%%ymm0,%%xmm1             \n"
+      "vpunpcklqdq %%xmm1,%%xmm0,%%xmm0          \n"
+      "vpaddd      %%xmm4,%%xmm0,%%xmm0          \n"
+      "vpsrld      $0x2,%%xmm0,%%xmm0            \n"
+      "vpackusdw   %%xmm0,%%xmm0,%%xmm0          \n"
+      "vmovq       %%xmm0,(%[dst])               \n"
+      "lea         0x8(%[dst]),%[dst]            \n"
+      "subl        $0x2,%[width]                 \n"
+      "jg          1b                            \n"
+      "vzeroupper  \n"
+      : [src0] "+r"(src_uv), [src1] "+r"(src_uv1), [dst] "+r"(dst_uv),
+        [width] "+m"(dst_width)
+      : [step] "r"(step)
+      : "memory", "cc", "xmm0", "xmm1", "xmm4");
+}
+#endif  // HAS_SCALEUVROWDOWNEVENBOX_16_AVX2
 
 static const uvec8 kUVLinearMadd31 = {3, 1, 3, 1, 1, 3, 1, 3,
                                       3, 1, 3, 1, 1, 3, 1, 3};

@@ -862,6 +862,35 @@ static void ScaleARGBSimple(int src_width,
   void (*ScaleARGBCols)(uint8_t* dst_argb, const uint8_t* src_argb,
                         int dst_width, int x, int dx) = ScaleARGBCols_C;
   const int64_t max_y = (int64_t)(src_height - 1) << 16;
+  if (dx == 0 || src_width == 1 || src_width == -1) {
+    const int xi = (src_width == 1 || src_width == -1) ? 0 : (x >> 16);
+    if ((dy == 0 || src_height == 1) && dst_stride <= INT_MAX &&
+        dst_stride >= INT_MIN) {
+      int64_t y64 = (src_height == 1) ? 0 : y;
+      if (y64 > max_y) {
+        y64 = max_y;
+      }
+      uint32_t v32;
+      memcpy(&v32, src_argb + (y64 >> 16) * src_stride + (ptrdiff_t)xi * 4, 4);
+      ARGBRect(dst_argb, (int)dst_stride, 0, 0, dst_width, dst_height, v32);
+    } else {
+      int64_t y64 = (src_height == 1) ? 0 : y;
+      for (j = 0; j < dst_height; ++j) {
+        if (y64 > max_y) {
+          y64 = max_y;
+        }
+        uint32_t v32;
+        memcpy(&v32, src_argb + (y64 >> 16) * src_stride + (ptrdiff_t)xi * 4,
+               4);
+        ARGBRect(dst_argb, 0, 0, 0, dst_width, 1, v32);
+        dst_argb += dst_stride;
+        if (src_height != 1) {
+          y64 += dy;
+        }
+      }
+    }
+    return;
+  }
 #if defined(HAS_SCALEARGBCOLS_AVX2)
   if (TestCpuFlag(kCpuHasAVX2) && src_width < 32768) {
     ScaleARGBCols = ScaleARGBCols_AVX2;

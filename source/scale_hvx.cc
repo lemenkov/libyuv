@@ -668,6 +668,52 @@ void ScaleFilterCols_16_HVX(uint16_t* dst_ptr,
       dst_ptr += 64;
       dst_width -= 64;
     }
+  } else if (dx > 0x20000 && dx <= 0x40000 && dst_width >= 32) {
+    const int max_src = (int)(x_last >> 16) + 1;
+    uint32_t x0_init[32] __attribute__((aligned(128)));
+    for (int i = 0; i < 32; ++i) {
+      x0_init[i] = ux + (uint32_t)i * udx;
+    }
+    HVX_Vector vx0 = vloada(x0_init);
+    HVX_Vector v_dx32_w = Q6_V_vsplat_R((int32_t)(32u * udx));
+    HVX_Vector v_dx32 = Q6_Vh_vsplat_R((int16_t)(32u * udx));
+    HVX_Vector v_one_h = Q6_Vh_vsplat_R(1);
+    while (dst_width >= 32 && (int)(ux >> 16) + 127 <= max_src) {
+      uint32_t base = ux >> 16;
+      HVX_Vector v_base = Q6_V_vsplat_R((int32_t)base);
+      HVX_Vector r0 = Q6_Vw_vsub_VwVw(Q6_Vuw_vlsr_VuwR(vx0, 16), v_base);
+      vx0 = Q6_Vw_vadd_VwVw(vx0, v_dx32_w);
+      HVX_Vector rh = Q6_Vh_vpacke_VwVw(r0, r0);
+      HVX_Vector idx_ab =
+          Q6_V_vor_VV(rh, Q6_Vh_vasl_VhR(Q6_Vh_vadd_VhVh(rh, v_one_h), 8));
+      HVX_Vector tbl0 = Q6_Vh_vshuff_Vh(vloadu(src_ptr + base));
+      HVX_Vector tbl1 = Q6_Vh_vshuff_Vh(vloadu(src_ptr + base + 64));
+      HVX_VectorPair ab = Q6_Wh_vlut16_VbVhR(idx_ab, tbl0, 0);
+      ab = Q6_Wh_vlut16or_WhVbVhR(ab, idx_ab, tbl0, 1);
+      ab = Q6_Wh_vlut16or_WhVbVhR(ab, idx_ab, tbl0, 2);
+      ab = Q6_Wh_vlut16or_WhVbVhR(ab, idx_ab, tbl0, 3);
+      ab = Q6_Wh_vlut16or_WhVbVhR(ab, idx_ab, tbl1, 4);
+      ab = Q6_Wh_vlut16or_WhVbVhR(ab, idx_ab, tbl1, 5);
+      ab = Q6_Wh_vlut16or_WhVbVhR(ab, idx_ab, tbl1, 6);
+      ab = Q6_Wh_vlut16or_WhVbVhR(ab, idx_ab, tbl1, 7);
+      HVX_Vector va = Q6_V_lo_W(ab);
+      HVX_Vector vb = Q6_V_hi_W(ab);
+      HVX_VectorPair a_eo = Q6_Wuw_vzxt_Vuh(va);
+      HVX_VectorPair pb = Q6_Wuw_vmpy_VuhVuh(vb, v_f);
+      HVX_VectorPair pa = Q6_Wuw_vmpy_VuhVuh(va, v_f);
+      v_f = Q6_Vh_vadd_VhVh(v_f, v_dx32);
+      HVX_Vector s_lo = Q6_Vw_vadd_VwVw(
+          Q6_Vw_vadd_VwVw(Q6_Vw_vasl_VwR(Q6_V_lo_W(a_eo), 16), v_8000),
+          Q6_Vw_vsub_VwVw(Q6_V_lo_W(pb), Q6_V_lo_W(pa)));
+      HVX_Vector s_hi = Q6_Vw_vadd_VwVw(
+          Q6_Vw_vadd_VwVw(Q6_Vw_vasl_VwR(Q6_V_hi_W(a_eo), 16), v_8000),
+          Q6_Vw_vsub_VwVw(Q6_V_hi_W(pb), Q6_V_hi_W(pa)));
+      HVX_Vector out = Q6_Vh_vshuffo_VhVh(s_hi, s_lo);
+      vstoreu_partial(dst_ptr, out, 64);
+      ux += 32u * udx;
+      dst_ptr += 32;
+      dst_width -= 32;
+    }
   }
 
   while (dst_width > 0) {
@@ -966,6 +1012,58 @@ void ScaleRowDown4Box_16_HVX(const uint16_t* src_ptr,
   }
 }
 #endif  // HAS_SCALEROWDOWN4_16_HVX
+
+#ifdef HAS_SCALEROWDOWN4BILINEAR_HVX
+void ScaleRowDown4Bilinear_HVX(const uint8_t* src_ptr,
+                               ptrdiff_t src_stride,
+                               uint8_t* dst_ptr,
+                               int dst_width) {
+  const uint8_t* r0 = src_ptr;
+  const uint8_t* r1 = src_ptr + src_stride;
+  for (int x = 0; x < dst_width; x += 128) {
+    HVX_Vector v0 = Q6_Vub_vavg_VubVub_rnd(vloadu(r0), vloadu(r1));
+    HVX_Vector v1 = Q6_Vub_vavg_VubVub_rnd(vloadu(r0 + 128), vloadu(r1 + 128));
+    HVX_Vector v2 = Q6_Vub_vavg_VubVub_rnd(vloadu(r0 + 256), vloadu(r1 + 256));
+    HVX_Vector v3 = Q6_Vub_vavg_VubVub_rnd(vloadu(r0 + 384), vloadu(r1 + 384));
+    HVX_VectorPair d01 = Q6_W_vdeal_VVR(v1, v0, -1);
+    HVX_VectorPair d23 = Q6_W_vdeal_VVR(v3, v2, -1);
+    HVX_Vector c2 =
+        Q6_V_hi_W(Q6_W_vdeal_VVR(Q6_V_lo_W(d23), Q6_V_lo_W(d01), -1));
+    HVX_Vector c1 =
+        Q6_V_lo_W(Q6_W_vdeal_VVR(Q6_V_hi_W(d23), Q6_V_hi_W(d01), -1));
+    vstoreu(dst_ptr, Q6_Vub_vavg_VubVub_rnd(c1, c2));
+    r0 += 512;
+    r1 += 512;
+    dst_ptr += 128;
+  }
+}
+#endif  // HAS_SCALEROWDOWN4BILINEAR_HVX
+
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_HVX
+void ScaleRowDown4Bilinear_16_HVX(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width) {
+  const uint16_t* r0 = src_ptr;
+  const uint16_t* r1 = src_ptr + src_stride;
+  for (int x = 0; x < dst_width; x += 64) {
+    HVX_Vector v0 = Q6_Vuh_vavg_VuhVuh_rnd(vloadu(r0), vloadu(r1));
+    HVX_Vector v1 = Q6_Vuh_vavg_VuhVuh_rnd(vloadu(r0 + 64), vloadu(r1 + 64));
+    HVX_Vector v2 = Q6_Vuh_vavg_VuhVuh_rnd(vloadu(r0 + 128), vloadu(r1 + 128));
+    HVX_Vector v3 = Q6_Vuh_vavg_VuhVuh_rnd(vloadu(r0 + 192), vloadu(r1 + 192));
+    HVX_VectorPair d01 = Q6_W_vdeal_VVR(v1, v0, -2);
+    HVX_VectorPair d23 = Q6_W_vdeal_VVR(v3, v2, -2);
+    HVX_Vector c2 =
+        Q6_V_hi_W(Q6_W_vdeal_VVR(Q6_V_lo_W(d23), Q6_V_lo_W(d01), -2));
+    HVX_Vector c1 =
+        Q6_V_lo_W(Q6_W_vdeal_VVR(Q6_V_hi_W(d23), Q6_V_hi_W(d01), -2));
+    vstoreu(dst_ptr, Q6_Vuh_vavg_VuhVuh_rnd(c1, c2));
+    r0 += 256;
+    r1 += 256;
+    dst_ptr += 64;
+  }
+}
+#endif  // HAS_SCALEROWDOWN4BILINEAR_16_HVX
 
 #ifdef HAS_SCALEROWDOWN34_HVX
 void ScaleRowDown34_HVX(const uint8_t* src_ptr,
@@ -2106,6 +2204,97 @@ void ScaleUVRowDownEvenBox_HVX(const uint8_t* src_uv,
 }
 #endif  // HAS_SCALEUVROWDOWNEVENBOX_HVX
 
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_HVX
+static __inline HVX_Vector BoxAvg4Vecs_u16_HVX(HVX_Vector a0,
+                                               HVX_Vector a1,
+                                               HVX_Vector b0,
+                                               HVX_Vector b1,
+                                               HVX_Vector vtwo) {
+  HVX_VectorPair s01 = Q6_Ww_vadd_VuhVuh(a0, a1);
+  HVX_VectorPair s23 = Q6_Ww_vadd_VuhVuh(b0, b1);
+  HVX_Vector lo = Q6_Vuw_vlsr_VuwR(
+      Q6_Vw_vadd_VwVw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(s01), Q6_V_lo_W(s23)), vtwo),
+      2);
+  HVX_Vector hi = Q6_Vuw_vlsr_VuwR(
+      Q6_Vw_vadd_VwVw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(s01), Q6_V_hi_W(s23)), vtwo),
+      2);
+  return Q6_Vh_vshuffe_VhVh(hi, lo);
+}
+
+void ScaleUVRowDownEvenBox_16_HVX(const uint16_t* src_uv,
+                                  ptrdiff_t src_stride,
+                                  int src_stepx,
+                                  uint16_t* dst_uv,
+                                  int dst_width) {
+  const uint16_t* s0 = src_uv;
+  const uint16_t* s1 = src_uv + src_stride;
+  ptrdiff_t step = (ptrdiff_t)src_stepx * 2;
+  HVX_Vector vtwo = Q6_V_vsplat_R(2);
+  if (src_stepx == 2) {
+    while (dst_width >= 32) {
+      HVX_VectorPair d0 = Q6_W_vdeal_VVR(vloadu(s0 + 64), vloadu(s0), -4);
+      HVX_VectorPair d1 = Q6_W_vdeal_VVR(vloadu(s1 + 64), vloadu(s1), -4);
+      vstoreu(dst_uv, BoxAvg4Vecs_u16_HVX(Q6_V_lo_W(d0), Q6_V_hi_W(d0),
+                                          Q6_V_lo_W(d1), Q6_V_hi_W(d1), vtwo));
+      s0 += 128;
+      s1 += 128;
+      dst_uv += 64;
+      dst_width -= 32;
+    }
+  } else if (src_stepx == 4) {
+    // Require dst_width > 32 so 512-byte Load4Deinterleave_HVX never reads past
+    // the last 2 accessed UV16 pixels (124..125) on the final chunk.
+    while (dst_width > 32) {
+      HVX_Vector c0[4], c1[4];
+      Load4Deinterleave_HVX(s0, -4, c0);
+      Load4Deinterleave_HVX(s1, -4, c1);
+      vstoreu(dst_uv, BoxAvg4Vecs_u16_HVX(c0[0], c0[1], c1[0], c1[1], vtwo));
+      s0 += 256;
+      s1 += 256;
+      dst_uv += 64;
+      dst_width -= 32;
+    }
+  }
+  uint32_t a0_b[32] __attribute__((aligned(128)));
+  uint32_t a1_b[32] __attribute__((aligned(128)));
+  uint32_t b0_b[32] __attribute__((aligned(128)));
+  uint32_t b1_b[32] __attribute__((aligned(128)));
+  while (dst_width >= 32) {
+    for (int i = 0; i < 32; ++i) {
+      memcpy(&a0_b[i], s0, 4);
+      memcpy(&a1_b[i], s0 + 2, 4);
+      memcpy(&b0_b[i], s1, 4);
+      memcpy(&b1_b[i], s1 + 2, 4);
+      s0 += step;
+      s1 += step;
+    }
+    vstoreu(dst_uv, BoxAvg4Vecs_u16_HVX(vloada(a0_b), vloada(a1_b),
+                                        vloada(b0_b), vloada(b1_b), vtwo));
+    dst_uv += 64;
+    dst_width -= 32;
+  }
+  if (dst_width > 0) {
+    for (int i = 0; i < dst_width; ++i) {
+      memcpy(&a0_b[i], s0, 4);
+      memcpy(&a1_b[i], s0 + 2, 4);
+      memcpy(&b0_b[i], s1, 4);
+      memcpy(&b1_b[i], s1 + 2, 4);
+      s0 += step;
+      s1 += step;
+    }
+    size_t rem_bytes = (size_t)(32 - dst_width) * sizeof(uint32_t);
+    memset(a0_b + dst_width, 0, rem_bytes);
+    memset(a1_b + dst_width, 0, rem_bytes);
+    memset(b0_b + dst_width, 0, rem_bytes);
+    memset(b1_b + dst_width, 0, rem_bytes);
+    vstoreu_partial(dst_uv,
+                    BoxAvg4Vecs_u16_HVX(vloada(a0_b), vloada(a1_b),
+                                        vloada(b0_b), vloada(b1_b), vtwo),
+                    dst_width * 4);
+  }
+}
+#endif  // HAS_SCALEUVROWDOWNEVENBOX_16_HVX
+
 static __inline uint32_t SumU32_HVX(const uint32_t* p, int n) {
   uint32_t total = 0;
   if (n >= 32) {
@@ -2235,6 +2424,227 @@ void ScaleAddCols2_16_HVX(int dst_width,
   }
 }
 #endif  // HAS_SCALEADDCOLS2_16_HVX
+
+#ifdef HAS_SCALEUVADDCOLS_HVX
+static __inline void SumUV_HVX(const uint16_t* p,
+                               int bw,
+                               uint32_t* out_u,
+                               uint32_t* out_v) {
+  uint32_t u = 0;
+  uint32_t v = 0;
+  int n = bw * 2;
+  if (n >= 64) {
+    HVX_Vector acc = Q6_V_vzero();
+    while (n >= 64) {
+      HVX_VectorPair s32 = Q6_Wuw_vunpack_Vuh(vloadu(p));
+      acc =
+          Q6_Vw_vadd_VwVw(acc, Q6_Vw_vadd_VwVw(Q6_V_lo_W(s32), Q6_V_hi_W(s32)));
+      p += 64;
+      n -= 64;
+    }
+    uint32_t lanes[32] __attribute__((aligned(128)));
+    vstoreu(lanes, acc);
+    for (int i = 0; i < 32; i += 2) {
+      u += lanes[i];
+      v += lanes[i + 1];
+    }
+  }
+  for (int i = 0; i < n; i += 2) {
+    u += p[i];
+    v += p[i + 1];
+  }
+  *out_u = u;
+  *out_v = v;
+}
+
+void ScaleUVAddCols_HVX(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_uv,
+                        uint8_t* dst_uv) {
+  if (dst_width <= 0) {
+    return;
+  }
+  int minbw = dx >> 16;
+  if (boxheight <= 0 || x < 0 || dx <= 0 || minbw < 1) {
+    ScaleUVAddCols_C(dst_width, boxheight, x, dx, src_uv, dst_uv);
+    return;
+  }
+  uint32_t scaletbl[2];
+  scaletbl[0] = 65536u / (uint32_t)(minbw * boxheight);
+  scaletbl[1] = 65536u / (uint32_t)((minbw + 1) * boxheight);
+  if (scaletbl[0] == 65536u || scaletbl[1] == 65536u) {
+    ScaleUVAddCols_C(dst_width, boxheight, x, dx, src_uv, dst_uv);
+    return;
+  }
+  int64_t x64 = x;
+  uint32_t sums0[32] __attribute__((aligned(128)));
+  uint32_t sums1[32] __attribute__((aligned(128)));
+  uint32_t sc0[32] __attribute__((aligned(128)));
+  uint32_t sc1[32] __attribute__((aligned(128)));
+  while (dst_width >= 32) {
+    for (int i = 0; i < 16; ++i) {
+      int ix = (int)(x64 >> 16);
+      x64 += dx;
+      int bw = (int)(x64 >> 16) - ix;
+      uint32_t sc = scaletbl[bw - minbw];
+      SumUV_HVX(src_uv + (ptrdiff_t)ix * 2, bw, &sums0[2 * i],
+                &sums0[2 * i + 1]);
+      sc0[2 * i] = sc;
+      sc0[2 * i + 1] = sc;
+    }
+    for (int i = 0; i < 16; ++i) {
+      int ix = (int)(x64 >> 16);
+      x64 += dx;
+      int bw = (int)(x64 >> 16) - ix;
+      uint32_t sc = scaletbl[bw - minbw];
+      SumUV_HVX(src_uv + (ptrdiff_t)ix * 2, bw, &sums1[2 * i],
+                &sums1[2 * i + 1]);
+      sc1[2 * i] = sc;
+      sc1[2 * i + 1] = sc;
+    }
+    HVX_Vector p0 = Q6_Vw_vmpyie_VwVuh(vloada(sums0), vloada(sc0));
+    HVX_Vector p1 = Q6_Vw_vmpyie_VwVuh(vloada(sums1), vloada(sc1));
+    HVX_Vector h = Q6_Vh_vpacko_VwVw(p1, p0);
+    vstoreu_partial(dst_uv, Q6_Vb_vpacke_VhVh(h, h), 64);
+    dst_uv += 64;
+    dst_width -= 32;
+  }
+  for (int i = 0; i < dst_width; ++i) {
+    int ix = (int)(x64 >> 16);
+    x64 += dx;
+    int bw = (int)(x64 >> 16) - ix;
+    uint32_t sc = scaletbl[bw - minbw];
+    uint32_t u, v;
+    SumUV_HVX(src_uv + (ptrdiff_t)ix * 2, bw, &u, &v);
+    *dst_uv++ = (uint8_t)((u * sc) >> 16);
+    *dst_uv++ = (uint8_t)((v * sc) >> 16);
+  }
+}
+#endif  // HAS_SCALEUVADDCOLS_HVX
+
+#ifdef HAS_SCALEUVADDCOLS_16_HVX
+static __inline void SumUV_16_HVX(const uint32_t* p,
+                                  int bw,
+                                  uint32_t* out_u,
+                                  uint32_t* out_v) {
+  uint32_t u = 0;
+  uint32_t v = 0;
+  int n = bw * 2;
+  if (n >= 32) {
+    HVX_Vector acc = Q6_V_vzero();
+    while (n >= 32) {
+      acc = Q6_Vw_vadd_VwVw(acc, vloadu(p));
+      p += 32;
+      n -= 32;
+    }
+    uint32_t lanes[32] __attribute__((aligned(128)));
+    vstoreu(lanes, acc);
+    for (int i = 0; i < 32; i += 2) {
+      u += lanes[i];
+      v += lanes[i + 1];
+    }
+  }
+  for (int i = 0; i < n; i += 2) {
+    u += p[i];
+    v += p[i + 1];
+  }
+  *out_u = u;
+  *out_v = v;
+}
+
+void ScaleUVAddCols_16_HVX(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint32_t* src_uv,
+                           uint16_t* dst_uv) {
+  if (dst_width <= 0) {
+    return;
+  }
+  int minbw = dx >> 16;
+  if (boxheight <= 0 || x < 0 || dx <= 0 || minbw < 1) {
+    ScaleUVAddCols_16_C(dst_width, boxheight, x, dx, src_uv, dst_uv);
+    return;
+  }
+  uint32_t scaletbl[2];
+  scaletbl[0] = 65536u / (uint32_t)(minbw * boxheight);
+  scaletbl[1] = 65536u / (uint32_t)((minbw + 1) * boxheight);
+  if (scaletbl[0] == 65536u || scaletbl[1] == 65536u) {
+    ScaleUVAddCols_16_C(dst_width, boxheight, x, dx, src_uv, dst_uv);
+    return;
+  }
+  uint32_t sums0[32] __attribute__((aligned(128)));
+  uint32_t sums1[32] __attribute__((aligned(128)));
+  if (dx == 0x30000) {
+    const uint32_t* s = src_uv + (ptrdiff_t)(x >> 16) * 2;
+    uint32_t sc = scaletbl[0];
+    HVX_Vector v_scale = Q6_Vh_vsplat_R((int16_t)sc);
+    while (dst_width >= 32) {
+      for (int i = 0; i < 16; ++i) {
+        sums0[2 * i] = s[0] + s[2] + s[4];
+        sums0[2 * i + 1] = s[1] + s[3] + s[5];
+        s += 6;
+      }
+      for (int i = 0; i < 16; ++i) {
+        sums1[2 * i] = s[0] + s[2] + s[4];
+        sums1[2 * i + 1] = s[1] + s[3] + s[5];
+        s += 6;
+      }
+      vstoreu(dst_uv, MulHi32ToU16_HVX(vloada(sums0), vloada(sums1), v_scale));
+      dst_uv += 64;
+      dst_width -= 32;
+    }
+    for (int i = 0; i < dst_width; ++i) {
+      *dst_uv++ = (uint16_t)(((s[0] + s[2] + s[4]) * sc) >> 16);
+      *dst_uv++ = (uint16_t)(((s[1] + s[3] + s[5]) * sc) >> 16);
+      s += 6;
+    }
+    return;
+  }
+  int64_t x64 = x;
+  uint32_t sc0[32] __attribute__((aligned(128)));
+  uint32_t sc1[32] __attribute__((aligned(128)));
+  while (dst_width >= 32) {
+    for (int i = 0; i < 16; ++i) {
+      int ix = (int)(x64 >> 16);
+      x64 += dx;
+      int bw = (int)(x64 >> 16) - ix;
+      uint32_t sc = scaletbl[bw - minbw];
+      SumUV_16_HVX(src_uv + (ptrdiff_t)ix * 2, bw, &sums0[2 * i],
+                   &sums0[2 * i + 1]);
+      sc0[2 * i] = sc;
+      sc0[2 * i + 1] = sc;
+    }
+    for (int i = 0; i < 16; ++i) {
+      int ix = (int)(x64 >> 16);
+      x64 += dx;
+      int bw = (int)(x64 >> 16) - ix;
+      uint32_t sc = scaletbl[bw - minbw];
+      SumUV_16_HVX(src_uv + (ptrdiff_t)ix * 2, bw, &sums1[2 * i],
+                   &sums1[2 * i + 1]);
+      sc1[2 * i] = sc;
+      sc1[2 * i + 1] = sc;
+    }
+    HVX_Vector p0 = Q6_Vw_vmpyie_VwVuh(vloada(sums0), vloada(sc0));
+    HVX_Vector p1 = Q6_Vw_vmpyie_VwVuh(vloada(sums1), vloada(sc1));
+    vstoreu(dst_uv, Q6_Vh_vpacko_VwVw(p1, p0));
+    dst_uv += 64;
+    dst_width -= 32;
+  }
+  for (int i = 0; i < dst_width; ++i) {
+    int ix = (int)(x64 >> 16);
+    x64 += dx;
+    int bw = (int)(x64 >> 16) - ix;
+    uint32_t sc = scaletbl[bw - minbw];
+    uint32_t u, v;
+    SumUV_16_HVX(src_uv + (ptrdiff_t)ix * 2, bw, &u, &v);
+    *dst_uv++ = (uint16_t)((u * sc) >> 16);
+    *dst_uv++ = (uint16_t)((v * sc) >> 16);
+  }
+}
+#endif  // HAS_SCALEUVADDCOLS_16_HVX
 
 // Sums boxwidth uint32_t elements into 64-bit total(s) without 32-bit lane
 // overflow by splitting into low/high 16-bit halves

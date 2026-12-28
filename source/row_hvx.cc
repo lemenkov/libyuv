@@ -1150,20 +1150,27 @@ void InterpolateRow_HVX(uint8_t* dst_ptr,
   uint32_t y0_32 = (uint32_t)y0_fraction * 0x01010101u;
   uint32_t y1_32 = (uint32_t)y1_fraction * 0x01010101u;
   HVX_Vector v128 = Q6_Vh_vsplat_R(128);
-  while (width > 0) {
-    int w = width >= 128 ? 128 : width;
-    HVX_Vector s0 = vloadu_partial_zero(src_ptr, w);
-    HVX_Vector s1 = vloadu_partial_zero(src_ptr1, w);
+  while (width >= 128) {
+    HVX_Vector s0 = vloadu(src_ptr);
+    HVX_Vector s1 = vloadu(src_ptr1);
     HVX_VectorPair p = Q6_Wuh_vmpy_VubRub(s0, y0_32);
     p = Q6_Wuh_vmpyacc_WuhVubRub(p, s1, y1_32);
     HVX_Vector lo = Q6_Vuh_vadd_VuhVuh_sat(Q6_V_lo_W(p), v128);
     HVX_Vector hi = Q6_Vuh_vadd_VuhVuh_sat(Q6_V_hi_W(p), v128);
-    HVX_Vector out = Q6_Vb_vshuffo_VbVb(hi, lo);
-    vstoreu_partial(dst_ptr, out, w);
+    vstoreu(dst_ptr, Q6_Vb_vshuffo_VbVb(hi, lo));
     src_ptr += 128;
     src_ptr1 += 128;
     dst_ptr += 128;
     width -= 128;
+  }
+  if (width > 0) {
+    HVX_Vector s0 = vloadu_partial_zero(src_ptr, width);
+    HVX_Vector s1 = vloadu_partial_zero(src_ptr1, width);
+    HVX_VectorPair p = Q6_Wuh_vmpy_VubRub(s0, y0_32);
+    p = Q6_Wuh_vmpyacc_WuhVubRub(p, s1, y1_32);
+    HVX_Vector lo = Q6_Vuh_vadd_VuhVuh_sat(Q6_V_lo_W(p), v128);
+    HVX_Vector hi = Q6_Vuh_vadd_VuhVuh_sat(Q6_V_hi_W(p), v128);
+    vstoreu_partial(dst_ptr, Q6_Vb_vshuffo_VbVb(hi, lo), width);
   }
 }
 

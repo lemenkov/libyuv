@@ -2327,17 +2327,15 @@ void InterpolateRow_RVV(uint8_t* dst_ptr,
   }
   // General purpose row blend.
   asm volatile(
-      "vsetvli     zero, %[dst_w], e16, m4, ta, ma\n"
-      "vmv.v.x     v12, %[c128]                  \n"
+      "csrwi       vxrm, 0                       \n"
 
       "1:          \n"
-      "vsetvli     %[vl], %[dst_w], e8, m2, ta, ma\n"
+      "vsetvli     %[vl], %[dst_w], e8, m4, ta, ma\n"
       "vle8.v      v16, (%[src_ptr])             \n"
-      "vmv4r.v     v8, v12                       \n"
-      "vwmaccu.vx  v8, %[y0_fraction], v16       \n"
-      "vle8.v      v16, (%[src_ptr1])            \n"
-      "vwmaccu.vx  v8, %[y1_fraction], v16       \n"
-      "vnsrl.wi    v16, v8, 8                    \n"
+      "vle8.v      v20, (%[src_ptr1])            \n"
+      "vwmulu.vx   v8, v16, %[y0_fraction]       \n"
+      "vwmaccu.vx  v8, %[y1_fraction], v20       \n"
+      "vnclipu.wi  v16, v8, 8                    \n"
       "vse8.v      v16, (%[dst_ptr])             \n"
       "sub         %[dst_w], %[dst_w], %[vl]     \n"
       "add         %[src_ptr], %[src_ptr], %[vl] \n"
@@ -2350,10 +2348,10 @@ void InterpolateRow_RVV(uint8_t* dst_ptr,
         [dst_w] "+r"(dst_w),             // %[dst_w]
         [vl] "=&r"(vl)                   // %[vl]
       : [y0_fraction] "r"(y0_fraction),  // %[y0_fraction]
-        [y1_fraction] "r"(y1_fraction),  // %[y1_fraction]
-        [c128] "r"(128)                  // %[c128]
-      : RVV_VL_CLOBBER "memory", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
-        "v15", "v16", "v17");
+        [y1_fraction] "r"(y1_fraction)   // %[y1_fraction]
+      : RVV_VL_CLOBBER "memory", "vtype", "v8", "v9", "v10", "v11", "v12",
+        "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22",
+        "v23");
 }
 #endif
 
@@ -8069,16 +8067,14 @@ void InterpolateRow_16_RVV(uint16_t* dst_ptr,
   }
   size_t vl;
   asm volatile(
-      "vsetvli     zero, %[w], e32, m8, ta, ma   \n"
-      "vmv.v.x     v16, %[c128]                  \n"
+      "csrwi       vxrm, 0                       \n"
       "1:                                        \n"
       "vsetvli     %[vl], %[w], e16, m4, ta, ma  \n"
       "vle16.v     v0, (%[src0])                 \n"
-      "vmv8r.v     v8, v16                       \n"
-      "vwmaccu.vx  v8, %[y0], v0                 \n"
-      "vle16.v     v0, (%[src1])                 \n"
-      "vwmaccu.vx  v8, %[y1], v0                 \n"
-      "vnsrl.wi    v0, v8, 8                     \n"
+      "vle16.v     v4, (%[src1])                 \n"
+      "vwmulu.vx   v8, v0, %[y0]                 \n"
+      "vwmaccu.vx  v8, %[y1], v4                 \n"
+      "vnclipu.wi  v0, v8, 8                     \n"
       "vse16.v     v0, (%[dst])                  \n"
       "sub         %[w], %[w], %[vl]             \n"
       "slli        %[vl], %[vl], 1               \n"
@@ -8092,11 +8088,9 @@ void InterpolateRow_16_RVV(uint16_t* dst_ptr,
         [w] "+r"(width),        // %[w]
         [vl] "=&r"(vl)          // %[vl]
       : [y0] "r"(y0_fraction),  // %[y0]
-        [y1] "r"(y1_fraction),  // %[y1]
-        [c128] "r"(128)         // %[c128]
-      : "memory", RVV_VL_CLOBBER "vtype", "v0", "v1", "v2", "v3", "v8", "v9",
-        "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19",
-        "v20", "v21", "v22", "v23");
+        [y1] "r"(y1_fraction)   // %[y1]
+      : "memory", RVV_VL_CLOBBER "vtype", "v0", "v1", "v2", "v3", "v4", "v5",
+        "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15");
 }
 #endif  // HAS_INTERPOLATEROW_16_RVV
 

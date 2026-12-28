@@ -105,6 +105,9 @@ extern "C" {
 #define HAS_SCALEUVROWDOWN4BOX_16_AVX2
 #define HAS_SCALEUVROWDOWNEVEN_AVX2
 #define HAS_SCALEUVROWDOWNEVENBOX_AVX2
+#define HAS_SCALEUVROWDOWNEVENBOX_16_AVX2
+#define HAS_SCALEROWDOWN4BILINEAR_AVX2
+#define HAS_SCALEROWDOWN4BILINEAR_16_AVX2
 #define HAS_SCALEUVROWUP2_BILINEAR_16_AVX2
 #define HAS_SCALEUVROWUP2_BILINEAR_AVX2
 #define HAS_SCALEUVROWUP2_LINEAR_16_AVX2
@@ -120,6 +123,8 @@ extern "C" {
       (defined(CLANG_HAS_AVX2) || defined(GCC_HAS_AVX2))))
 #define HAS_SCALEADDCOLS2_AVX2
 #define HAS_SCALEADDCOLS2_16_AVX2
+#define HAS_SCALEUVADDCOLS_AVX2
+#define HAS_SCALEUVADDCOLS_16_AVX2
 #define HAS_SCALEADDCOLS_LARGE_AVX2
 #define HAS_SCALEADDCOLS_LARGE_16_AVX2
 #define HAS_SCALECOLS_AVX2
@@ -217,6 +222,11 @@ extern "C" {
 #if !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
 #define HAS_SCALEROWDOWN4BOX_NEON_DOTPROD
 #define HAS_SCALEUVROWDOWN4BOX_NEON_DOTPROD
+#define HAS_SCALEUVROWDOWNEVENBOX_16_NEON
+#define HAS_SCALEROWDOWN4BILINEAR_NEON
+#define HAS_SCALEROWDOWN4BILINEAR_16_NEON
+#define HAS_SCALEUVADDCOLS_NEON
+#define HAS_SCALEUVADDCOLS_16_NEON
 #endif
 
 // The following are available on AArch64 SME platforms:
@@ -271,6 +281,11 @@ extern "C" {
 #define HAS_SCALEUVROWDOWN4BOX_16_LSX
 #define HAS_SCALEUVROWDOWNEVEN_LSX
 #define HAS_SCALEUVROWDOWNEVENBOX_LSX
+#define HAS_SCALEUVROWDOWNEVENBOX_16_LSX
+#define HAS_SCALEROWDOWN4BILINEAR_LSX
+#define HAS_SCALEROWDOWN4BILINEAR_16_LSX
+#define HAS_SCALEUVADDCOLS_LSX
+#define HAS_SCALEUVADDCOLS_16_LSX
 #define HAS_SCALEUVADDCOLS3_LSX
 #define HAS_SCALEADDCOLS1_16_LSX
 #define HAS_SCALEADDCOLS2_16_LSX
@@ -315,6 +330,11 @@ extern "C" {
 #define HAS_SCALEUVROWDOWN4BOX_16_LASX
 #define HAS_SCALEUVROWDOWNEVEN_LASX
 #define HAS_SCALEUVROWDOWNEVENBOX_LASX
+#define HAS_SCALEUVROWDOWNEVENBOX_16_LASX
+#define HAS_SCALEROWDOWN4BILINEAR_LASX
+#define HAS_SCALEROWDOWN4BILINEAR_16_LASX
+#define HAS_SCALEUVADDCOLS_LASX
+#define HAS_SCALEUVADDCOLS_16_LASX
 #define HAS_SCALEUVADDCOLS3_LASX
 #define HAS_SCALEADDCOLS1_16_LASX
 #define HAS_SCALEADDCOLS2_16_LASX
@@ -383,6 +403,11 @@ extern "C" {
 #define HAS_SCALEADDCOLS_LARGE_RVV
 #define HAS_SCALEADDCOLS_LARGE_16_RVV
 #define HAS_SCALEUVROWDOWNEVENBOX_RVV
+#define HAS_SCALEUVROWDOWNEVENBOX_16_RVV
+#define HAS_SCALEROWDOWN4BILINEAR_RVV
+#define HAS_SCALEROWDOWN4BILINEAR_16_RVV
+#define HAS_SCALEUVADDCOLS_RVV
+#define HAS_SCALEUVADDCOLS_16_RVV
 #endif
 
 // The following are available for WebAssembly SIMD128:
@@ -411,6 +436,11 @@ extern "C" {
 #define HAS_SCALEUVROWDOWN4BOX_16_WASMSIMD
 #define HAS_SCALEUVROWDOWNEVEN_WASMSIMD
 #define HAS_SCALEUVROWDOWNEVENBOX_WASMSIMD
+#define HAS_SCALEUVROWDOWNEVENBOX_16_WASMSIMD
+#define HAS_SCALEROWDOWN4BILINEAR_WASMSIMD
+#define HAS_SCALEROWDOWN4BILINEAR_16_WASMSIMD
+#define HAS_SCALEUVADDCOLS_WASMSIMD
+#define HAS_SCALEUVADDCOLS_16_WASMSIMD
 #define HAS_SCALEUVROWUP2_BILINEAR_WASMSIMD
 #define HAS_SCALEUVROWUP2_LINEAR_WASMSIMD
 #define HAS_SCALEROWDOWN4_16_WASMSIMD
@@ -479,6 +509,11 @@ extern "C" {
 #define HAS_SCALEARGBCOLSUP2_HVX
 #define HAS_SCALEUVROWDOWNEVEN_HVX
 #define HAS_SCALEUVROWDOWNEVENBOX_HVX
+#define HAS_SCALEUVROWDOWNEVENBOX_16_HVX
+#define HAS_SCALEROWDOWN4BILINEAR_HVX
+#define HAS_SCALEROWDOWN4BILINEAR_16_HVX
+#define HAS_SCALEUVADDCOLS_HVX
+#define HAS_SCALEUVADDCOLS_16_HVX
 #define HAS_SCALEADDCOLS1_16_HVX
 #define HAS_SCALEADDCOLS2_16_HVX
 #define HAS_SCALEADDCOLS_LARGE_HVX
@@ -3981,6 +4016,287 @@ void ScaleUVRowDown4Box_16_Any_LASX(const uint16_t* src_ptr,
                                     ptrdiff_t src_stride,
                                     uint16_t* dst_ptr,
                                     int dst_width);
+
+// Even-step 2x2 box downsample for interleaved 16-bit UV.
+void ScaleUVRowDownEvenBox_16_C(const uint16_t* src_uv,
+                                ptrdiff_t src_stride,
+                                int src_stepx,
+                                uint16_t* dst_uv,
+                                int dst_width);
+void ScaleUVRowDownEvenBox_16_AVX2(const uint16_t* src_uv,
+                                   ptrdiff_t src_stride,
+                                   int src_stepx,
+                                   uint16_t* dst_uv,
+                                   int dst_width);
+void ScaleUVRowDownEvenBox_16_Any_AVX2(const uint16_t* src_uv,
+                                       ptrdiff_t src_stride,
+                                       int src_stepx,
+                                       uint16_t* dst_uv,
+                                       int dst_width);
+void ScaleUVRowDownEvenBox_16_NEON(const uint16_t* src_uv,
+                                   ptrdiff_t src_stride,
+                                   int src_stepx,
+                                   uint16_t* dst_uv,
+                                   int dst_width);
+void ScaleUVRowDownEvenBox_16_Any_NEON(const uint16_t* src_uv,
+                                       ptrdiff_t src_stride,
+                                       int src_stepx,
+                                       uint16_t* dst_uv,
+                                       int dst_width);
+void ScaleUVRowDownEvenBox_16_RVV(const uint16_t* src_uv,
+                                  ptrdiff_t src_stride,
+                                  int src_stepx,
+                                  uint16_t* dst_uv,
+                                  int dst_width);
+void ScaleUVRowDownEvenBox_16_HVX(const uint16_t* src_uv,
+                                  ptrdiff_t src_stride,
+                                  int src_stepx,
+                                  uint16_t* dst_uv,
+                                  int dst_width);
+void ScaleUVRowDownEvenBox_16_WASMSIMD(const uint16_t* src_uv,
+                                       ptrdiff_t src_stride,
+                                       int src_stepx,
+                                       uint16_t* dst_uv,
+                                       int dst_width);
+void ScaleUVRowDownEvenBox_16_Any_WASMSIMD(const uint16_t* src_uv,
+                                           ptrdiff_t src_stride,
+                                           int src_stepx,
+                                           uint16_t* dst_uv,
+                                           int dst_width);
+void ScaleUVRowDownEvenBox_16_LSX(const uint16_t* src_uv,
+                                  ptrdiff_t src_stride,
+                                  int src_stepx,
+                                  uint16_t* dst_uv,
+                                  int dst_width);
+void ScaleUVRowDownEvenBox_16_Any_LSX(const uint16_t* src_uv,
+                                      ptrdiff_t src_stride,
+                                      int src_stepx,
+                                      uint16_t* dst_uv,
+                                      int dst_width);
+void ScaleUVRowDownEvenBox_16_LASX(const uint16_t* src_uv,
+                                   ptrdiff_t src_stride,
+                                   int src_stepx,
+                                   uint16_t* dst_uv,
+                                   int dst_width);
+void ScaleUVRowDownEvenBox_16_Any_LASX(const uint16_t* src_uv,
+                                       ptrdiff_t src_stride,
+                                       int src_stepx,
+                                       uint16_t* dst_uv,
+                                       int dst_width);
+
+// 1/4 bilinear downsample using cascaded rounding average (vertical then
+// horizontal on center pixels 4*i+1 and 4*i+2).
+void ScaleRowDown4Bilinear_C(const uint8_t* src_ptr,
+                             ptrdiff_t src_stride,
+                             uint8_t* dst_ptr,
+                             int dst_width);
+void ScaleRowDown4Bilinear_AVX2(const uint8_t* src_ptr,
+                                ptrdiff_t src_stride,
+                                uint8_t* dst_ptr,
+                                int dst_width);
+void ScaleRowDown4Bilinear_Any_AVX2(const uint8_t* src_ptr,
+                                    ptrdiff_t src_stride,
+                                    uint8_t* dst_ptr,
+                                    int dst_width);
+void ScaleRowDown4Bilinear_NEON(const uint8_t* src_ptr,
+                                ptrdiff_t src_stride,
+                                uint8_t* dst_ptr,
+                                int dst_width);
+void ScaleRowDown4Bilinear_Any_NEON(const uint8_t* src_ptr,
+                                    ptrdiff_t src_stride,
+                                    uint8_t* dst_ptr,
+                                    int dst_width);
+void ScaleRowDown4Bilinear_RVV(const uint8_t* src_ptr,
+                               ptrdiff_t src_stride,
+                               uint8_t* dst_ptr,
+                               int dst_width);
+void ScaleRowDown4Bilinear_HVX(const uint8_t* src_ptr,
+                               ptrdiff_t src_stride,
+                               uint8_t* dst_ptr,
+                               int dst_width);
+void ScaleRowDown4Bilinear_Any_HVX(const uint8_t* src_ptr,
+                                   ptrdiff_t src_stride,
+                                   uint8_t* dst_ptr,
+                                   int dst_width);
+void ScaleRowDown4Bilinear_WASMSIMD(const uint8_t* src_ptr,
+                                    ptrdiff_t src_stride,
+                                    uint8_t* dst_ptr,
+                                    int dst_width);
+void ScaleRowDown4Bilinear_Any_WASMSIMD(const uint8_t* src_ptr,
+                                        ptrdiff_t src_stride,
+                                        uint8_t* dst_ptr,
+                                        int dst_width);
+void ScaleRowDown4Bilinear_LSX(const uint8_t* src_ptr,
+                               ptrdiff_t src_stride,
+                               uint8_t* dst_ptr,
+                               int dst_width);
+void ScaleRowDown4Bilinear_Any_LSX(const uint8_t* src_ptr,
+                                   ptrdiff_t src_stride,
+                                   uint8_t* dst_ptr,
+                                   int dst_width);
+void ScaleRowDown4Bilinear_LASX(const uint8_t* src_ptr,
+                                ptrdiff_t src_stride,
+                                uint8_t* dst_ptr,
+                                int dst_width);
+void ScaleRowDown4Bilinear_Any_LASX(const uint8_t* src_ptr,
+                                    ptrdiff_t src_stride,
+                                    uint8_t* dst_ptr,
+                                    int dst_width);
+void ScaleRowDown4Bilinear_16_C(const uint16_t* src_ptr,
+                                ptrdiff_t src_stride,
+                                uint16_t* dst_ptr,
+                                int dst_width);
+void ScaleRowDown4Bilinear_16_AVX2(const uint16_t* src_ptr,
+                                   ptrdiff_t src_stride,
+                                   uint16_t* dst_ptr,
+                                   int dst_width);
+void ScaleRowDown4Bilinear_16_Any_AVX2(const uint16_t* src_ptr,
+                                       ptrdiff_t src_stride,
+                                       uint16_t* dst_ptr,
+                                       int dst_width);
+void ScaleRowDown4Bilinear_16_NEON(const uint16_t* src_ptr,
+                                   ptrdiff_t src_stride,
+                                   uint16_t* dst_ptr,
+                                   int dst_width);
+void ScaleRowDown4Bilinear_16_Any_NEON(const uint16_t* src_ptr,
+                                       ptrdiff_t src_stride,
+                                       uint16_t* dst_ptr,
+                                       int dst_width);
+void ScaleRowDown4Bilinear_16_RVV(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width);
+void ScaleRowDown4Bilinear_16_HVX(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width);
+void ScaleRowDown4Bilinear_16_Any_HVX(const uint16_t* src_ptr,
+                                      ptrdiff_t src_stride,
+                                      uint16_t* dst_ptr,
+                                      int dst_width);
+void ScaleRowDown4Bilinear_16_WASMSIMD(const uint16_t* src_ptr,
+                                       ptrdiff_t src_stride,
+                                       uint16_t* dst_ptr,
+                                       int dst_width);
+void ScaleRowDown4Bilinear_16_Any_WASMSIMD(const uint16_t* src_ptr,
+                                           ptrdiff_t src_stride,
+                                           uint16_t* dst_ptr,
+                                           int dst_width);
+void ScaleRowDown4Bilinear_16_LSX(const uint16_t* src_ptr,
+                                  ptrdiff_t src_stride,
+                                  uint16_t* dst_ptr,
+                                  int dst_width);
+void ScaleRowDown4Bilinear_16_Any_LSX(const uint16_t* src_ptr,
+                                      ptrdiff_t src_stride,
+                                      uint16_t* dst_ptr,
+                                      int dst_width);
+void ScaleRowDown4Bilinear_16_LASX(const uint16_t* src_ptr,
+                                   ptrdiff_t src_stride,
+                                   uint16_t* dst_ptr,
+                                   int dst_width);
+void ScaleRowDown4Bilinear_16_Any_LASX(const uint16_t* src_ptr,
+                                       ptrdiff_t src_stride,
+                                       uint16_t* dst_ptr,
+                                       int dst_width);
+
+// Interleaved UV box-filter column summation (handles integer and fractional
+// dx).
+void ScaleUVAddCols_C(int dst_width,
+                      int boxheight,
+                      int x,
+                      int dx,
+                      const uint16_t* src_uv,
+                      uint8_t* dst_uv);
+void ScaleUVAddCols_AVX2(int dst_width,
+                         int boxheight,
+                         int x,
+                         int dx,
+                         const uint16_t* src_uv,
+                         uint8_t* dst_uv);
+void ScaleUVAddCols_NEON(int dst_width,
+                         int boxheight,
+                         int x,
+                         int dx,
+                         const uint16_t* src_uv,
+                         uint8_t* dst_uv);
+void ScaleUVAddCols_RVV(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_uv,
+                        uint8_t* dst_uv);
+void ScaleUVAddCols_HVX(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_uv,
+                        uint8_t* dst_uv);
+void ScaleUVAddCols_WASMSIMD(int dst_width,
+                             int boxheight,
+                             int x,
+                             int dx,
+                             const uint16_t* src_uv,
+                             uint8_t* dst_uv);
+void ScaleUVAddCols_LSX(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_uv,
+                        uint8_t* dst_uv);
+void ScaleUVAddCols_LASX(int dst_width,
+                         int boxheight,
+                         int x,
+                         int dx,
+                         const uint16_t* src_uv,
+                         uint8_t* dst_uv);
+void ScaleUVAddCols_16_C(int dst_width,
+                         int boxheight,
+                         int x,
+                         int dx,
+                         const uint32_t* src_uv,
+                         uint16_t* dst_uv);
+void ScaleUVAddCols_16_AVX2(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint32_t* src_uv,
+                            uint16_t* dst_uv);
+void ScaleUVAddCols_16_NEON(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint32_t* src_uv,
+                            uint16_t* dst_uv);
+void ScaleUVAddCols_16_RVV(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint32_t* src_uv,
+                           uint16_t* dst_uv);
+void ScaleUVAddCols_16_HVX(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint32_t* src_uv,
+                           uint16_t* dst_uv);
+void ScaleUVAddCols_16_WASMSIMD(int dst_width,
+                                int boxheight,
+                                int x,
+                                int dx,
+                                const uint32_t* src_uv,
+                                uint16_t* dst_uv);
+void ScaleUVAddCols_16_LSX(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint32_t* src_uv,
+                           uint16_t* dst_uv);
+void ScaleUVAddCols_16_LASX(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint32_t* src_uv,
+                            uint16_t* dst_uv);
 
 #ifdef __cplusplus
 }  // extern "C"

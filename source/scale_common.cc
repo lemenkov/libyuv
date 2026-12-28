@@ -142,6 +142,34 @@ void ScaleRowDown4_16_C(const uint16_t* src_ptr,
   }
 }
 
+void ScaleRowDown4Bilinear_C(const uint8_t* src_ptr,
+                             ptrdiff_t src_stride,
+                             uint8_t* dst_ptr,
+                             int dst_width) {
+  int x;
+  for (x = 0; x < dst_width; ++x) {
+    uint8_t a = (uint8_t)((src_ptr[1] + src_ptr[src_stride + 1] + 1) >> 1);
+    uint8_t b = (uint8_t)((src_ptr[2] + src_ptr[src_stride + 2] + 1) >> 1);
+    *dst_ptr++ = (uint8_t)((a + b + 1) >> 1);
+    src_ptr += 4;
+  }
+}
+
+void ScaleRowDown4Bilinear_16_C(const uint16_t* src_ptr,
+                                ptrdiff_t src_stride,
+                                uint16_t* dst_ptr,
+                                int dst_width) {
+  int x;
+  for (x = 0; x < dst_width; ++x) {
+    uint16_t a =
+        (uint16_t)(((uint32_t)src_ptr[1] + src_ptr[src_stride + 1] + 1) >> 1);
+    uint16_t b =
+        (uint16_t)(((uint32_t)src_ptr[2] + src_ptr[src_stride + 2] + 1) >> 1);
+    *dst_ptr++ = (uint16_t)(((uint32_t)a + b + 1) >> 1);
+    src_ptr += 4;
+  }
+}
+
 void ScaleRowDown4Box_C(const uint8_t* src_ptr,
                         ptrdiff_t src_stride,
                         uint8_t* dst,
@@ -1217,6 +1245,109 @@ void ScaleUVRowDownEvenBox_C(const uint8_t* src_uv,
                 2;
     src_uv += src_stepx * 2;
     dst_uv += 2;
+  }
+}
+
+void ScaleUVRowDownEvenBox_16_C(const uint16_t* src_uv,
+                                ptrdiff_t src_stride,
+                                int src_stepx,
+                                uint16_t* dst_uv,
+                                int dst_width) {
+  int x;
+  for (x = 0; x < dst_width; ++x) {
+    dst_uv[0] = (uint16_t)(((uint32_t)src_uv[0] + src_uv[2] +
+                            src_uv[src_stride] + src_uv[src_stride + 2] + 2) >>
+                           2);
+    dst_uv[1] =
+        (uint16_t)(((uint32_t)src_uv[1] + src_uv[3] + src_uv[src_stride + 1] +
+                    src_uv[src_stride + 3] + 2) >>
+                   2);
+    src_uv += (ptrdiff_t)src_stepx * 2;
+    dst_uv += 2;
+  }
+}
+
+void ScaleUVAddCols_C(int dst_width,
+                      int boxheight,
+                      int x,
+                      int dx,
+                      const uint16_t* src_uv,
+                      uint8_t* dst_uv) {
+  int i, j;
+  int minboxwidth = dx >> 16;
+  int w0 = minboxwidth < 1 ? 1 : minboxwidth;
+  int w1 = (minboxwidth + 1) < 1 ? 1 : (minboxwidth + 1);
+  uint32_t scaletbl[2];
+  int64_t x64 = x;
+  scaletbl[0] = 65536u / (uint32_t)(w0 * boxheight);
+  scaletbl[1] = 65536u / (uint32_t)(w1 * boxheight);
+  for (i = 0; i < dst_width; ++i) {
+    int ix = (int)(x64 >> 16);
+    uint32_t u = 0;
+    uint32_t v = 0;
+    int boxwidth;
+    uint32_t scaleval;
+    x64 += dx;
+    boxwidth = (int)(x64 >> 16) - ix;
+    if (boxwidth < 1) {
+      boxwidth = 1;
+    }
+    assert((boxwidth - minboxwidth == 0) || (boxwidth - minboxwidth == 1));
+    scaleval = scaletbl[boxwidth - minboxwidth];
+    for (j = 0; j < boxwidth; ++j) {
+      u += src_uv[(ptrdiff_t)(ix + j) * 2];
+      v += src_uv[(ptrdiff_t)(ix + j) * 2 + 1];
+    }
+    *dst_uv++ = (uint8_t)((u * scaleval) >> 16);
+    *dst_uv++ = (uint8_t)((v * scaleval) >> 16);
+  }
+}
+
+void ScaleUVAddCols_16_C(int dst_width,
+                         int boxheight,
+                         int x,
+                         int dx,
+                         const uint32_t* src_uv,
+                         uint16_t* dst_uv) {
+  int i, j;
+  int minboxwidth = dx >> 16;
+  int w0 = minboxwidth < 1 ? 1 : minboxwidth;
+  int w1 = (minboxwidth + 1) < 1 ? 1 : (minboxwidth + 1);
+  uint32_t scaletbl[2];
+  int64_t x64 = x;
+  if (dx == 0x30000) {
+    uint32_t scaleval = 65536u / (uint32_t)(3 * boxheight);
+    const uint32_t* s = src_uv + (ptrdiff_t)(x >> 16) * 2;
+    for (i = 0; i < dst_width; ++i) {
+      uint32_t u = s[0] + s[2] + s[4];
+      uint32_t v = s[1] + s[3] + s[5];
+      s += 6;
+      *dst_uv++ = (uint16_t)((u * scaleval) >> 16);
+      *dst_uv++ = (uint16_t)((v * scaleval) >> 16);
+    }
+    return;
+  }
+  scaletbl[0] = 65536u / (uint32_t)(w0 * boxheight);
+  scaletbl[1] = 65536u / (uint32_t)(w1 * boxheight);
+  for (i = 0; i < dst_width; ++i) {
+    int ix = (int)(x64 >> 16);
+    uint32_t u = 0;
+    uint32_t v = 0;
+    int boxwidth;
+    uint32_t scaleval;
+    x64 += dx;
+    boxwidth = (int)(x64 >> 16) - ix;
+    if (boxwidth < 1) {
+      boxwidth = 1;
+    }
+    assert((boxwidth - minboxwidth == 0) || (boxwidth - minboxwidth == 1));
+    scaleval = scaletbl[boxwidth - minboxwidth];
+    for (j = 0; j < boxwidth; ++j) {
+      u += src_uv[(ptrdiff_t)(ix + j) * 2];
+      v += src_uv[(ptrdiff_t)(ix + j) * 2 + 1];
+    }
+    *dst_uv++ = (uint16_t)((u * scaleval) >> 16);
+    *dst_uv++ = (uint16_t)((v * scaleval) >> 16);
   }
 }
 

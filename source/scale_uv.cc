@@ -1060,59 +1060,6 @@ static int ScaleUVDown4Box_16(int src_width,
 // The counterpart of ScalePlaneBox in scale.cc. Rows are summed into 16 bit
 // accumulators, then each destination pixel averages its box of source pixels.
 #if HAS_SCALEUVBOX
-static void ScaleUVAddCols1_C(int dst_width,
-                              int boxheight,
-                              int x,
-                              int dx,
-                              const uint16_t* src_uv,
-                              uint8_t* dst_uv) {
-  int i, j;
-  int boxwidth = MIN1(dx >> 16);
-  int scaleval = 65536 / (boxwidth * boxheight);
-  x >>= 16;
-  for (i = 0; i < dst_width; ++i) {
-    int u = 0;
-    int v = 0;
-    for (j = 0; j < boxwidth; ++j) {
-      u += src_uv[(x + j) * 2];
-      v += src_uv[(x + j) * 2 + 1];
-    }
-    x += boxwidth;
-    *dst_uv++ = (uint8_t)(u * scaleval >> 16);
-    *dst_uv++ = (uint8_t)(v * scaleval >> 16);
-  }
-}
-
-static void ScaleUVAddCols2_C(int dst_width,
-                              int boxheight,
-                              int x,
-                              int dx,
-                              const uint16_t* src_uv,
-                              uint8_t* dst_uv) {
-  int i, j;
-  int minboxwidth = dx >> 16;
-  int scaletbl[2];
-  scaletbl[0] = 65536 / (MIN1(minboxwidth) * boxheight);
-  scaletbl[1] = 65536 / (MIN1(minboxwidth + 1) * boxheight);
-  for (i = 0; i < dst_width; ++i) {
-    int ix = x >> 16;
-    int u = 0;
-    int v = 0;
-    int boxwidth;
-    int scaleval;
-    x += dx;
-    boxwidth = MIN1((x >> 16) - ix);
-    assert((boxwidth - minboxwidth == 0) || (boxwidth - minboxwidth == 1));
-    scaleval = scaletbl[boxwidth - minboxwidth];
-    for (j = 0; j < boxwidth; ++j) {
-      u += src_uv[(ix + j) * 2];
-      v += src_uv[(ix + j) * 2 + 1];
-    }
-    *dst_uv++ = (uint8_t)(u * scaleval >> 16);
-    *dst_uv++ = (uint8_t)(v * scaleval >> 16);
-  }
-}
-
 static int ScaleUVBox(int src_width,
                       int src_height,
                       int dst_width,
@@ -1141,7 +1088,42 @@ static int ScaleUVBox(int src_width,
     {
       void (*ScaleUVAddCols)(int dst_width, int boxheight, int x, int dx,
                              const uint16_t* src_uv, uint8_t* dst_uv) =
-          (dx & 0xffff) ? ScaleUVAddCols2_C : ScaleUVAddCols1_C;
+          ScaleUVAddCols_C;
+#if defined(HAS_SCALEUVADDCOLS_AVX2)
+      if (TestCpuFlag(kCpuHasAVX2)) {
+        ScaleUVAddCols = ScaleUVAddCols_AVX2;
+      }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_NEON)
+      if (TestCpuFlag(kCpuHasNEON)) {
+        ScaleUVAddCols = ScaleUVAddCols_NEON;
+      }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_RVV)
+      if (TestCpuFlag(kCpuHasRVV)) {
+        ScaleUVAddCols = ScaleUVAddCols_RVV;
+      }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_HVX)
+      if (TestCpuFlag(kCpuHasHVX)) {
+        ScaleUVAddCols = ScaleUVAddCols_HVX;
+      }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_WASMSIMD)
+      if (TestCpuFlag(kCpuHasWASMSIMD)) {
+        ScaleUVAddCols = ScaleUVAddCols_WASMSIMD;
+      }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_LSX)
+      if (TestCpuFlag(kCpuHasLSX)) {
+        ScaleUVAddCols = ScaleUVAddCols_LSX;
+      }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_LASX)
+      if (TestCpuFlag(kCpuHasLASX)) {
+        ScaleUVAddCols = ScaleUVAddCols_LASX;
+      }
+#endif
       void (*ScaleUVAddCols3)(int dst_width, int scaleval,
                               const uint16_t* src_uv, uint8_t* dst_uv) = NULL;
       // Summing a row is position wise, so an interleaved UV row can be fed to
@@ -1352,70 +1334,6 @@ static int ScaleUVBox(int src_width,
   return 0;
 }
 
-static void ScaleUVAddCols1_16_C(int dst_width,
-                                 int boxheight,
-                                 int x,
-                                 int dx,
-                                 const uint32_t* src_uv,
-                                 uint16_t* dst_uv) {
-  int i, j;
-  int boxwidth = MIN1(dx >> 16);
-  uint32_t scaleval = 65536u / (uint32_t)(boxwidth * boxheight);
-  x >>= 16;
-  if (boxwidth == 3) {
-    const uint32_t* s = src_uv + (ptrdiff_t)x * 2;
-    for (i = 0; i < dst_width; ++i) {
-      uint32_t u = s[0] + s[2] + s[4];
-      uint32_t v = s[1] + s[3] + s[5];
-      s += 6;
-      *dst_uv++ = (uint16_t)((u * scaleval) >> 16);
-      *dst_uv++ = (uint16_t)((v * scaleval) >> 16);
-    }
-    return;
-  }
-  for (i = 0; i < dst_width; ++i) {
-    uint32_t u = 0;
-    uint32_t v = 0;
-    for (j = 0; j < boxwidth; ++j) {
-      u += src_uv[(x + j) * 2];
-      v += src_uv[(x + j) * 2 + 1];
-    }
-    x += boxwidth;
-    *dst_uv++ = (uint16_t)((u * scaleval) >> 16);
-    *dst_uv++ = (uint16_t)((v * scaleval) >> 16);
-  }
-}
-
-static void ScaleUVAddCols2_16_C(int dst_width,
-                                 int boxheight,
-                                 int x,
-                                 int dx,
-                                 const uint32_t* src_uv,
-                                 uint16_t* dst_uv) {
-  int i, j;
-  int minboxwidth = dx >> 16;
-  uint32_t scaletbl[2];
-  scaletbl[0] = 65536u / (uint32_t)(MIN1(minboxwidth) * boxheight);
-  scaletbl[1] = 65536u / (uint32_t)(MIN1(minboxwidth + 1) * boxheight);
-  for (i = 0; i < dst_width; ++i) {
-    int ix = x >> 16;
-    uint32_t u = 0;
-    uint32_t v = 0;
-    int boxwidth;
-    uint32_t scaleval;
-    x += dx;
-    boxwidth = MIN1((x >> 16) - ix);
-    assert((boxwidth - minboxwidth == 0) || (boxwidth - minboxwidth == 1));
-    scaleval = scaletbl[boxwidth - minboxwidth];
-    for (j = 0; j < boxwidth; ++j) {
-      u += src_uv[(ix + j) * 2];
-      v += src_uv[(ix + j) * 2 + 1];
-    }
-    *dst_uv++ = (uint16_t)((u * scaleval) >> 16);
-    *dst_uv++ = (uint16_t)((v * scaleval) >> 16);
-  }
-}
-
 static int ScaleUVBox_16(int src_width,
                          int src_height,
                          int dst_width,
@@ -1441,7 +1359,42 @@ static int ScaleUVBox_16(int src_width,
     uint32_t* row32 = (uint32_t*)buf;
     void (*ScaleUVAddCols)(int dst_width, int boxheight, int x, int dx,
                            const uint32_t* src_uv, uint16_t* dst_uv) =
-        (dx & 0xffff) ? ScaleUVAddCols2_16_C : ScaleUVAddCols1_16_C;
+        ScaleUVAddCols_16_C;
+#if defined(HAS_SCALEUVADDCOLS_16_AVX2)
+    if (TestCpuFlag(kCpuHasAVX2) && dx != 0x30000) {
+      ScaleUVAddCols = ScaleUVAddCols_16_AVX2;
+    }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_16_NEON)
+    if (TestCpuFlag(kCpuHasNEON) && dx != 0x30000) {
+      ScaleUVAddCols = ScaleUVAddCols_16_NEON;
+    }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_16_RVV)
+    if (TestCpuFlag(kCpuHasRVV) && dx != 0x30000) {
+      ScaleUVAddCols = ScaleUVAddCols_16_RVV;
+    }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_16_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      ScaleUVAddCols = ScaleUVAddCols_16_HVX;
+    }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_16_WASMSIMD)
+    if (TestCpuFlag(kCpuHasWASMSIMD)) {
+      ScaleUVAddCols = ScaleUVAddCols_16_WASMSIMD;
+    }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_16_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      ScaleUVAddCols = ScaleUVAddCols_16_LSX;
+    }
+#endif
+#if defined(HAS_SCALEUVADDCOLS_16_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      ScaleUVAddCols = ScaleUVAddCols_16_LASX;
+    }
+#endif
     void (*ScaleAddCols_Large)(int dst_width, int boxheight, int x, int dx,
                                int channels, const uint32_t* src_ptr,
                                uint16_t* dst_ptr) = ScaleAddCols_Large_16_C;
@@ -1743,44 +1696,67 @@ static int ScaleUVDownEven_16(int src_width,
   }
 
   {
-    const int read_width = (dst_width - 1) * col_step + 2;
-    const int src_tmp_stride = (read_width + 31) & ~31;
-    const int dst_tmp_stride = (dst_width + 31) & ~31;
-    const int src_rows = (filtering == kFilterLinear) ? 1 : 2;
-    const size_t buf_words =
-        (size_t)src_tmp_stride * 2 * src_rows + (size_t)dst_tmp_stride * 2;
-    align_buffer_64(row_buf, buf_words * sizeof(uint16_t));
-    if (!row_buf) {
-      return 1;
+    void (*ScaleUVRowDownEvenBox)(const uint16_t* src_uv, ptrdiff_t src_stride,
+                                  int src_stepx, uint16_t* dst_uv,
+                                  int dst_width) = ScaleUVRowDownEvenBox_16_C;
+#if defined(HAS_SCALEUVROWDOWNEVENBOX_16_AVX2)
+    if (TestCpuFlag(kCpuHasAVX2)) {
+      ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_Any_AVX2;
+      if (IS_ALIGNED(dst_width, 2)) {
+        ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_AVX2;
+      }
     }
-    uint16_t* u0 = (uint16_t*)row_buf;
-    uint16_t* u1 = (filtering == kFilterLinear) ? u0 : u0 + src_tmp_stride;
-    uint16_t* v0 = u0 + (ptrdiff_t)src_tmp_stride * src_rows;
-    uint16_t* v1 = (filtering == kFilterLinear) ? v0 : v0 + src_tmp_stride;
-    uint16_t* du = v0 + (ptrdiff_t)src_tmp_stride * src_rows;
-    uint16_t* dv = du + dst_tmp_stride;
-    SplitUVRow_16Func SplitUVRow = GetSplitUVRow_16(read_width);
-    MergeUVRow_16Func MergeUVRow = GetMergeUVRow_16(dst_width);
+#endif
+#if defined(HAS_SCALEUVROWDOWNEVENBOX_16_NEON)
+    if (TestCpuFlag(kCpuHasNEON)) {
+      ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_Any_NEON;
+      if (IS_ALIGNED(dst_width, 4)) {
+        ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_NEON;
+      }
+    }
+#endif
+#if defined(HAS_SCALEUVROWDOWNEVENBOX_16_RVV)
+    if (TestCpuFlag(kCpuHasRVV)) {
+      ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_RVV;
+    }
+#endif
+#if defined(HAS_SCALEUVROWDOWNEVENBOX_16_HVX)
+    if (TestCpuFlag(kCpuHasHVX)) {
+      ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_HVX;
+    }
+#endif
+#if defined(HAS_SCALEUVROWDOWNEVENBOX_16_WASMSIMD)
+    if (TestCpuFlag(kCpuHasWASMSIMD)) {
+      ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_Any_WASMSIMD;
+      if (IS_ALIGNED(dst_width, 2)) {
+        ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_WASMSIMD;
+      }
+    }
+#endif
+#if defined(HAS_SCALEUVROWDOWNEVENBOX_16_LSX)
+    if (TestCpuFlag(kCpuHasLSX)) {
+      ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_Any_LSX;
+      if (IS_ALIGNED(dst_width, 2)) {
+        ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_LSX;
+      }
+    }
+#endif
+#if defined(HAS_SCALEUVROWDOWNEVENBOX_16_LASX)
+    if (TestCpuFlag(kCpuHasLASX)) {
+      ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_Any_LASX;
+      if (IS_ALIGNED(dst_width, 4)) {
+        ScaleUVRowDownEvenBox = ScaleUVRowDownEvenBox_16_LASX;
+      }
+    }
+#endif
+    if (filtering == kFilterLinear) {
+      src_stride = 0;
+    }
     for (j = 0; j < dst_height; ++j) {
-      int i;
-      SplitUVRow(src_uv, u0, v0, 16, read_width);
-      if (filtering != kFilterLinear) {
-        SplitUVRow(src_uv + src_stride, u1, v1, 16, read_width);
-      }
-      for (i = 0; i < dst_width; ++i) {
-        int s = i * col_step;
-        du[i] =
-            (uint16_t)(((uint32_t)u0[s] + u0[s + 1] + u1[s] + u1[s + 1] + 2) >>
-                       2);
-        dv[i] =
-            (uint16_t)(((uint32_t)v0[s] + v0[s + 1] + v1[s] + v1[s + 1] + 2) >>
-                       2);
-      }
-      MergeUVRow(du, dv, dst_uv, 16, dst_width);
+      ScaleUVRowDownEvenBox(src_uv, src_stride, col_step, dst_uv, dst_width);
       src_uv += row_stride;
       dst_uv += dst_stride;
     }
-    free_aligned_buffer_64(row_buf);
   }
   return 0;
 }
@@ -2989,6 +2965,41 @@ static void ScaleUVSimple(int src_width,
                           int dy) {
   int j;
   const int64_t max_y = (int64_t)(src_height - 1) << 16;
+  if (dx == 0 || src_width == 1 || src_width == -1) {
+    const int xi = (src_width == 1 || src_width == -1) ? 0 : (x >> 16);
+    if ((dy == 0 || src_height == 1) && (dst_width & 1) == 0 &&
+        dst_stride <= INT_MAX && dst_stride >= INT_MIN) {
+      int64_t y64 = (src_height == 1) ? 0 : y;
+      if (y64 > max_y) {
+        y64 = max_y;
+      }
+      uint16_t uv;
+      memcpy(&uv, src_uv + (y64 >> 16) * src_stride + (ptrdiff_t)xi * 2, 2);
+      ARGBRect(dst_uv, (int)dst_stride, 0, 0, dst_width >> 1, dst_height,
+               (uint32_t)uv | ((uint32_t)uv << 16));
+    } else {
+      int64_t y64 = (src_height == 1) ? 0 : y;
+      for (j = 0; j < dst_height; ++j) {
+        if (y64 > max_y) {
+          y64 = max_y;
+        }
+        uint16_t uv;
+        memcpy(&uv, src_uv + (y64 >> 16) * src_stride + (ptrdiff_t)xi * 2, 2);
+        if (dst_width >= 2) {
+          ARGBRect(dst_uv, 0, 0, 0, dst_width >> 1, 1,
+                   (uint32_t)uv | ((uint32_t)uv << 16));
+        }
+        if (dst_width & 1) {
+          memcpy(dst_uv + (ptrdiff_t)(dst_width - 1) * 2, &uv, 2);
+        }
+        dst_uv += dst_stride;
+        if (src_height != 1) {
+          y64 += dy;
+        }
+      }
+    }
+    return;
+  }
   void (*ScaleUVCols)(uint8_t* dst_uv, const uint8_t* src_uv, int dst_width,
                       int x, int dx) = ScaleUVCols_C;
 #if defined(HAS_SCALECOLS_16_AVX2) || defined(HAS_SCALECOLSUP2_16_AVX2) ||    \
@@ -3104,6 +3115,35 @@ static void ScaleUVSimple_16(int src_width,
   int j;
   const int64_t max_y = (int64_t)(src_height - 1) << 16;
   (void)src_width;
+  if (dx == 0 || src_width == 1 || src_width == -1) {
+    const int xi = (src_width == 1 || src_width == -1) ? 0 : (x >> 16);
+    if ((dy == 0 || src_height == 1) && dst_stride <= INT_MAX / 2 &&
+        dst_stride >= INT_MIN / 2) {
+      int64_t y64 = (src_height == 1) ? 0 : y;
+      if (y64 > max_y) {
+        y64 = max_y;
+      }
+      uint32_t v32;
+      memcpy(&v32, src_uv + (y64 >> 16) * src_stride + (ptrdiff_t)xi * 2, 4);
+      ARGBRect((uint8_t*)dst_uv, (int)(dst_stride * 2), 0, 0, dst_width,
+               dst_height, v32);
+    } else {
+      int64_t y64 = (src_height == 1) ? 0 : y;
+      for (j = 0; j < dst_height; ++j) {
+        if (y64 > max_y) {
+          y64 = max_y;
+        }
+        uint32_t v32;
+        memcpy(&v32, src_uv + (y64 >> 16) * src_stride + (ptrdiff_t)xi * 2, 4);
+        ARGBRect((uint8_t*)dst_uv, 0, 0, 0, dst_width, 1, v32);
+        dst_uv += dst_stride;
+        if (src_height != 1) {
+          y64 += dy;
+        }
+      }
+    }
+    return;
+  }
   // A 16-bit UV pixel is 4 bytes, identical to ARGB for point sampling.
   void (*ScaleARGBCols)(uint8_t* dst_argb, const uint8_t* src_argb,
                         int dst_width, int x, int dx) = ScaleARGBCols_C;

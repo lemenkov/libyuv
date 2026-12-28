@@ -1115,6 +1115,96 @@ SDANY16C(ScaleUVRowDown4Box_16_Any_LASX,
          2,
          7)
 #endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_AVX2
+SDANY(ScaleRowDown4Bilinear_Any_AVX2,
+      ScaleRowDown4Bilinear_AVX2,
+      ScaleRowDown4Bilinear_C,
+      4,
+      1,
+      15)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_NEON
+SDANY(ScaleRowDown4Bilinear_Any_NEON,
+      ScaleRowDown4Bilinear_NEON,
+      ScaleRowDown4Bilinear_C,
+      4,
+      1,
+      15)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_HVX
+SDANY(ScaleRowDown4Bilinear_Any_HVX,
+      ScaleRowDown4Bilinear_HVX,
+      ScaleRowDown4Bilinear_C,
+      4,
+      1,
+      127)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_WASMSIMD
+SDANY(ScaleRowDown4Bilinear_Any_WASMSIMD,
+      ScaleRowDown4Bilinear_WASMSIMD,
+      ScaleRowDown4Bilinear_C,
+      4,
+      1,
+      7)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_LSX
+SDANY(ScaleRowDown4Bilinear_Any_LSX,
+      ScaleRowDown4Bilinear_LSX,
+      ScaleRowDown4Bilinear_C,
+      4,
+      1,
+      7)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_LASX
+SDANY(ScaleRowDown4Bilinear_Any_LASX,
+      ScaleRowDown4Bilinear_LASX,
+      ScaleRowDown4Bilinear_C,
+      4,
+      1,
+      15)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_AVX2
+SDANY16(ScaleRowDown4Bilinear_16_Any_AVX2,
+        ScaleRowDown4Bilinear_16_AVX2,
+        ScaleRowDown4Bilinear_16_C,
+        4,
+        7)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_NEON
+SDANY16(ScaleRowDown4Bilinear_16_Any_NEON,
+        ScaleRowDown4Bilinear_16_NEON,
+        ScaleRowDown4Bilinear_16_C,
+        4,
+        7)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_HVX
+SDANY16(ScaleRowDown4Bilinear_16_Any_HVX,
+        ScaleRowDown4Bilinear_16_HVX,
+        ScaleRowDown4Bilinear_16_C,
+        4,
+        63)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_WASMSIMD
+SDANY16(ScaleRowDown4Bilinear_16_Any_WASMSIMD,
+        ScaleRowDown4Bilinear_16_WASMSIMD,
+        ScaleRowDown4Bilinear_16_C,
+        4,
+        3)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_LSX
+SDANY16(ScaleRowDown4Bilinear_16_Any_LSX,
+        ScaleRowDown4Bilinear_16_LSX,
+        ScaleRowDown4Bilinear_16_C,
+        4,
+        3)
+#endif
+#ifdef HAS_SCALEROWDOWN4BILINEAR_16_LASX
+SDANY16(ScaleRowDown4Bilinear_16_Any_LASX,
+        ScaleRowDown4Bilinear_16_LASX,
+        ScaleRowDown4Bilinear_16_C,
+        4,
+        7)
+#endif
 #undef SDANY16C
 #undef SDANY16
 #undef SDANY
@@ -1223,6 +1313,56 @@ SDAANY(ScaleUVRowDownEvenBox_Any_AVX2,
        2,
        7)
 #endif
+#define SDAANY16(NAMEANY, SCALEROWDOWN_SIMD, SCALEROWDOWN_C, WPP, MASK)       \
+  void NAMEANY(const uint16_t* src_ptr, ptrdiff_t src_stride, int src_stepx,  \
+               uint16_t* dst_ptr, int dst_width) {                            \
+    int r = dst_width & MASK;                                                 \
+    int n = dst_width & ~MASK;                                                \
+    if (n > 0) {                                                              \
+      SCALEROWDOWN_SIMD(src_ptr, src_stride, src_stepx, dst_ptr, n);          \
+    }                                                                         \
+    if (r > 0) {                                                              \
+      ptrdiff_t np = n;                                                       \
+      SCALEROWDOWN_C(src_ptr + (np * src_stepx) * WPP, src_stride, src_stepx, \
+                     dst_ptr + np * WPP, r);                                  \
+    }                                                                         \
+  }
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_AVX2
+SDAANY16(ScaleUVRowDownEvenBox_16_Any_AVX2,
+         ScaleUVRowDownEvenBox_16_AVX2,
+         ScaleUVRowDownEvenBox_16_C,
+         2,
+         1)
+#endif
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_NEON
+SDAANY16(ScaleUVRowDownEvenBox_16_Any_NEON,
+         ScaleUVRowDownEvenBox_16_NEON,
+         ScaleUVRowDownEvenBox_16_C,
+         2,
+         3)
+#endif
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_WASMSIMD
+SDAANY16(ScaleUVRowDownEvenBox_16_Any_WASMSIMD,
+         ScaleUVRowDownEvenBox_16_WASMSIMD,
+         ScaleUVRowDownEvenBox_16_C,
+         2,
+         1)
+#endif
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_LSX
+SDAANY16(ScaleUVRowDownEvenBox_16_Any_LSX,
+         ScaleUVRowDownEvenBox_16_LSX,
+         ScaleUVRowDownEvenBox_16_C,
+         2,
+         1)
+#endif
+#ifdef HAS_SCALEUVROWDOWNEVENBOX_16_LASX
+SDAANY16(ScaleUVRowDownEvenBox_16_Any_LASX,
+         ScaleUVRowDownEvenBox_16_LASX,
+         ScaleUVRowDownEvenBox_16_C,
+         2,
+         3)
+#endif
+#undef SDAANY16
 #ifdef HAS_SCALEUVROWDOWNEVEN_NEON
 SDAANY(ScaleUVRowDownEven_Any_NEON,
        ScaleUVRowDownEven_NEON,
