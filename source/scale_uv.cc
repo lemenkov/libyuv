@@ -1153,6 +1153,11 @@ static int ScaleUVBox(int src_width,
           }
         }
 #endif
+#if defined(HAS_SCALEUVADDCOLS3_SVE2)
+        if (TestCpuFlag(kCpuHasSVE2)) {
+          ScaleUVAddCols3 = ScaleUVAddCols3_SVE2;
+        }
+#endif
 #if defined(HAS_SCALEUVADDCOLS3_SME)
         if (TestCpuFlag(kCpuHasSME)) {
           ScaleUVAddCols3 = ScaleUVAddCols3_SME;

@@ -1656,6 +1656,8 @@ void ScaleUVRowDownEven_NEON(const uint8_t* src_ptr,
       : "memory", "cc", "d0");
 }
 
+static const uint8_t kNarrowIdx8Neon[8] = {2, 6, 10, 14, 18, 22, 26, 30};
+
 // Scale UV columns by 3 box filter.
 // Reads 96 bytes (24 UV pixels) and writes 16 bytes (8 UV pixels) per loop.
 void ScaleUVAddCols3_NEON(int dst_width,
@@ -1664,6 +1666,7 @@ void ScaleUVAddCols3_NEON(int dst_width,
                           uint8_t* dst_uv) {
   asm volatile(
       "vdup.16     d16, %[scaleval]              \n"
+      "vld1.8      {d17}, [%[idx]]               \n"
       "1:                                        \n"
       "vld3.32     {d0, d2, d4}, [%[src_uv]]!    \n"
       "vld3.32     {d1, d3, d5}, [%[src_uv]]!    \n"
@@ -1677,19 +1680,16 @@ void ScaleUVAddCols3_NEON(int dst_width,
       "vmull.u16   q3, d1, d16                   \n"
       "vmull.u16   q9, d2, d16                   \n"
       "vmull.u16   q10, d3, d16                  \n"
-      "vshrn.i32   d0, q2, #16                   \n"
-      "vshrn.i32   d1, q3, #16                   \n"
-      "vshrn.i32   d2, q9, #16                   \n"
-      "vshrn.i32   d3, q10, #16                  \n"
-      "vmovn.i16   d0, q0                        \n"
-      "vmovn.i16   d1, q1                        \n"
+      "vtbl.8      d0, {d4, d5, d6, d7}, d17     \n"
+      "vtbl.8      d1, {d18, d19, d20, d21}, d17 \n"
       "subs        %[dst_width], %[dst_width], #8 \n"
       "vst1.8      {q0}, [%[dst_uv]]!            \n"
       "bgt         1b                            \n"
       : [src_uv] "+r"(src_uv),       // %[src_uv]
         [dst_uv] "+r"(dst_uv),       // %[dst_uv]
         [dst_width] "+r"(dst_width)  // %[dst_width]
-      : [scaleval] "r"(scaleval)     // %[scaleval]
+      : [scaleval] "r"(scaleval),    // %[scaleval]
+        [idx] "r"(kNarrowIdx8Neon)   // %[idx]
       : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q10");
 }
 
@@ -2233,6 +2233,280 @@ void ScaleARGBColsUp2_NEON(uint8_t* dst_argb,
         [tmp] "=&r"(tmp)
       :
       : "memory", "cc", "q0");
+}
+
+static const uint16_t kBoxMask8Neon[9][8] = {
+    {0, 0, 0, 0, 0, 0, 0, 0},
+    {0xffff, 0, 0, 0, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0, 0, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff},
+};
+
+void ScaleAddCols3_NEON(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  asm volatile(
+      "vdup.16     d6, %[scaleval]               \n"
+      "vld1.8      {d7}, [%[idx]]                \n"
+      "1:                                        \n"
+      "vld3.16     {d0, d2, d4}, [%[src]]!       \n"
+      "vld3.16     {d1, d3, d5}, [%[src]]!       \n"
+      "subs        %[w], %[w], #8                \n"
+      "vadd.u16    q0, q0, q1                    \n"
+      "vadd.u16    q0, q0, q2                    \n"
+      "vmull.u16   q1, d0, d6[0]                 \n"
+      "vmull.u16   q2, d1, d6[0]                 \n"
+      "vtbl.8      d0, {d2, d3, d4, d5}, d7      \n"
+      "vst1.8      {d0}, [%[dst]]!               \n"
+      "bgt         1b                            \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval), [idx] "r"(kNarrowIdx8Neon)
+      : "memory", "cc", "q0", "q1", "q2", "q3");
+}
+
+void ScaleAddCols4_NEON(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  asm volatile(
+      "vdup.16     d16, %[scaleval]              \n"
+      "vld1.8      {d17}, [%[idx]]               \n"
+      "1:                                        \n"
+      "vld1.16     {q0, q1}, [%[src]]!           \n"
+      "vld1.16     {q2, q3}, [%[src]]!           \n"
+      "subs        %[w], %[w], #8                \n"
+      "vpadd.i16   d0, d0, d1                    \n"
+      "vpadd.i16   d1, d2, d3                    \n"
+      "vpadd.i16   d4, d4, d5                    \n"
+      "vpadd.i16   d5, d6, d7                    \n"
+      "vpadd.i16   d0, d0, d1                    \n"
+      "vpadd.i16   d1, d4, d5                    \n"
+      "vmull.u16   q1, d0, d16                   \n"
+      "vmull.u16   q2, d1, d16                   \n"
+      "vtbl.8      d0, {d2, d3, d4, d5}, d17     \n"
+      "vst1.8      {d0}, [%[dst]]!               \n"
+      "bgt         1b                            \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval), [idx] "r"(kNarrowIdx8Neon)
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8");
+}
+
+void ScaleAddCols1_NEON(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  int boxwidth = dx >> 16;
+  uint32_t params[4] = {
+      (uint32_t)boxwidth, 65536u / (uint32_t)(boxwidth * boxheight),
+      (uint32_t)(uintptr_t)kBoxMask8Neon, (uint32_t)(uintptr_t)kNarrowIdx8Neon};
+  const uint16_t* s = src_ptr + (x >> 16);
+  int cnt;
+  uint32_t sum, t;
+  asm volatile(
+      "ldr         %[cnt], [%[p]]                \n"
+      "cmp         %[cnt], #8                    \n"
+      "bgt         5f                            \n"
+      // 5 <= boxwidth <= 8 (4 px/iter, caller trims edge via _Any_).
+      "ldr         %[t], [%[p], #8]              \n"
+      "add         %[t], %[t], %[cnt], lsl #4    \n"
+      "vld1.16     {q8}, [%[t]]                  \n"
+      "ldr         %[sum], [%[p], #4]            \n"
+      "vdup.16     d18, %[sum]                   \n"
+      "ldr         %[t], [%[p], #12]             \n"
+      "vld1.8      {d19}, [%[t]]                 \n"
+      "lsl         %[cnt], %[cnt], #1            \n"
+      "1:                                        \n"
+      "vld1.16     {q0}, [%[s]], %[cnt]          \n"
+      "vld1.16     {q1}, [%[s]], %[cnt]          \n"
+      "vld1.16     {q2}, [%[s]], %[cnt]          \n"
+      "vld1.16     {q3}, [%[s]], %[cnt]          \n"
+      "vand        q0, q0, q8                    \n"
+      "vand        q1, q1, q8                    \n"
+      "vand        q2, q2, q8                    \n"
+      "vand        q3, q3, q8                    \n"
+      "vpadd.i16   d0, d0, d1                    \n"
+      "vpadd.i16   d1, d2, d3                    \n"
+      "vpadd.i16   d2, d4, d5                    \n"
+      "vpadd.i16   d3, d6, d7                    \n"
+      "vpadd.i16   d0, d0, d1                    \n"
+      "vpadd.i16   d1, d2, d3                    \n"
+      "vpadd.i16   d0, d0, d1                    \n"
+      "vmull.u16   q0, d0, d18                   \n"
+      "vtbl.8      d0, {d0, d1}, d19             \n"
+      "subs        %[w], %[w], #4                \n"
+      "vst1.32     {d0[0]}, [%[dst]]!            \n"
+      "bgt         1b                            \n"
+      "b           9f                            \n"
+      // boxwidth >= 9 (8-word reduction + scalar tail per pixel).
+      "5:                                        \n"
+      "veor        q0, q0, q0                    \n"
+      "ldr         %[cnt], [%[p]]                \n"
+      "6:                                        \n"
+      "vld1.16     {q1}, [%[s]]!                 \n"
+      "vadd.u16    q0, q0, q1                    \n"
+      "sub         %[cnt], %[cnt], #8            \n"
+      "cmp         %[cnt], #8                    \n"
+      "bge         6b                            \n"
+      "vpadd.i16   d0, d0, d1                    \n"
+      "vpadd.i16   d0, d0, d0                    \n"
+      "vpadd.i16   d0, d0, d0                    \n"
+      "vmov.u16    %[sum], d0[0]                 \n"
+      "cmp         %[cnt], #0                    \n"
+      "ble         8f                            \n"
+      "7:                                        \n"
+      "ldrh        %[t], [%[s]], #2              \n"
+      "add         %[sum], %[sum], %[t]          \n"
+      "subs        %[cnt], %[cnt], #1            \n"
+      "bgt         7b                            \n"
+      "8:                                        \n"
+      "ldr         %[t], [%[p], #4]              \n"
+      "mul         %[sum], %[sum], %[t]          \n"
+      "lsr         %[sum], %[sum], #16           \n"
+      "strb        %[sum], [%[dst]], #1          \n"
+      "subs        %[w], %[w], #1                \n"
+      "bgt         5b                            \n"
+      "9:                                        \n"
+      : [s] "+r"(s), [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [cnt] "=&r"(cnt),
+        [sum] "=&r"(sum), [t] "=&r"(t)
+      : [p] "r"(params)
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9");
+}
+
+void ScaleAddCols2_NEON(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  int minboxwidth = dx >> 16;
+  uint32_t params[6] = {
+      (uint32_t)minboxwidth,
+      65536u / (uint32_t)(minboxwidth * boxheight),
+      65536u / (uint32_t)((minboxwidth + 1) * boxheight),
+      (uint32_t)dx,
+      (uint32_t)(uintptr_t)kBoxMask8Neon,
+      (uint32_t)(uintptr_t)kNarrowIdx8Neon,
+  };
+  uint32_t t0, t1, t2;
+  asm volatile(
+      "ldr         %[t1], [%[p]]                 \n"
+      "cmp         %[t1], #3                     \n"
+      "bgt         5f                            \n"
+      // 2 <= minboxwidth <= 3 (4 px/iter branchless, mask hi 32b only,
+      // vpaddl.u16 + vtbl.8, trimmed by _Any_).
+      "ldr         %[t0], [%[p], #16]            \n"
+      "add         %[t0], %[t0], %[t1], lsl #4   \n"
+      "add         %[t0], %[t0], #4              \n"
+      "vld1.32     {d16[], d17[]}, [%[t0]]       \n"
+      "add         %[t0], %[t0], #16             \n"
+      "vld1.32     {d18[], d19[]}, [%[t0]]       \n"
+      "vdup.32     q10, %[t1]                    \n"
+      "ldr         %[t1], [%[p], #4]             \n"
+      "vdup.32     q11, %[t1]                    \n"
+      "ldr         %[t1], [%[p], #8]             \n"
+      "vdup.32     q12, %[t1]                    \n"
+      "ldr         %[t0], [%[p], #20]            \n"
+      "vld1.8      {d26}, [%[t0]]                \n"
+      "ldr         %[t0], [%[p], #12]            \n"
+      "1:                                        \n"
+      "lsr         %[t1], %[x], #16              \n"
+      "add         %[x], %[x], %[t0]             \n"
+      "lsr         %[t2], %[x], #16              \n"
+      "add         r12, %[src], %[t1], lsl #1    \n"
+      "vld1.16     {d0}, [r12]                   \n"
+      "sub         %[t2], %[t2], %[t1]           \n"
+      "vmov.32     d6[0], %[t2]                  \n"
+      "lsr         %[t1], %[x], #16              \n"
+      "add         %[x], %[x], %[t0]             \n"
+      "lsr         %[t2], %[x], #16              \n"
+      "add         r12, %[src], %[t1], lsl #1    \n"
+      "vld1.16     {d1}, [r12]                   \n"
+      "sub         %[t2], %[t2], %[t1]           \n"
+      "vmov.32     d6[1], %[t2]                  \n"
+      "lsr         %[t1], %[x], #16              \n"
+      "add         %[x], %[x], %[t0]             \n"
+      "lsr         %[t2], %[x], #16              \n"
+      "add         r12, %[src], %[t1], lsl #1    \n"
+      "vld1.16     {d2}, [r12]                   \n"
+      "sub         %[t2], %[t2], %[t1]           \n"
+      "vmov.32     d7[0], %[t2]                  \n"
+      "lsr         %[t1], %[x], #16              \n"
+      "add         %[x], %[x], %[t0]             \n"
+      "lsr         %[t2], %[x], #16              \n"
+      "add         r12, %[src], %[t1], lsl #1    \n"
+      "vld1.16     {d3}, [r12]                   \n"
+      "sub         %[t2], %[t2], %[t1]           \n"
+      "vmov.32     d7[1], %[t2]                  \n"
+      "vuzp.32     q0, q1                        \n"
+      "vcgt.s32    q3, q3, q10                   \n"
+      "vorr        q2, q3, q8                    \n"
+      "vand        q1, q1, q9                    \n"
+      "vand        q1, q1, q2                    \n"
+      "vadd.u16    q0, q0, q1                    \n"
+      "vpaddl.u16  q0, q0                        \n"
+      "vbsl        q3, q12, q11                  \n"
+      "vmul.i32    q0, q0, q3                    \n"
+      "vtbl.8      d0, {d0, d1}, d26             \n"
+      "subs        %[w], %[w], #4                \n"
+      "vst1.32     {d0[0]}, [%[dst]]!            \n"
+      "bgt         1b                            \n"
+      "b           9f                            \n"
+      // minboxwidth >= 8 (8-word reduction + scalar tail per pixel).
+      "5:                                        \n"
+      "lsr         %[t0], %[x], #16              \n"
+      "ldr         %[t1], [%[p], #12]            \n"
+      "add         %[x], %[x], %[t1]             \n"
+      "lsr         %[t1], %[x], #16              \n"
+      "sub         %[t1], %[t1], %[t0]           \n"
+      "ldr         %[t2], [%[p]]                 \n"
+      "cmp         %[t1], %[t2]                  \n"
+      "beq         51f                           \n"
+      "ldr         %[t2], [%[p], #8]             \n"
+      "b           52f                           \n"
+      "51:                                       \n"
+      "ldr         %[t2], [%[p], #4]             \n"
+      "52:                                       \n"
+      "vmov.32     d4[0], %[t2]                  \n"
+      "add         %[t0], %[src], %[t0], lsl #1  \n"
+      "veor        q0, q0, q0                    \n"
+      "6:                                        \n"
+      "vld1.16     {q1}, [%[t0]]!                \n"
+      "vadd.u16    q0, q0, q1                    \n"
+      "sub         %[t1], %[t1], #8              \n"
+      "cmp         %[t1], #8                     \n"
+      "bge         6b                            \n"
+      "vpadd.i16   d0, d0, d1                    \n"
+      "vpadd.i16   d0, d0, d0                    \n"
+      "vpadd.i16   d0, d0, d0                    \n"
+      "vmov.u16    %[t2], d0[0]                  \n"
+      "cmp         %[t1], #0                     \n"
+      "ble         8f                            \n"
+      "7:                                        \n"
+      "ldrh        r12, [%[t0]], #2              \n"
+      "add         %[t2], %[t2], r12             \n"
+      "subs        %[t1], %[t1], #1              \n"
+      "bgt         7b                            \n"
+      "8:                                        \n"
+      "vmov.32     %[t0], d4[0]                  \n"
+      "mul         %[t2], %[t2], %[t0]           \n"
+      "lsr         %[t2], %[t2], #16             \n"
+      "strb        %[t2], [%[dst]], #1           \n"
+      "subs        %[w], %[w], #1                \n"
+      "bgt         5b                            \n"
+      "9:                                        \n"
+      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "+r"(x), [t0] "=&r"(t0),
+        [t1] "=&r"(t1), [t2] "=&r"(t2)
+      : [src] "r"(src_ptr), [p] "r"(params)
+      : "memory", "cc", "r12", "q0", "q1", "q2", "q3", "q8", "q9", "q10", "q11",
+        "q12", "d26");
 }
 
 void ScaleAddCols1_16_NEON(int dst_width,

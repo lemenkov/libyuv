@@ -661,6 +661,17 @@ void ScaleAddRow_16_LSX(const uint16_t* src_ptr,
 }
 #endif  // HAS_SCALEADDROW_16_LSX
 
+#if defined(HAS_SCALEADDCOLS3_LSX) || defined(HAS_SCALEADDCOLS3_LASX)
+static const uint8_t kScaleAddCols3Shuf16[] = {
+    0, 1, 6,  7,  12, 13, 18, 19, 24, 25, 30, 31, 0,  0,  0,  0,
+    2, 3, 8,  9,  14, 15, 20, 21, 26, 27, 0,  0,  0,  0,  0,  0,
+    4, 5, 10, 11, 16, 17, 22, 23, 28, 29, 0,  0,  0,  0,  0,  0,
+    0, 1, 2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 20, 21, 26, 27,
+    0, 1, 2,  3,  4,  5,  6,  7,  8,  9,  16, 17, 22, 23, 28, 29,
+    0, 1, 2,  3,  4,  5,  6,  7,  8,  9,  18, 19, 24, 25, 30, 31,
+};
+#endif
+
 #if defined(HAS_SCALEUVADDCOLS3_LSX) || defined(HAS_SCALEUVADDCOLS3_LASX) || \
     defined(HAS_SCALEADDCOLS1_16_LSX) || defined(HAS_SCALEADDCOLS1_16_LASX)
 static const uint8_t kScaleUVAddCols3Shuf[] = {
@@ -2586,6 +2597,300 @@ void ScaleUVRowDownEvenBox_LSX(const uint8_t* src_uv,
       : "memory", "$vr0", "$vr1", "$vr2", "$vr3");
 }
 #endif  // HAS_SCALEUVROWDOWNEVENBOX_LSX
+
+#ifdef HAS_SCALEADDCOLS3_LSX
+void ScaleAddCols3_LSX(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr) {
+  asm volatile(
+      "vld              $vr6, %[shuf], 0             \n"
+      "vld              $vr7, %[shuf], 16            \n"
+      "vld              $vr8, %[shuf], 32            \n"
+      "vld              $vr9, %[shuf], 48            \n"
+      "vld              $vr10, %[shuf], 64           \n"
+      "vld              $vr11, %[shuf], 80           \n"
+      "vreplgr2vr.h     $vr12, %[scaleval]           \n"
+      "1:                                            \n"
+      "vld              $vr0, %[src], 0              \n"
+      "vld              $vr1, %[src], 16             \n"
+      "vld              $vr2, %[src], 32             \n"
+      "addi.d           %[src], %[src], 48           \n"
+      "vshuf.b          $vr3, $vr1, $vr0, $vr6       \n"
+      "vshuf.b          $vr4, $vr1, $vr0, $vr7       \n"
+      "vshuf.b          $vr5, $vr1, $vr0, $vr8       \n"
+      "vshuf.b          $vr3, $vr2, $vr3, $vr9       \n"
+      "vshuf.b          $vr4, $vr2, $vr4, $vr10      \n"
+      "vshuf.b          $vr5, $vr2, $vr5, $vr11      \n"
+      "vadd.h           $vr3, $vr3, $vr4             \n"
+      "vadd.h           $vr3, $vr3, $vr5             \n"
+      "vmuh.hu          $vr3, $vr3, $vr12            \n"
+      "vpickev.b        $vr3, $vr3, $vr3             \n"
+      "vstelm.d         $vr3, %[dst], 0, 0           \n"
+      "addi.d           %[dst], %[dst], 8            \n"
+      "addi.w           %[w], %[w], -8               \n"
+      "bnez             %[w], 1b                     \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval), [shuf] "r"(kScaleAddCols3Shuf16)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr9", "$vr10", "$vr11", "$vr12");
+}
+#endif  // HAS_SCALEADDCOLS3_LSX
+
+#ifdef HAS_SCALEADDCOLS4_LSX
+void ScaleAddCols4_LSX(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr) {
+  asm volatile(
+      "vreplgr2vr.h     $vr12, %[scaleval]           \n"
+      "1:                                            \n"
+      "vld              $vr0, %[src], 0              \n"
+      "vld              $vr1, %[src], 16             \n"
+      "vld              $vr2, %[src], 32             \n"
+      "vld              $vr3, %[src], 48             \n"
+      "addi.d           %[src], %[src], 64           \n"
+      "vpickev.h        $vr4, $vr1, $vr0             \n"
+      "vpickod.h        $vr5, $vr1, $vr0             \n"
+      "vadd.h           $vr0, $vr4, $vr5             \n"
+      "vpickev.h        $vr4, $vr3, $vr2             \n"
+      "vpickod.h        $vr5, $vr3, $vr2             \n"
+      "vadd.h           $vr1, $vr4, $vr5             \n"
+      "vpickev.h        $vr4, $vr1, $vr0             \n"
+      "vpickod.h        $vr5, $vr1, $vr0             \n"
+      "vadd.h           $vr0, $vr4, $vr5             \n"
+      "vmuh.hu          $vr0, $vr0, $vr12            \n"
+      "vpickev.b        $vr0, $vr0, $vr0             \n"
+      "vstelm.d         $vr0, %[dst], 0, 0           \n"
+      "addi.d           %[dst], %[dst], 8            \n"
+      "addi.w           %[w], %[w], -8               \n"
+      "bnez             %[w], 1b                     \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr12");
+}
+#endif  // HAS_SCALEADDCOLS4_LSX
+
+#ifdef HAS_SCALEADDCOLS1_LSX
+void ScaleAddCols1_LSX(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr) {
+  int boxwidth, cnt, rem;
+  uint32_t scaleval, sum, val;
+  asm volatile(
+      "srai.w           %[bw], %[dx], 16             \n"
+      "mul.w            %[scaleval], %[bw], %[bh]    \n"
+      "lu12i.w          %[val], 16                   \n"
+      "div.wu           %[scaleval], %[val], %[scaleval] \n"
+      "bstrpick.d       %[val], %[x], 31, 16         \n"
+      "alsl.d           %[s], %[val], %[s], 1        \n"
+      "1:                                            \n"
+      "vldi             $vr0, 0                      \n"
+      "srai.w           %[cnt], %[bw], 3             \n"
+      "2:                                            \n"
+      "vld              $vr1, %[s], 0                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "addi.d           %[s], %[s], 16               \n"
+      "addi.w           %[cnt], %[cnt], -1           \n"
+      "bnez             %[cnt], 2b                   \n"
+      "vbsrl.v          $vr1, $vr0, 8                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 4                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 2                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vpickve2gr.hu    %[sum], $vr0, 0              \n"
+      "andi             %[rem], %[bw], 7             \n"
+      "beqz             %[rem], 4f                   \n"
+      "3:                                            \n"
+      "ld.hu            %[val], %[s], 0              \n"
+      "add.w            %[sum], %[sum], %[val]       \n"
+      "addi.d           %[s], %[s], 2                \n"
+      "addi.w           %[rem], %[rem], -1           \n"
+      "bnez             %[rem], 3b                   \n"
+      "4:                                            \n"
+      "mul.w            %[sum], %[sum], %[scaleval]  \n"
+      "srli.w           %[sum], %[sum], 16           \n"
+      "st.b             %[sum], %[dst], 0            \n"
+      "addi.d           %[dst], %[dst], 1            \n"
+      "addi.w           %[w], %[w], -1               \n"
+      "bnez             %[w], 1b                     \n"
+      : [s] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width),
+        [bw] "=&r"(boxwidth), [cnt] "=&r"(cnt), [rem] "=&r"(rem),
+        [scaleval] "=&r"(scaleval), [sum] "=&r"(sum), [val] "=&r"(val)
+      : [bh] "r"(boxheight), [x] "r"(x), [dx] "r"(dx)
+      : "memory", "$vr0", "$vr1");
+}
+#endif  // HAS_SCALEADDCOLS1_LSX
+
+#ifdef HAS_SCALEADDCOLS2_LSX
+static const uint64_t kBoxMask4La[4] = {
+    0xffffULL,
+    0xffffffffULL,
+    0xffffffffffffULL,
+    0xffffffffffffffffULL,
+};
+
+void ScaleAddCols2_LSX(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr) {
+  int64_t minboxwidth, x64, dx64;
+  uint64_t sc0, sc1, ix, bw, t0, t1, t2, m0, m1;
+  const uint16_t* s;
+  asm volatile(
+      "bstrpick.d       %[x], %[xin], 31, 0          \n"
+      "bstrpick.d       %[dx], %[dxin], 31, 0        \n"
+      "srli.d           %[mb], %[dx], 16             \n"
+      "mul.w            %[t0], %[mb], %[bh]          \n"
+      "lu12i.w          %[t1], 16                    \n"
+      "div.wu           %[s0], %[t1], %[t0]          \n"
+      "add.w            %[t0], %[t0], %[bh]          \n"
+      "div.wu           %[s1], %[t1], %[t0]          \n"
+      "slti             %[t0], %[mb], 4              \n"
+      "beqz             %[t0], 5f                    \n"
+      // 1 <= minboxwidth <= 3 (4 px/iter masked, edge trimmed by _Any_).
+      "addi.d           %[t0], %[mb], -1             \n"
+      "slli.d           %[t0], %[t0], 3              \n"
+      "add.d            %[t0], %[tbl], %[t0]         \n"
+      "ld.d             %[m0], %[t0], 0              \n"
+      "ld.d             %[m1], %[t0], 8              \n"
+      "1:                                            \n"
+      "srli.d           %[ix], %[x], 16              \n"
+      "add.d            %[x], %[x], %[dx]            \n"
+      "srli.d           %[bw], %[x], 16              \n"
+      "slli.d           %[t0], %[ix], 1              \n"
+      "ldx.d            %[t1], %[src], %[t0]         \n"
+      "sub.d            %[bw], %[bw], %[ix]          \n"
+      "sub.d            %[bw], %[bw], %[mb]          \n"
+      "masknez          %[t0], %[m0], %[bw]          \n"
+      "maskeqz          %[t2], %[m1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "and              %[t1], %[t1], %[t0]          \n"
+      "vinsgr2vr.d      $vr0, %[t1], 0               \n"
+      "masknez          %[t0], %[s0], %[bw]          \n"
+      "maskeqz          %[t2], %[s1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "vinsgr2vr.h      $vr4, %[t0], 0               \n"
+      "srli.d           %[ix], %[x], 16              \n"
+      "add.d            %[x], %[x], %[dx]            \n"
+      "srli.d           %[bw], %[x], 16              \n"
+      "slli.d           %[t0], %[ix], 1              \n"
+      "ldx.d            %[t1], %[src], %[t0]         \n"
+      "sub.d            %[bw], %[bw], %[ix]          \n"
+      "sub.d            %[bw], %[bw], %[mb]          \n"
+      "masknez          %[t0], %[m0], %[bw]          \n"
+      "maskeqz          %[t2], %[m1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "and              %[t1], %[t1], %[t0]          \n"
+      "vinsgr2vr.d      $vr0, %[t1], 1               \n"
+      "masknez          %[t0], %[s0], %[bw]          \n"
+      "maskeqz          %[t2], %[s1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "vinsgr2vr.h      $vr4, %[t0], 1               \n"
+      "srli.d           %[ix], %[x], 16              \n"
+      "add.d            %[x], %[x], %[dx]            \n"
+      "srli.d           %[bw], %[x], 16              \n"
+      "slli.d           %[t0], %[ix], 1              \n"
+      "ldx.d            %[t1], %[src], %[t0]         \n"
+      "sub.d            %[bw], %[bw], %[ix]          \n"
+      "sub.d            %[bw], %[bw], %[mb]          \n"
+      "masknez          %[t0], %[m0], %[bw]          \n"
+      "maskeqz          %[t2], %[m1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "and              %[t1], %[t1], %[t0]          \n"
+      "vinsgr2vr.d      $vr1, %[t1], 0               \n"
+      "masknez          %[t0], %[s0], %[bw]          \n"
+      "maskeqz          %[t2], %[s1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "vinsgr2vr.h      $vr4, %[t0], 2               \n"
+      "srli.d           %[ix], %[x], 16              \n"
+      "add.d            %[x], %[x], %[dx]            \n"
+      "srli.d           %[bw], %[x], 16              \n"
+      "slli.d           %[t0], %[ix], 1              \n"
+      "ldx.d            %[t1], %[src], %[t0]         \n"
+      "sub.d            %[bw], %[bw], %[ix]          \n"
+      "sub.d            %[bw], %[bw], %[mb]          \n"
+      "masknez          %[t0], %[m0], %[bw]          \n"
+      "maskeqz          %[t2], %[m1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "and              %[t1], %[t1], %[t0]          \n"
+      "vinsgr2vr.d      $vr1, %[t1], 1               \n"
+      "masknez          %[t0], %[s0], %[bw]          \n"
+      "maskeqz          %[t2], %[s1], %[bw]          \n"
+      "or               %[t0], %[t0], %[t2]          \n"
+      "vinsgr2vr.h      $vr4, %[t0], 3               \n"
+      "vpickev.h        $vr2, $vr1, $vr0             \n"
+      "vpickod.h        $vr3, $vr1, $vr0             \n"
+      "vadd.h           $vr0, $vr2, $vr3             \n"
+      "vpickev.h        $vr2, $vr0, $vr0             \n"
+      "vpickod.h        $vr3, $vr0, $vr0             \n"
+      "vadd.h           $vr0, $vr2, $vr3             \n"
+      "vmuh.hu          $vr0, $vr0, $vr4             \n"
+      "vpickev.b        $vr0, $vr0, $vr0             \n"
+      "vstelm.w         $vr0, %[dst], 0, 0           \n"
+      "addi.d           %[dst], %[dst], 4            \n"
+      "addi.w           %[w], %[w], -4               \n"
+      "bnez             %[w], 1b                     \n"
+      "b                9f                           \n"
+      // minboxwidth >= 8 (8-word reduction + scalar tail per pixel).
+      "5:                                            \n"
+      "srli.d           %[ix], %[x], 16              \n"
+      "add.d            %[x], %[x], %[dx]            \n"
+      "srli.d           %[bw], %[x], 16              \n"
+      "sub.d            %[bw], %[bw], %[ix]          \n"
+      "slli.d           %[s], %[ix], 1               \n"
+      "add.d            %[s], %[src], %[s]           \n"
+      "vldi             $vr0, 0                      \n"
+      "srli.d           %[t0], %[bw], 3              \n"
+      "6:                                            \n"
+      "vld              $vr1, %[s], 0                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "addi.d           %[s], %[s], 16               \n"
+      "addi.d           %[t0], %[t0], -1             \n"
+      "bnez             %[t0], 6b                    \n"
+      "vbsrl.v          $vr1, $vr0, 8                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 4                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 2                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vpickve2gr.hu    %[t1], $vr0, 0               \n"
+      "andi             %[t0], %[bw], 7              \n"
+      "beqz             %[t0], 8f                    \n"
+      "7:                                            \n"
+      "ld.hu            %[t2], %[s], 0               \n"
+      "add.w            %[t1], %[t1], %[t2]          \n"
+      "addi.d           %[s], %[s], 2                \n"
+      "addi.d           %[t0], %[t0], -1             \n"
+      "bnez             %[t0], 7b                    \n"
+      "8:                                            \n"
+      "sub.d            %[t0], %[bw], %[mb]          \n"
+      "masknez          %[t2], %[s0], %[t0]          \n"
+      "maskeqz          %[t0], %[s1], %[t0]          \n"
+      "or               %[t2], %[t2], %[t0]          \n"
+      "mul.w            %[t1], %[t1], %[t2]          \n"
+      "srli.w           %[t1], %[t1], 16             \n"
+      "st.b             %[t1], %[dst], 0             \n"
+      "addi.d           %[dst], %[dst], 1            \n"
+      "addi.w           %[w], %[w], -1               \n"
+      "bnez             %[w], 5b                     \n"
+      "9:                                            \n"
+      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "=&r"(x64),
+        [dx] "=&r"(dx64), [mb] "=&r"(minboxwidth), [s0] "=&r"(sc0),
+        [s1] "=&r"(sc1), [ix] "=&r"(ix), [bw] "=&r"(bw), [t0] "=&r"(t0),
+        [t1] "=&r"(t1), [t2] "=&r"(t2), [m0] "=&r"(m0), [m1] "=&r"(m1),
+        [s] "=&r"(s)
+      : [src] "r"(src_ptr), [bh] "r"(boxheight), [xin] "r"(x), [dxin] "r"(dx),
+        [tbl] "r"(kBoxMask4La)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4");
+}
+#endif  // HAS_SCALEADDCOLS2_LSX
 
 #ifdef HAS_SCALEADDCOLS1_16_LSX
 void ScaleAddCols1_16_LSX(int dst_width,
@@ -5905,6 +6210,224 @@ void ScaleUVRowDownEvenBox_LASX(const uint8_t* src_uv,
       : "memory", "$xr0", "$xr1", "$xr2", "$xr3");
 }
 #endif  // HAS_SCALEUVROWDOWNEVENBOX_LASX
+
+#ifdef HAS_SCALEADDCOLS3_LASX
+void ScaleAddCols3_LASX(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  asm volatile(
+      "vld              $vr6, %[shuf], 0             \n"
+      "vld              $vr7, %[shuf], 16            \n"
+      "vld              $vr8, %[shuf], 32            \n"
+      "vld              $vr9, %[shuf], 48            \n"
+      "vld              $vr10, %[shuf], 64           \n"
+      "vld              $vr11, %[shuf], 80           \n"
+      "xvpermi.d        $xr6, $xr6, 0x44             \n"
+      "xvpermi.d        $xr7, $xr7, 0x44             \n"
+      "xvpermi.d        $xr8, $xr8, 0x44             \n"
+      "xvpermi.d        $xr9, $xr9, 0x44             \n"
+      "xvpermi.d        $xr10, $xr10, 0x44           \n"
+      "xvpermi.d        $xr11, $xr11, 0x44           \n"
+      "xvreplgr2vr.h    $xr12, %[scaleval]           \n"
+      "1:                                            \n"
+      "vld              $vr0, %[src], 0              \n"
+      "vld              $vr1, %[src], 16             \n"
+      "vld              $vr2, %[src], 32             \n"
+      "vld              $vr3, %[src], 48             \n"
+      "vld              $vr4, %[src], 64             \n"
+      "vld              $vr5, %[src], 80             \n"
+      "addi.d           %[src], %[src], 96           \n"
+      "xvpermi.q        $xr0, $xr3, 0x02             \n"
+      "xvpermi.q        $xr1, $xr4, 0x02             \n"
+      "xvpermi.q        $xr2, $xr5, 0x02             \n"
+      "xvshuf.b         $xr3, $xr1, $xr0, $xr6       \n"
+      "xvshuf.b         $xr4, $xr1, $xr0, $xr7       \n"
+      "xvshuf.b         $xr5, $xr1, $xr0, $xr8       \n"
+      "xvshuf.b         $xr3, $xr2, $xr3, $xr9       \n"
+      "xvshuf.b         $xr4, $xr2, $xr4, $xr10      \n"
+      "xvshuf.b         $xr5, $xr2, $xr5, $xr11      \n"
+      "xvadd.h          $xr3, $xr3, $xr4             \n"
+      "xvadd.h          $xr3, $xr3, $xr5             \n"
+      "xvmuh.hu         $xr3, $xr3, $xr12            \n"
+      "xvpickev.b       $xr3, $xr3, $xr3             \n"
+      "xvpermi.d        $xr3, $xr3, 0xd8             \n"
+      "vst              $vr3, %[dst], 0              \n"
+      "addi.d           %[dst], %[dst], 16           \n"
+      "addi.w           %[w], %[w], -16              \n"
+      "bnez             %[w], 1b                     \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval), [shuf] "r"(kScaleAddCols3Shuf16)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7", "$xr8", "$xr9", "$xr10", "$xr11", "$xr12");
+}
+#endif  // HAS_SCALEADDCOLS3_LASX
+
+#ifdef HAS_SCALEADDCOLS4_LASX
+void ScaleAddCols4_LASX(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  asm volatile(
+      "xvreplgr2vr.h    $xr12, %[scaleval]           \n"
+      "1:                                            \n"
+      "xvld             $xr0, %[src], 0              \n"
+      "xvld             $xr1, %[src], 32             \n"
+      "xvld             $xr2, %[src], 64             \n"
+      "xvld             $xr3, %[src], 96             \n"
+      "addi.d           %[src], %[src], 128          \n"
+      "xvpickev.h       $xr4, $xr1, $xr0             \n"
+      "xvpickod.h       $xr5, $xr1, $xr0             \n"
+      "xvadd.h          $xr0, $xr4, $xr5             \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8             \n"
+      "xvpickev.h       $xr4, $xr3, $xr2             \n"
+      "xvpickod.h       $xr5, $xr3, $xr2             \n"
+      "xvadd.h          $xr1, $xr4, $xr5             \n"
+      "xvpermi.d        $xr1, $xr1, 0xd8             \n"
+      "xvpickev.h       $xr4, $xr1, $xr0             \n"
+      "xvpickod.h       $xr5, $xr1, $xr0             \n"
+      "xvadd.h          $xr0, $xr4, $xr5             \n"
+      "xvmuh.hu         $xr0, $xr0, $xr12            \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8             \n"
+      "xvpickev.b       $xr0, $xr0, $xr0             \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8             \n"
+      "vst              $vr0, %[dst], 0              \n"
+      "addi.d           %[dst], %[dst], 16           \n"
+      "addi.w           %[w], %[w], -16              \n"
+      "bnez             %[w], 1b                     \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr12");
+}
+#endif  // HAS_SCALEADDCOLS4_LASX
+
+#ifdef HAS_SCALEADDCOLS1_LASX
+void ScaleAddCols1_LASX(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  int boxwidth, cnt, rem;
+  uint32_t scaleval, sum, val;
+  asm volatile(
+      "srai.w           %[bw], %[dx], 16             \n"
+      "mul.w            %[scaleval], %[bw], %[bh]    \n"
+      "lu12i.w          %[val], 16                   \n"
+      "div.wu           %[scaleval], %[val], %[scaleval] \n"
+      "bstrpick.d       %[val], %[x], 31, 16         \n"
+      "alsl.d           %[s], %[val], %[s], 1        \n"
+      "1:                                            \n"
+      "xvldi            $xr0, 0                      \n"
+      "srai.w           %[cnt], %[bw], 4             \n"
+      "2:                                            \n"
+      "xvld             $xr1, %[s], 0                \n"
+      "xvadd.h          $xr0, $xr0, $xr1             \n"
+      "addi.d           %[s], %[s], 32               \n"
+      "addi.w           %[cnt], %[cnt], -1           \n"
+      "bnez             %[cnt], 2b                   \n"
+      "xvpermi.d        $xr1, $xr0, 0x4e             \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 8                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 4                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 2                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vpickve2gr.hu    %[sum], $vr0, 0              \n"
+      "andi             %[rem], %[bw], 15            \n"
+      "beqz             %[rem], 4f                   \n"
+      "3:                                            \n"
+      "ld.hu            %[val], %[s], 0              \n"
+      "add.w            %[sum], %[sum], %[val]       \n"
+      "addi.d           %[s], %[s], 2                \n"
+      "addi.w           %[rem], %[rem], -1           \n"
+      "bnez             %[rem], 3b                   \n"
+      "4:                                            \n"
+      "mul.w            %[sum], %[sum], %[scaleval]  \n"
+      "srli.w           %[sum], %[sum], 16           \n"
+      "st.b             %[sum], %[dst], 0            \n"
+      "addi.d           %[dst], %[dst], 1            \n"
+      "addi.w           %[w], %[w], -1               \n"
+      "bnez             %[w], 1b                     \n"
+      : [s] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width),
+        [bw] "=&r"(boxwidth), [cnt] "=&r"(cnt), [rem] "=&r"(rem),
+        [scaleval] "=&r"(scaleval), [sum] "=&r"(sum), [val] "=&r"(val)
+      : [bh] "r"(boxheight), [x] "r"(x), [dx] "r"(dx)
+      : "memory", "$xr0", "$xr1");
+}
+#endif  // HAS_SCALEADDCOLS1_LASX
+
+#ifdef HAS_SCALEADDCOLS2_LASX
+void ScaleAddCols2_LASX(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  int64_t minboxwidth, x64, dx64, ix, bw, cnt;
+  const uint16_t* s;
+  uint32_t sc0, sc1, sum, val;
+  asm volatile(
+      "bstrpick.d       %[x], %[xin], 31, 0          \n"
+      "bstrpick.d       %[dx], %[dxin], 31, 0        \n"
+      "srli.d           %[minbw], %[dx], 16          \n"
+      "mul.w            %[cnt], %[minbw], %[bh]      \n"
+      "lu12i.w          %[val], 16                   \n"
+      "div.wu           %[sc0], %[val], %[cnt]       \n"
+      "add.w            %[cnt], %[cnt], %[bh]        \n"
+      "div.wu           %[sc1], %[val], %[cnt]       \n"
+      "1:                                            \n"
+      "srli.d           %[ix], %[x], 16              \n"
+      "add.d            %[x], %[x], %[dx]            \n"
+      "srli.d           %[bw], %[x], 16              \n"
+      "sub.d            %[bw], %[bw], %[ix]          \n"
+      "slli.d           %[s], %[ix], 1               \n"
+      "add.d            %[s], %[src], %[s]           \n"
+      "xvldi            $xr0, 0                      \n"
+      "srli.d           %[cnt], %[bw], 4             \n"
+      "2:                                            \n"
+      "xvld             $xr1, %[s], 0                \n"
+      "xvadd.h          $xr0, $xr0, $xr1             \n"
+      "addi.d           %[s], %[s], 32               \n"
+      "addi.d           %[cnt], %[cnt], -1           \n"
+      "bnez             %[cnt], 2b                   \n"
+      "xvpermi.d        $xr1, $xr0, 0x4e             \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 8                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 4                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vbsrl.v          $vr1, $vr0, 2                \n"
+      "vadd.h           $vr0, $vr0, $vr1             \n"
+      "vpickve2gr.hu    %[sum], $vr0, 0              \n"
+      "andi             %[cnt], %[bw], 15            \n"
+      "beqz             %[cnt], 4f                   \n"
+      "3:                                            \n"
+      "ld.hu            %[val], %[s], 0              \n"
+      "add.w            %[sum], %[sum], %[val]       \n"
+      "addi.d           %[s], %[s], 2                \n"
+      "addi.d           %[cnt], %[cnt], -1           \n"
+      "bnez             %[cnt], 3b                   \n"
+      "4:                                            \n"
+      "sub.d            %[cnt], %[bw], %[minbw]      \n"
+      "masknez          %[val], %[sc0], %[cnt]       \n"
+      "maskeqz          %[cnt], %[sc1], %[cnt]       \n"
+      "or               %[val], %[val], %[cnt]       \n"
+      "mul.w            %[sum], %[sum], %[val]       \n"
+      "srli.w           %[sum], %[sum], 16           \n"
+      "st.b             %[sum], %[dst], 0            \n"
+      "addi.d           %[dst], %[dst], 1            \n"
+      "addi.w           %[w], %[w], -1               \n"
+      "bnez             %[w], 1b                     \n"
+      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "=&r"(x64),
+        [dx] "=&r"(dx64), [minbw] "=&r"(minboxwidth), [sc0] "=&r"(sc0),
+        [sc1] "=&r"(sc1), [ix] "=&r"(ix), [bw] "=&r"(bw), [cnt] "=&r"(cnt),
+        [s] "=&r"(s), [sum] "=&r"(sum), [val] "=&r"(val)
+      : [src] "r"(src_ptr), [bh] "r"(boxheight), [xin] "r"(x), [dxin] "r"(dx)
+      : "memory", "$xr0", "$xr1");
+}
+#endif  // HAS_SCALEADDCOLS2_LASX
 
 #ifdef HAS_SCALEADDCOLS1_16_LASX
 void ScaleAddCols1_16_LASX(int dst_width,

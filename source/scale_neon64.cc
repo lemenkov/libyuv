@@ -2698,6 +2698,327 @@ void ScaleARGBColsUp2_NEON(uint8_t* dst_argb,
       : "memory", "cc", "v0", "v1", "v2");
 }
 
+static const uint16_t kBoxMask8Neon[9][8] = {
+    {0, 0, 0, 0, 0, 0, 0, 0},
+    {0xffff, 0, 0, 0, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0, 0, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0},
+    {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff},
+};
+
+static const uint32_t kRamp0123Neon[4] = {0, 1, 2, 3};
+
+void ScaleAddCols3_NEON(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  asm volatile(
+      "fmov        s7, %w[scaleval]              \n"
+      "1:                                        \n"
+      "ld3         {v0.8h, v1.8h, v2.8h}, [%[src]], #48 \n"
+      "ld3         {v3.8h, v4.8h, v5.8h}, [%[src]], #48 \n"
+      "subs        %w[w], %w[w], #16             \n"
+      "add         v0.8h, v0.8h, v1.8h           \n"
+      "add         v3.8h, v3.8h, v4.8h           \n"
+      "add         v0.8h, v0.8h, v2.8h           \n"
+      "add         v3.8h, v3.8h, v5.8h           \n"
+      "umull       v1.4s, v0.4h, v7.h[0]         \n"
+      "umull2      v0.4s, v0.8h, v7.h[0]         \n"
+      "umull       v4.4s, v3.4h, v7.h[0]         \n"
+      "umull2      v3.4s, v3.8h, v7.h[0]         \n"
+      "uzp2        v0.8h, v1.8h, v0.8h           \n"
+      "uzp2        v3.8h, v4.8h, v3.8h           \n"
+      "uzp1        v0.16b, v0.16b, v3.16b        \n"
+      "str         q0, [%[dst]], #16             \n"
+      "b.gt        1b                            \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval)
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v7");
+}
+
+void ScaleAddCols4_NEON(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  asm volatile(
+      "fmov        s7, %w[scaleval]              \n"
+      "1:                                        \n"
+      "ldp         q0, q1, [%[src]], #32         \n"
+      "ldp         q2, q3, [%[src]], #32         \n"
+      "addp        v0.8h, v0.8h, v1.8h           \n"
+      "addp        v2.8h, v2.8h, v3.8h           \n"
+      "ldp         q4, q5, [%[src]], #32         \n"
+      "ldp         q6, q16, [%[src]], #32        \n"
+      "addp        v0.8h, v0.8h, v2.8h           \n"
+      "addp        v4.8h, v4.8h, v5.8h           \n"
+      "addp        v6.8h, v6.8h, v16.8h          \n"
+      "subs        %w[w], %w[w], #16             \n"
+      "addp        v4.8h, v4.8h, v6.8h           \n"
+      "umull       v1.4s, v0.4h, v7.h[0]         \n"
+      "umull2      v0.4s, v0.8h, v7.h[0]         \n"
+      "umull       v5.4s, v4.4h, v7.h[0]         \n"
+      "umull2      v4.4s, v4.8h, v7.h[0]         \n"
+      "uzp2        v0.8h, v1.8h, v0.8h           \n"
+      "uzp2        v4.8h, v5.8h, v4.8h           \n"
+      "uzp1        v0.16b, v0.16b, v4.16b        \n"
+      "str         q0, [%[dst]], #16             \n"
+      "b.gt        1b                            \n"
+      : [src] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width)
+      : [scaleval] "r"(scaleval)
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16");
+}
+
+void ScaleAddCols1_NEON(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  int64_t boxwidth, cnt;
+  uint64_t sum, t;
+  uint32_t scaleval;
+  asm volatile(
+      "lsr         %w[bw], %w[dx], #16           \n"
+      "mul         %w[sv], %w[bw], %w[bh]        \n"
+      "mov         %w[t], #0x10000               \n"
+      "udiv        %w[sv], %w[t], %w[sv]         \n"
+      "lsr         %w[t], %w[x], #16             \n"
+      "add         %[s], %[s], %[t], lsl #1      \n"
+      "cmp         %w[bw], #8                    \n"
+      "b.gt        5f                            \n"
+      // 5 <= boxwidth <= 8 (4 px/iter masked, edge trimmed by _Any_).
+      "add         %[t], %[tbl], %[bw], lsl #4   \n"
+      "ldr         q6, [%[t]]                    \n"
+      "fmov        s7, %w[sv]                    \n"
+      "movz        %w[t], #0x0602                \n"
+      "movk        %w[t], #0x0e0a, lsl #16       \n"
+      "fmov        s5, %w[t]                     \n"
+      "lsl         %[cnt], %[bw], #1             \n"
+      "1:                                        \n"
+      "ld1         {v0.8h}, [%[s]], %[cnt]       \n"
+      "ld1         {v1.8h}, [%[s]], %[cnt]       \n"
+      "ld1         {v2.8h}, [%[s]], %[cnt]       \n"
+      "ld1         {v3.8h}, [%[s]], %[cnt]       \n"
+      "and         v0.16b, v0.16b, v6.16b        \n"
+      "and         v1.16b, v1.16b, v6.16b        \n"
+      "and         v2.16b, v2.16b, v6.16b        \n"
+      "and         v3.16b, v3.16b, v6.16b        \n"
+      "addp        v0.8h, v0.8h, v1.8h           \n"
+      "addp        v2.8h, v2.8h, v3.8h           \n"
+      "addp        v0.8h, v0.8h, v2.8h           \n"
+      "addp        v0.8h, v0.8h, v0.8h           \n"
+      "umull       v0.4s, v0.4h, v7.h[0]         \n"
+      "tbl         v0.8b, {v0.16b}, v5.8b        \n"
+      "subs        %w[w], %w[w], #4              \n"
+      "str         s0, [%[dst]], #4              \n"
+      "b.gt        1b                            \n"
+      "b           9f                            \n"
+      // boxwidth >= 9 (8-word reduction + scalar tail per pixel).
+      "5:                                        \n"
+      "movi        v0.8h, #0                     \n"
+      "mov         %w[cnt], %w[bw]               \n"
+      "6:                                        \n"
+      "ldr         q1, [%[s]], #16               \n"
+      "add         v0.8h, v0.8h, v1.8h           \n"
+      "sub         %w[cnt], %w[cnt], #8          \n"
+      "cmp         %w[cnt], #8                   \n"
+      "b.ge        6b                            \n"
+      "addv        h0, v0.8h                     \n"
+      "umov        %w[sum], v0.h[0]              \n"
+      "cbz         %w[cnt], 8f                   \n"
+      "7:                                        \n"
+      "ldrh        %w[t], [%[s]], #2             \n"
+      "add         %w[sum], %w[sum], %w[t]       \n"
+      "subs        %w[cnt], %w[cnt], #1          \n"
+      "b.gt        7b                            \n"
+      "8:                                        \n"
+      "mul         %w[sum], %w[sum], %w[sv]      \n"
+      "lsr         %w[sum], %w[sum], #16         \n"
+      "strb        %w[sum], [%[dst]], #1         \n"
+      "subs        %w[w], %w[w], #1              \n"
+      "b.gt        5b                            \n"
+      "9:                                        \n"
+      : [s] "+r"(src_ptr), [dst] "+r"(dst_ptr), [w] "+r"(dst_width),
+        [bw] "=&r"(boxwidth), [cnt] "=&r"(cnt), [sum] "=&r"(sum), [t] "=&r"(t),
+        [sv] "=&r"(scaleval)
+      : [bh] "r"(boxheight), [x] "r"(x), [dx] "r"(dx), [tbl] "r"(kBoxMask8Neon)
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v5", "v6", "v7");
+}
+
+void ScaleAddCols2_NEON(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr) {
+  int64_t minboxwidth, x64, dx64, i0, i1, i2, i3;
+  uint32_t s0, s1, sv, t;
+  asm volatile(
+      "mov         %w[x], %w[xin]                \n"
+      "mov         %w[dx], %w[dxin]              \n"
+      "lsr         %w[mb], %w[dx], #16           \n"
+      "mul         %w[t], %w[mb], %w[bh]         \n"
+      "mov         %w[sv], #0x10000              \n"
+      "udiv        %w[s0], %w[sv], %w[t]         \n"
+      "add         %w[t], %w[t], %w[bh]          \n"
+      "udiv        %w[s1], %w[sv], %w[t]         \n"
+      "cmp         %w[mb], #7                    \n"
+      "b.gt        5f                            \n"
+      "dup         v16.4s, %w[x]                 \n"
+      "dup         v18.4s, %w[dx]                \n"
+      "ldr         q17, [%[ramp]]                \n"
+      "mla         v16.4s, v17.4s, v18.4s        \n"
+      "shl         v19.4s, v18.4s, #2            \n"
+      "dup         v20.4s, %w[mb]                \n"
+      "dup         v23.4s, %w[s0]                \n"
+      "dup         v24.4s, %w[s1]                \n"
+      "movz        %w[t], #0x0602                \n"
+      "movk        %w[t], #0x0e0a, lsl #16       \n"
+      "fmov        s5, %w[t]                     \n"
+      "add         %[i0], %[tbl], %[mb], lsl #4  \n"
+      "cmp         %w[mb], #3                    \n"
+      "b.gt        2f                            \n"
+      // 2 <= minboxwidth <= 3 (4 px/iter, mask hi 32b only, uaddlp + tbl,
+      // trimmed by _Any_).
+      "add         %[i0], %[i0], #4              \n"
+      "ld1r        {v21.4s}, [%[i0]]             \n"
+      "add         %[i0], %[i0], #16             \n"
+      "ld1r        {v22.4s}, [%[i0]]             \n"
+      "1:                                        \n"
+      "lsr         %[i0], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "lsr         %[i1], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "lsr         %[i2], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "lsr         %[i3], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "add         v2.4s, v16.4s, v18.4s         \n"
+      "ushr        v3.4s, v16.4s, #16            \n"
+      "ushr        v2.4s, v2.4s, #16             \n"
+      "add         v16.4s, v16.4s, v19.4s        \n"
+      "sub         v2.4s, v2.4s, v3.4s           \n"
+      "cmgt        v2.4s, v2.4s, v20.4s          \n"
+      "add         %[i0], %[src], %[i0], lsl #1  \n"
+      "add         %[i1], %[src], %[i1], lsl #1  \n"
+      "add         %[i2], %[src], %[i2], lsl #1  \n"
+      "add         %[i3], %[src], %[i3], lsl #1  \n"
+      "ldr         d0, [%[i0]]                   \n"
+      "ldr         d4, [%[i1]]                   \n"
+      "ldr         d1, [%[i2]]                   \n"
+      "ldr         d6, [%[i3]]                   \n"
+      "zip1        v0.2d, v0.2d, v4.2d           \n"
+      "zip1        v1.2d, v1.2d, v6.2d           \n"
+      "uzp1        v3.4s, v0.4s, v1.4s           \n"
+      "uzp2        v1.4s, v0.4s, v1.4s           \n"
+      "orr         v4.16b, v2.16b, v21.16b       \n"
+      "and         v1.16b, v1.16b, v22.16b       \n"
+      "and         v1.16b, v1.16b, v4.16b        \n"
+      "add         v0.8h, v3.8h, v1.8h           \n"
+      "uaddlp      v0.4s, v0.8h                  \n"
+      "bsl         v2.16b, v24.16b, v23.16b      \n"
+      "mul         v0.4s, v0.4s, v2.4s           \n"
+      "tbl         v0.8b, {v0.16b}, v5.8b        \n"
+      "subs        %w[w], %w[w], #4              \n"
+      "str         s0, [%[dst]], #4              \n"
+      "b.gt        1b                            \n"
+      "b           9f                            \n"
+      // 4 <= minboxwidth <= 7 (4 px/iter, mask hi 64b only, uaddlp + tbl,
+      // trimmed by _Any_).
+      "2:                                        \n"
+      "add         %[i0], %[i0], #8              \n"
+      "ld1r        {v21.2d}, [%[i0]]             \n"
+      "add         %[i0], %[i0], #16             \n"
+      "ld1r        {v22.2d}, [%[i0]]             \n"
+      "3:                                        \n"
+      "lsr         %[i0], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "lsr         %[i1], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "lsr         %[i2], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "lsr         %[i3], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "add         v25.4s, v16.4s, v18.4s        \n"
+      "ushr        v26.4s, v16.4s, #16           \n"
+      "ushr        v25.4s, v25.4s, #16           \n"
+      "add         v16.4s, v16.4s, v19.4s        \n"
+      "sub         v25.4s, v25.4s, v26.4s        \n"
+      "cmgt        v25.4s, v25.4s, v20.4s        \n"
+      "add         %[i0], %[src], %[i0], lsl #1  \n"
+      "add         %[i1], %[src], %[i1], lsl #1  \n"
+      "add         %[i2], %[src], %[i2], lsl #1  \n"
+      "add         %[i3], %[src], %[i3], lsl #1  \n"
+      "ldr         q0, [%[i0]]                   \n"
+      "ldr         q1, [%[i1]]                   \n"
+      "ldr         q2, [%[i2]]                   \n"
+      "ldr         q3, [%[i3]]                   \n"
+      "zip1        v4.2d, v0.2d, v1.2d           \n"
+      "zip2        v0.2d, v0.2d, v1.2d           \n"
+      "zip1        v6.2d, v2.2d, v3.2d           \n"
+      "zip2        v2.2d, v2.2d, v3.2d           \n"
+      "sxtl        v1.2d, v25.2s                 \n"
+      "sxtl2       v3.2d, v25.4s                 \n"
+      "bsl         v1.16b, v22.16b, v21.16b      \n"
+      "bsl         v3.16b, v22.16b, v21.16b      \n"
+      "and         v0.16b, v0.16b, v1.16b        \n"
+      "and         v2.16b, v2.16b, v3.16b        \n"
+      "add         v0.8h, v0.8h, v4.8h           \n"
+      "add         v2.8h, v2.8h, v6.8h           \n"
+      "addp        v0.8h, v0.8h, v2.8h           \n"
+      "uaddlp      v0.4s, v0.8h                  \n"
+      "bsl         v25.16b, v24.16b, v23.16b     \n"
+      "mul         v0.4s, v0.4s, v25.4s          \n"
+      "tbl         v0.8b, {v0.16b}, v5.8b        \n"
+      "subs        %w[w], %w[w], #4              \n"
+      "str         s0, [%[dst]], #4              \n"
+      "b.gt        3b                            \n"
+      "b           9f                            \n"
+      // minboxwidth >= 8 (8-word reduction + scalar tail per pixel).
+      "5:                                        \n"
+      "lsr         %[i0], %[x], #16              \n"
+      "add         %[x], %[x], %[dx]             \n"
+      "lsr         %[i1], %[x], #16              \n"
+      "sub         %[i1], %[i1], %[i0]           \n"
+      "cmp         %w[i1], %w[mb]                \n"
+      "csel        %w[sv], %w[s0], %w[s1], eq    \n"
+      "add         %[i2], %[src], %[i0], lsl #1  \n"
+      "movi        v0.8h, #0                     \n"
+      "6:                                        \n"
+      "ldr         q1, [%[i2]], #16              \n"
+      "add         v0.8h, v0.8h, v1.8h           \n"
+      "sub         %w[i1], %w[i1], #8            \n"
+      "cmp         %w[i1], #8                    \n"
+      "b.ge        6b                            \n"
+      "addv        h0, v0.8h                     \n"
+      "umov        %w[i3], v0.h[0]               \n"
+      "cbz         %w[i1], 8f                    \n"
+      "7:                                        \n"
+      "ldrh        %w[t], [%[i2]], #2            \n"
+      "add         %w[i3], %w[i3], %w[t]         \n"
+      "subs        %w[i1], %w[i1], #1            \n"
+      "b.gt        7b                            \n"
+      "8:                                        \n"
+      "mul         %w[i3], %w[i3], %w[sv]        \n"
+      "lsr         %w[i3], %w[i3], #16           \n"
+      "strb        %w[i3], [%[dst]], #1          \n"
+      "subs        %w[w], %w[w], #1              \n"
+      "b.gt        5b                            \n"
+      "9:                                        \n"
+      : [dst] "+r"(dst_ptr), [w] "+r"(dst_width), [x] "=&r"(x64),
+        [dx] "=&r"(dx64), [mb] "=&r"(minboxwidth), [s0] "=&r"(s0),
+        [s1] "=&r"(s1), [i0] "=&r"(i0), [i1] "=&r"(i1), [i2] "=&r"(i2),
+        [i3] "=&r"(i3), [sv] "=&r"(sv), [t] "=&r"(t)
+      : [src] "r"(src_ptr), [bh] "r"(boxheight), [xin] "r"(x), [dxin] "r"(dx),
+        [ramp] "r"(kRamp0123Neon), [tbl] "r"(kBoxMask8Neon)
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v16", "v17",
+        "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26");
+}
+
 void ScaleAddCols1_16_NEON(int dst_width,
                            int boxheight,
                            int x,

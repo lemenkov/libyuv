@@ -3129,6 +3129,8 @@ void ScaleAddCols1_AVX2(int dst_width,
       "vpcmpeqd    %%ymm5,%%ymm5,%%ymm5          \n"
       "vpsrld      $16,%%ymm5,%%ymm5             \n"
       "vpbroadcastd %[scaleval],%%ymm6           \n"
+      "mov         $0x0e0a0602,%k[tmp1]          \n"
+      "vmovd       %k[tmp1],%%xmm7               \n"
 
       LABELALIGN
       "41:         \n"
@@ -3160,9 +3162,7 @@ void ScaleAddCols1_AVX2(int dst_width,
       "vextracti128 $1,%%ymm0,%%xmm1             \n"
       "vpunpckldq  %%xmm1,%%xmm0,%%xmm0          \n"
       "vpmulld     %%xmm6,%%xmm0,%%xmm0          \n"
-      "vpsrld      $16,%%xmm0,%%xmm0             \n"
-      "vpackusdw   %%xmm0,%%xmm0,%%xmm0          \n"
-      "vpackuswb   %%xmm0,%%xmm0,%%xmm0          \n"
+      "vpshufb     %%xmm7,%%xmm0,%%xmm0          \n"
       "vmovd       %%xmm0,(%[dst_ptr])           \n"
       "lea         0x4(%[dst_ptr]),%[dst_ptr]    \n"
       "sub         $0x4,%[dst_width]             \n"
@@ -3477,6 +3477,8 @@ void ScaleAddCols2_AVX2(int dst_width,
       "vbroadcasti128 (%q[tmp0]),%%ymm9          \n"
       "mov         0x28(%[p]),%q[tmp0]           \n"
       "vbroadcasti128 (%q[tmp0]),%%ymm10         \n"
+      "mov         $0x0e0a0602,%k[tmp0]          \n"
+      "vmovd       %k[tmp0],%%xmm11              \n"
 
       LABELALIGN
       "21:         \n"
@@ -3538,9 +3540,7 @@ void ScaleAddCols2_AVX2(int dst_width,
       "vpunpckldq  %%xmm1,%%xmm0,%%xmm0          \n"
       "vpblendvb   %%xmm14,%%xmm8,%%xmm7,%%xmm1  \n"
       "vpmulld     %%xmm1,%%xmm0,%%xmm0          \n"
-      "vpsrld      $16,%%xmm0,%%xmm0             \n"
-      "vpackusdw   %%xmm0,%%xmm0,%%xmm0          \n"
-      "vpackuswb   %%xmm0,%%xmm0,%%xmm0          \n"
+      "vpshufb     %%xmm11,%%xmm0,%%xmm0         \n"
       "vmovd       %%xmm0,(%[dst])               \n"
       "lea         0x4(%[dst]),%[dst]            \n"
       "sub         $0x4,%k[w]                    \n"
@@ -4662,16 +4662,11 @@ void ScaleAddCols1_AVX512BW(int dst_width,
     return;
   }
   int boxwidth = dx >> 16;
-  if (boxwidth < 1) {
-    boxwidth = 1;
-  }
   int scaleval = 65536 / (boxwidth * boxheight);
   src_ptr += (x >> 16);
   intptr_t temp, mask;
   asm volatile(
-      "mov         $0x0000ffff,%k[temp]          \n"
-      "vpbroadcastd %k[temp],%%zmm6              \n"
-      "vpbroadcastd %k[scaleval],%%zmm7          \n"
+      "vpbroadcastw %k[scaleval],%%zmm7          \n"
       "cmp         $4,%k[bw]                     \n"
       "jg          20f                           \n"
 
@@ -4709,15 +4704,10 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       "vpermi2w    %%zmm1,%%zmm0,%%zmm2%{%%k2%}%{z%}    \n"
       "vmovdqa64   %%zmm5,%%zmm3                 \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm3%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm3,%%zmm2,%%zmm2          \n"
       "vpsrld      $16,%%zmm2,%%zmm0             \n"
-      "vpandd      %%zmm6,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm3,%%zmm1             \n"
-      "vpandd      %%zmm6,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
-      "vpaddd      %%zmm1,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm3,%%zmm2,%%zmm2          \n"
-      "vpmulld     %%zmm7,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm2,%%zmm2             \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpmulhuw    %%zmm7,%%zmm2,%%zmm2          \n"
       "vpmovdb     %%zmm2,(%[dst_ptr])           \n"
       "lea         0x10(%[dst_ptr]),%[dst_ptr]   \n"
       "sub         $0x10,%[dst_width]            \n"
@@ -4739,15 +4729,10 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       "vpermi2w    %%zmm1,%%zmm0,%%zmm2%{%%k2%}%{z%}    \n"
       "vmovdqa64   %%zmm5,%%zmm3                 \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm3%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm3,%%zmm2,%%zmm2          \n"
       "vpsrld      $16,%%zmm2,%%zmm0             \n"
-      "vpandd      %%zmm6,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm3,%%zmm1             \n"
-      "vpandd      %%zmm6,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
-      "vpaddd      %%zmm1,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm3,%%zmm2,%%zmm2          \n"
-      "vpmulld     %%zmm7,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm2,%%zmm2             \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpmulhuw    %%zmm7,%%zmm2,%%zmm2          \n"
       "mov         $-1,%q[mask]                  \n"
       "bzhi        %q[dst_width],%q[mask],%q[mask]\n"
       "kmovw       %k[mask],%%k1                 \n"
@@ -4792,17 +4777,12 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       "vpermi2w    %%zmm1,%%zmm0,%%zmm2          \n"
       "vmovdqa64   %%zmm5,%%zmm3                 \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm3%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm3,%%zmm2,%%zmm2          \n"
       "vpsrld      $16,%%zmm2,%%zmm0             \n"
-      "vpandd      %%zmm6,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm3,%%zmm1             \n"
-      "vpandd      %%zmm6,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
-      "vpaddd      %%zmm1,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm3,%%zmm2,%%zmm2          \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
       "vpsrlq      $32,%%zmm2,%%zmm0             \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
-      "vpmulld     %%zmm7,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm2,%%zmm2             \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpmulhuw    %%zmm7,%%zmm2,%%zmm2          \n"
       "vpmovqb     %%zmm2,(%[dst_ptr])           \n"
       "lea         0x8(%[dst_ptr]),%[dst_ptr]    \n"
       "sub         $0x8,%[dst_width]             \n"
@@ -4824,17 +4804,12 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       "vpermi2w    %%zmm1,%%zmm0,%%zmm2          \n"
       "vmovdqa64   %%zmm5,%%zmm3                 \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm3%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm3,%%zmm2,%%zmm2          \n"
       "vpsrld      $16,%%zmm2,%%zmm0             \n"
-      "vpandd      %%zmm6,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm3,%%zmm1             \n"
-      "vpandd      %%zmm6,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
-      "vpaddd      %%zmm1,%%zmm3,%%zmm3          \n"
-      "vpaddd      %%zmm3,%%zmm2,%%zmm2          \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
       "vpsrlq      $32,%%zmm2,%%zmm0             \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
-      "vpmulld     %%zmm7,%%zmm2,%%zmm2          \n"
-      "vpsrld      $16,%%zmm2,%%zmm2             \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpmulhuw    %%zmm7,%%zmm2,%%zmm2          \n"
       "mov         $-1,%q[mask]                  \n"
       "bzhi        %q[dst_width],%q[mask],%q[mask]\n"
       "kmovw       %k[mask],%%k1                 \n"
@@ -4860,31 +4835,26 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       "32:         \n"
       "vmovdqu16   (%q[mask]),%%zmm0             \n"
       "lea         0x40(%q[mask]),%q[mask]       \n"
-      "vpsrld      $16,%%zmm0,%%zmm1             \n"
-      "vpandd      %%zmm6,%%zmm0,%%zmm0          \n"
-      "vpaddd      %%zmm1,%%zmm0,%%zmm0          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
       "sub         $0x20,%q[temp]                \n"
       "jge         32b                           \n"
       "33:         \n"
       "add         $0x20,%q[temp]                \n"
       "jle         34f                           \n"
       "vmovdqu16   (%q[mask]),%%zmm0%{%%k1%}%{z%}\n"
-      "vpsrld      $16,%%zmm0,%%zmm1             \n"
-      "vpandd      %%zmm6,%%zmm0,%%zmm0          \n"
-      "vpaddd      %%zmm1,%%zmm0,%%zmm0          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
       "34:         \n"
       "vextracti64x4 $1,%%zmm2,%%ymm0            \n"
-      "vpaddd      %%ymm0,%%ymm2,%%ymm2          \n"
+      "vpaddw      %%ymm0,%%ymm2,%%ymm2          \n"
       "vextracti128 $1,%%ymm2,%%xmm0             \n"
-      "vpaddd      %%xmm0,%%xmm2,%%xmm2          \n"
-      "vpshufd     $0xee,%%xmm2,%%xmm0           \n"
-      "vpaddd      %%xmm0,%%xmm2,%%xmm2          \n"
-      "vpshufd     $0x55,%%xmm2,%%xmm0           \n"
-      "vpaddd      %%xmm0,%%xmm2,%%xmm2          \n"
-      "vpmulld     %%xmm7,%%xmm2,%%xmm2          \n"
-      "vpsrld      $16,%%xmm2,%%xmm2             \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpsrldq     $8,%%xmm2,%%xmm0              \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpsrldq     $4,%%xmm2,%%xmm0              \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpsrldq     $2,%%xmm2,%%xmm0              \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpmulhuw    %%xmm7,%%xmm2,%%xmm2          \n"
       "vmovd       %%xmm2,%k[temp]               \n"
       "mov         %b[temp],(%[dst_ptr])         \n"
       "inc         %[dst_ptr]                    \n"
@@ -4901,8 +4871,8 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       : [bw] "r"((intptr_t)boxwidth),  // %[bw]
         [scaleval] "r"(scaleval),      // %[scaleval]
         [kSeq] "m"(kSequence0_15)      // %[kSeq]
-      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
-        "xmm7", "k1", "k2", "k3", "k4");
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm7",
+        "k1", "k2", "k3", "k4");
 }
 #endif  // HAS_SCALEADDCOLS1_AVX512BW
 
@@ -4918,22 +4888,19 @@ void ScaleAddCols2_AVX512BW(int dst_width,
     return;
   }
   int minboxwidth = dx >> 16;
-  int scaletbl[2];
-  scaletbl[0] = 65536 / ((minboxwidth < 1 ? 1 : minboxwidth) * boxheight);
-  scaletbl[1] =
-      65536 / (((minboxwidth + 1) < 1 ? 1 : (minboxwidth + 1)) * boxheight);
+  uint16_t scaletbl[2];
+  scaletbl[0] = (uint16_t)(65536 / (minboxwidth * boxheight));
+  scaletbl[1] = (uint16_t)(65536 / ((minboxwidth + 1) * boxheight));
   intptr_t base_ix, temp, mask;
   asm volatile(
-      "mov         $0x0000ffff,%k[temp]          \n"
-      "vpbroadcastd %k[temp],%%zmm20             \n"
-      "vpbroadcastd %[scale0],%%zmm22            \n"
-      "vpbroadcastd %[scale1],%%zmm23            \n"
-      "cmpl        $1,%[minbw]                   \n"
+      "vpbroadcastw %[scale0],%%zmm22            \n"
+      "vpbroadcastw %[scale1],%%zmm23            \n"
+      "cmpl        $2,%[minbw]                   \n"
       "jl          30f                           \n"
       "cmpl        $3,%[minbw]                   \n"
       "jg          20f                           \n"
 
-      // Path 1: 1 <= minboxwidth <= 3 (16 output pixels per loop).
+      // Path 1: 2 <= minboxwidth <= 3 (16 output pixels per loop).
       "vpmovzxbd   %[kSeq],%%zmm16               \n"
       "vpbroadcastd %k[dx],%%zmm17               \n"
       "vpmulld     %%zmm17,%%zmm16,%%zmm16       \n"
@@ -4978,22 +4945,16 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       "vpord       %%zmm4,%%zmm2,%%zmm2          \n"
       "vpaddw      %%zmm18,%%zmm3,%%zmm4         \n"
       "vpaddw      %%zmm19,%%zmm3,%%zmm5         \n"
-      "vpcmpuw     $6,%%zmm18,%%zmm2,%%k2        \n"
       "vpcmpuw     $6,%%zmm19,%%zmm2,%%k3        \n"
 
-      "vpermi2w    %%zmm1,%%zmm0,%%zmm4%{%%k2%}%{z%}    \n"
+      "vpermi2w    %%zmm1,%%zmm0,%%zmm4          \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm5%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm5,%%zmm4,%%zmm4          \n"
       "vpsrld      $16,%%zmm4,%%zmm0             \n"
-      "vpandd      %%zmm20,%%zmm4,%%zmm4         \n"
-      "vpsrld      $16,%%zmm5,%%zmm1             \n"
-      "vpandd      %%zmm20,%%zmm5,%%zmm5         \n"
-      "vpaddd      %%zmm0,%%zmm4,%%zmm4          \n"
-      "vpaddd      %%zmm1,%%zmm5,%%zmm5          \n"
-      "vpaddd      %%zmm5,%%zmm4,%%zmm4          \n"
+      "vpaddw      %%zmm0,%%zmm4,%%zmm4          \n"
 
       "vpblendmd   %%zmm23,%%zmm22,%%zmm2%{%%k4%}\n"
-      "vpmulld     %%zmm2,%%zmm4,%%zmm4          \n"
-      "vpsrld      $16,%%zmm4,%%zmm4             \n"
+      "vpmulhuw    %%zmm2,%%zmm4,%%zmm4          \n"
       "vpmovdb     %%zmm4,(%[dst_ptr])           \n"
       "lea         0x10(%[dst_ptr]),%[dst_ptr]   \n"
       "sub         $0x10,%[dst_width]            \n"
@@ -5033,22 +4994,16 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       "vpord       %%zmm4,%%zmm2,%%zmm2          \n"
       "vpaddw      %%zmm18,%%zmm3,%%zmm4         \n"
       "vpaddw      %%zmm19,%%zmm3,%%zmm5         \n"
-      "vpcmpuw     $6,%%zmm18,%%zmm2,%%k2        \n"
       "vpcmpuw     $6,%%zmm19,%%zmm2,%%k3        \n"
 
-      "vpermi2w    %%zmm1,%%zmm0,%%zmm4%{%%k2%}%{z%}    \n"
+      "vpermi2w    %%zmm1,%%zmm0,%%zmm4          \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm5%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm5,%%zmm4,%%zmm4          \n"
       "vpsrld      $16,%%zmm4,%%zmm0             \n"
-      "vpandd      %%zmm20,%%zmm4,%%zmm4         \n"
-      "vpsrld      $16,%%zmm5,%%zmm1             \n"
-      "vpandd      %%zmm20,%%zmm5,%%zmm5         \n"
-      "vpaddd      %%zmm0,%%zmm4,%%zmm4          \n"
-      "vpaddd      %%zmm1,%%zmm5,%%zmm5          \n"
-      "vpaddd      %%zmm5,%%zmm4,%%zmm4          \n"
+      "vpaddw      %%zmm0,%%zmm4,%%zmm4          \n"
 
       "vpblendmd   %%zmm23,%%zmm22,%%zmm2%{%%k4%}\n"
-      "vpmulld     %%zmm2,%%zmm4,%%zmm4          \n"
-      "vpsrld      $16,%%zmm4,%%zmm4             \n"
+      "vpmulhuw    %%zmm2,%%zmm4,%%zmm4          \n"
       "mov         $-1,%q[mask]                  \n"
       "bzhi        %q[dst_width],%q[mask],%q[mask]\n"
       "kmovw       %k[mask],%%k1                 \n"
@@ -5112,19 +5067,14 @@ void ScaleAddCols2_AVX512BW(int dst_width,
 
       "vpermi2w    %%zmm1,%%zmm0,%%zmm4          \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm5%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm5,%%zmm4,%%zmm4          \n"
       "vpsrld      $16,%%zmm4,%%zmm0             \n"
-      "vpandd      %%zmm20,%%zmm4,%%zmm4         \n"
-      "vpsrld      $16,%%zmm5,%%zmm1             \n"
-      "vpandd      %%zmm20,%%zmm5,%%zmm5         \n"
-      "vpaddd      %%zmm0,%%zmm4,%%zmm4          \n"
-      "vpaddd      %%zmm1,%%zmm5,%%zmm5          \n"
-      "vpaddd      %%zmm5,%%zmm4,%%zmm4          \n"
+      "vpaddw      %%zmm0,%%zmm4,%%zmm4          \n"
       "vpsrlq      $32,%%zmm4,%%zmm0             \n"
-      "vpaddd      %%zmm0,%%zmm4,%%zmm4          \n"
+      "vpaddw      %%zmm0,%%zmm4,%%zmm4          \n"
 
       "vpblendmq   %%zmm23,%%zmm22,%%zmm2%{%%k4%}\n"
-      "vpmulld     %%zmm2,%%zmm4,%%zmm4          \n"
-      "vpsrld      $16,%%zmm4,%%zmm4             \n"
+      "vpmulhuw    %%zmm2,%%zmm4,%%zmm4          \n"
       "vpmovqb     %%zmm4,(%[dst_ptr])           \n"
       "lea         0x8(%[dst_ptr]),%[dst_ptr]    \n"
       "sub         $0x8,%[dst_width]             \n"
@@ -5172,19 +5122,14 @@ void ScaleAddCols2_AVX512BW(int dst_width,
 
       "vpermi2w    %%zmm1,%%zmm0,%%zmm4          \n"
       "vpermi2w    %%zmm1,%%zmm0,%%zmm5%{%%k3%}%{z%}    \n"
+      "vpaddw      %%zmm5,%%zmm4,%%zmm4          \n"
       "vpsrld      $16,%%zmm4,%%zmm0             \n"
-      "vpandd      %%zmm20,%%zmm4,%%zmm4         \n"
-      "vpsrld      $16,%%zmm5,%%zmm1             \n"
-      "vpandd      %%zmm20,%%zmm5,%%zmm5         \n"
-      "vpaddd      %%zmm0,%%zmm4,%%zmm4          \n"
-      "vpaddd      %%zmm1,%%zmm5,%%zmm5          \n"
-      "vpaddd      %%zmm5,%%zmm4,%%zmm4          \n"
+      "vpaddw      %%zmm0,%%zmm4,%%zmm4          \n"
       "vpsrlq      $32,%%zmm4,%%zmm0             \n"
-      "vpaddd      %%zmm0,%%zmm4,%%zmm4          \n"
+      "vpaddw      %%zmm0,%%zmm4,%%zmm4          \n"
 
       "vpblendmq   %%zmm23,%%zmm22,%%zmm2%{%%k4%}\n"
-      "vpmulld     %%zmm2,%%zmm4,%%zmm4          \n"
-      "vpsrld      $16,%%zmm4,%%zmm4             \n"
+      "vpmulhuw    %%zmm2,%%zmm4,%%zmm4          \n"
       "mov         $-1,%q[mask]                  \n"
       "bzhi        %q[dst_width],%q[mask],%q[mask]\n"
       "kmovw       %k[mask],%%k1                 \n"
@@ -5216,10 +5161,7 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       "33:         \n"
       "vmovdqu16   (%q[base_ix]),%%zmm0          \n"
       "lea         0x40(%q[base_ix]),%q[base_ix] \n"
-      "vpsrld      $16,%%zmm0,%%zmm1             \n"
-      "vpandd      %%zmm20,%%zmm0,%%zmm0         \n"
-      "vpaddd      %%zmm1,%%zmm0,%%zmm0          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
       "sub         $0x20,%q[temp]                \n"
       "jge         33b                           \n"
       "34:         \n"
@@ -5229,21 +5171,19 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       "bzhi        %q[temp],%q[mask],%q[mask]    \n"
       "kmovd       %k[mask],%%k1                 \n"
       "vmovdqu16   (%q[base_ix]),%%zmm0%{%%k1%}%{z%} \n"
-      "vpsrld      $16,%%zmm0,%%zmm1             \n"
-      "vpandd      %%zmm20,%%zmm0,%%zmm0         \n"
-      "vpaddd      %%zmm1,%%zmm0,%%zmm0          \n"
-      "vpaddd      %%zmm0,%%zmm2,%%zmm2          \n"
+      "vpaddw      %%zmm0,%%zmm2,%%zmm2          \n"
       "35:         \n"
       "vextracti64x4 $1,%%zmm2,%%ymm0            \n"
-      "vpaddd      %%ymm0,%%ymm2,%%ymm2          \n"
+      "vpaddw      %%ymm0,%%ymm2,%%ymm2          \n"
       "vextracti128 $1,%%ymm2,%%xmm0             \n"
-      "vpaddd      %%xmm0,%%xmm2,%%xmm2          \n"
-      "vpshufd     $0xee,%%xmm2,%%xmm0           \n"
-      "vpaddd      %%xmm0,%%xmm2,%%xmm2          \n"
-      "vpshufd     $0x55,%%xmm2,%%xmm0           \n"
-      "vpaddd      %%xmm0,%%xmm2,%%xmm2          \n"
-      "vpmulld     %%xmm3,%%xmm2,%%xmm2          \n"
-      "vpsrld      $16,%%xmm2,%%xmm2             \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpsrldq     $8,%%xmm2,%%xmm0              \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpsrldq     $4,%%xmm2,%%xmm0              \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpsrldq     $2,%%xmm2,%%xmm0              \n"
+      "vpaddw      %%xmm0,%%xmm2,%%xmm2          \n"
+      "vpmulhuw    %%xmm3,%%xmm2,%%xmm2          \n"
       "vmovd       %%xmm2,%k[temp]               \n"
       "mov         %b[temp],(%[dst_ptr])         \n"
       "inc         %[dst_ptr]                    \n"
@@ -5265,8 +5205,8 @@ void ScaleAddCols2_AVX512BW(int dst_width,
         [scale1] "m"(scaletbl[1]),    // %[scale1]
         [kSeq] "m"(kSequence0_15)     // %[kSeq]
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm16",
-        "xmm17", "xmm18", "xmm19", "xmm20", "xmm21", "xmm22", "xmm23", "k1",
-        "k2", "k3", "k4");
+        "xmm17", "xmm18", "xmm19", "xmm21", "xmm22", "xmm23", "k1", "k2", "k3",
+        "k4");
 }
 #endif  // HAS_SCALEADDCOLS2_AVX512BW
 

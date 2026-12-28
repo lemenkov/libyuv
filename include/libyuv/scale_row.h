@@ -175,6 +175,10 @@ extern "C" {
     (defined(__ARM_NEON__) || defined(LIBYUV_NEON) || defined(__aarch64__))
 #define HAS_SCALEADDROW_NEON
 #define HAS_SCALEADDROW_16_NEON
+#define HAS_SCALEADDCOLS1_NEON
+#define HAS_SCALEADDCOLS2_NEON
+#define HAS_SCALEADDCOLS3_NEON
+#define HAS_SCALEADDCOLS4_NEON
 #define HAS_SCALEADDCOLS1_16_NEON
 #define HAS_SCALEADDCOLS2_16_NEON
 #define HAS_SCALEADDCOLS_LARGE_NEON
@@ -227,6 +231,15 @@ extern "C" {
 #define HAS_SCALEROWDOWN4BILINEAR_16_NEON
 #define HAS_SCALEUVADDCOLS_NEON
 #define HAS_SCALEUVADDCOLS_16_NEON
+#endif
+
+// The following are available on AArch64 SVE2 platforms:
+#if !defined(LIBYUV_DISABLE_SVE) && defined(__aarch64__)
+#define HAS_SCALEADDCOLS1_SVE2
+#define HAS_SCALEADDCOLS2_SVE2
+#define HAS_SCALEADDCOLS3_SVE2
+#define HAS_SCALEADDCOLS4_SVE2
+#define HAS_SCALEUVADDCOLS3_SVE2
 #endif
 
 // The following are available on AArch64 SME platforms:
@@ -287,6 +300,10 @@ extern "C" {
 #define HAS_SCALEUVADDCOLS_LSX
 #define HAS_SCALEUVADDCOLS_16_LSX
 #define HAS_SCALEUVADDCOLS3_LSX
+#define HAS_SCALEADDCOLS1_LSX
+#define HAS_SCALEADDCOLS2_LSX
+#define HAS_SCALEADDCOLS3_LSX
+#define HAS_SCALEADDCOLS4_LSX
 #define HAS_SCALEADDCOLS1_16_LSX
 #define HAS_SCALEADDCOLS2_16_LSX
 #define HAS_SCALEADDCOLS_LARGE_LSX
@@ -336,6 +353,10 @@ extern "C" {
 #define HAS_SCALEUVADDCOLS_LASX
 #define HAS_SCALEUVADDCOLS_16_LASX
 #define HAS_SCALEUVADDCOLS3_LASX
+#define HAS_SCALEADDCOLS1_LASX
+#define HAS_SCALEADDCOLS2_LASX
+#define HAS_SCALEADDCOLS3_LASX
+#define HAS_SCALEADDCOLS4_LASX
 #define HAS_SCALEADDCOLS1_16_LASX
 #define HAS_SCALEADDCOLS2_16_LASX
 #define HAS_SCALEADDCOLS_LARGE_LASX
@@ -398,6 +419,10 @@ extern "C" {
 #define HAS_SCALECOLSUP2_16_RVV
 #define HAS_SCALEARGBCOLS_RVV
 #define HAS_SCALEARGBCOLSUP2_RVV
+#define HAS_SCALEADDCOLS1_RVV
+#define HAS_SCALEADDCOLS2_RVV
+#define HAS_SCALEADDCOLS3_RVV
+#define HAS_SCALEADDCOLS4_RVV
 #define HAS_SCALEADDCOLS1_16_RVV
 #define HAS_SCALEADDCOLS2_16_RVV
 #define HAS_SCALEADDCOLS_LARGE_RVV
@@ -454,6 +479,10 @@ extern "C" {
 #define HAS_SCALECOLS_16_WASMSIMD
 #define HAS_SCALECOLSUP2_WASMSIMD
 #define HAS_SCALECOLSUP2_16_WASMSIMD
+#define HAS_SCALEADDCOLS1_WASMSIMD
+#define HAS_SCALEADDCOLS2_WASMSIMD
+#define HAS_SCALEADDCOLS3_WASMSIMD
+#define HAS_SCALEADDCOLS4_WASMSIMD
 #define HAS_SCALEADDCOLS1_16_WASMSIMD
 #define HAS_SCALEADDCOLS2_16_WASMSIMD
 #define HAS_SCALEADDCOLS_LARGE_WASMSIMD
@@ -514,6 +543,10 @@ extern "C" {
 #define HAS_SCALEROWDOWN4BILINEAR_16_HVX
 #define HAS_SCALEUVADDCOLS_HVX
 #define HAS_SCALEUVADDCOLS_16_HVX
+#define HAS_SCALEADDCOLS1_HVX
+#define HAS_SCALEADDCOLS2_HVX
+#define HAS_SCALEADDCOLS3_HVX
+#define HAS_SCALEADDCOLS4_HVX
 #define HAS_SCALEADDCOLS1_16_HVX
 #define HAS_SCALEADDCOLS2_16_HVX
 #define HAS_SCALEADDCOLS_LARGE_HVX
@@ -740,6 +773,26 @@ void ScaleAddRows_Large_C(const uint8_t* src_ptr,
                           void (*ScaleAddRow)(const uint8_t* src_ptr,
                                               uint16_t* dst_ptr,
                                               int src_width));
+void ScaleAddCols1_C(int dst_width,
+                     int boxheight,
+                     int x,
+                     int dx,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr);
+void ScaleAddCols2_C(int dst_width,
+                     int boxheight,
+                     int x,
+                     int dx,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr);
+void ScaleAddCols3_C(int dst_width,
+                     int scaleval,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr);
+void ScaleAddCols4_C(int dst_width,
+                     int scaleval,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr);
 void ScaleAddCols_Large_C(int dst_width,
                           int boxheight,
                           int x,
@@ -1805,6 +1858,10 @@ void ScaleUVAddCols3_Any_NEON(int dst_width,
                               int scaleval,
                               const uint16_t* src_uv,
                               uint8_t* dst_uv);
+void ScaleUVAddCols3_SVE2(int dst_width,
+                          int scaleval,
+                          const uint16_t* src_uv,
+                          uint8_t* dst_uv);
 void ScaleUVAddCols3_SME(int dst_width,
                          int scaleval,
                          const uint16_t* src_uv,
@@ -2114,6 +2171,66 @@ void ScaleARGBColsUp2_NEON(uint8_t* dst_argb,
                            int dst_width,
                            int x,
                            int dx);
+void ScaleAddCols1_NEON(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols1_Any_NEON(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols2_NEON(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols2_Any_NEON(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols3_NEON(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols3_Any_NEON(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols4_NEON(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols4_Any_NEON(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols1_SVE2(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols2_SVE2(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols3_SVE2(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols4_SVE2(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
 void ScaleAddCols1_16_NEON(int dst_width,
                            int boxheight,
                            int x,
@@ -2587,6 +2704,40 @@ void ScaleUVRowDownEvenBox_Any_LSX(const uint8_t* src_ptr,
                                    int src_stepx,
                                    uint8_t* dst_ptr,
                                    int dst_width);
+void ScaleAddCols1_LSX(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols2_LSX(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols2_Any_LSX(int dst_width,
+                           int boxheight,
+                           int x,
+                           int dx,
+                           const uint16_t* src_ptr,
+                           uint8_t* dst_ptr);
+void ScaleAddCols3_LSX(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols3_Any_LSX(int dst_width,
+                           int scaleval,
+                           const uint16_t* src_ptr,
+                           uint8_t* dst_ptr);
+void ScaleAddCols4_LSX(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols4_Any_LSX(int dst_width,
+                           int scaleval,
+                           const uint16_t* src_ptr,
+                           uint8_t* dst_ptr);
 void ScaleAddCols1_16_LSX(int dst_width,
                           int boxheight,
                           int x,
@@ -2794,6 +2945,34 @@ void ScaleUVRowDownEvenBox_Any_LASX(const uint8_t* src_ptr,
                                     int src_stepx,
                                     uint8_t* dst_ptr,
                                     int dst_width);
+void ScaleAddCols1_LASX(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols2_LASX(int dst_width,
+                        int boxheight,
+                        int x,
+                        int dx,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols3_LASX(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols3_Any_LASX(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols4_LASX(int dst_width,
+                        int scaleval,
+                        const uint16_t* src_ptr,
+                        uint8_t* dst_ptr);
+void ScaleAddCols4_Any_LASX(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
 void ScaleAddCols1_16_LASX(int dst_width,
                            int boxheight,
                            int x,
@@ -2961,6 +3140,26 @@ void ScaleARGBColsUp2_RVV(uint8_t* dst_argb,
                           int dst_width,
                           int x,
                           int dx);
+void ScaleAddCols1_RVV(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols2_RVV(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols3_RVV(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols4_RVV(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
 void ScaleAddCols1_16_RVV(int dst_width,
                           int boxheight,
                           int x,
@@ -3428,6 +3627,46 @@ void ScaleUVRowDownEvenBox_Any_WASMSIMD(const uint8_t* src_ptr,
                                         int src_stepx,
                                         uint8_t* dst_ptr,
                                         int dst_width);
+void ScaleAddCols1_WASMSIMD(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols1_Any_WASMSIMD(int dst_width,
+                                int boxheight,
+                                int x,
+                                int dx,
+                                const uint16_t* src_ptr,
+                                uint8_t* dst_ptr);
+void ScaleAddCols2_WASMSIMD(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols2_Any_WASMSIMD(int dst_width,
+                                int boxheight,
+                                int x,
+                                int dx,
+                                const uint16_t* src_ptr,
+                                uint8_t* dst_ptr);
+void ScaleAddCols3_WASMSIMD(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols3_Any_WASMSIMD(int dst_width,
+                                int scaleval,
+                                const uint16_t* src_ptr,
+                                uint8_t* dst_ptr);
+void ScaleAddCols4_WASMSIMD(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr);
+void ScaleAddCols4_Any_WASMSIMD(int dst_width,
+                                int scaleval,
+                                const uint16_t* src_ptr,
+                                uint8_t* dst_ptr);
 void ScaleAddCols1_16_WASMSIMD(int dst_width,
                                int boxheight,
                                int x,
@@ -3709,6 +3948,26 @@ void ScaleUVRowDownEvenBox_HVX(const uint8_t* src_uv,
                                int src_stepx,
                                uint8_t* dst_uv,
                                int dst_width);
+void ScaleAddCols1_HVX(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols2_HVX(int dst_width,
+                       int boxheight,
+                       int x,
+                       int dx,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols3_HVX(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
+void ScaleAddCols4_HVX(int dst_width,
+                       int scaleval,
+                       const uint16_t* src_ptr,
+                       uint8_t* dst_ptr);
 void ScaleAddCols1_16_HVX(int dst_width,
                           int boxheight,
                           int x,

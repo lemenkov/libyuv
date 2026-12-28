@@ -2272,6 +2272,115 @@ SUVAC3ANY(ScaleUVAddCols3_Any_WASMSIMD,
 #endif
 #undef SUVAC3ANY
 
+// Scale columns by fixed 3 or 4 box filter.
+#define SACNANY(NAMEANY, SIMD, C, BW, MASK)                          \
+  void NAMEANY(int dst_width, int scaleval, const uint16_t* src_ptr, \
+               uint8_t* dst_ptr) {                                   \
+    int r = dst_width & MASK;                                        \
+    int n = dst_width & ~MASK;                                       \
+    if (n > 0) {                                                     \
+      SIMD(n, scaleval, src_ptr, dst_ptr);                           \
+    }                                                                \
+    if (r > 0) {                                                     \
+      C(r, scaleval, src_ptr + (ptrdiff_t)n * BW, dst_ptr + n);      \
+    }                                                                \
+  }
+#ifdef HAS_SCALEADDCOLS3_NEON
+#ifdef __aarch64__
+SACNANY(ScaleAddCols3_Any_NEON, ScaleAddCols3_NEON, ScaleAddCols3_C, 3, 15)
+#else
+SACNANY(ScaleAddCols3_Any_NEON, ScaleAddCols3_NEON, ScaleAddCols3_C, 3, 7)
+#endif
+#endif
+#ifdef HAS_SCALEADDCOLS3_LSX
+SACNANY(ScaleAddCols3_Any_LSX, ScaleAddCols3_LSX, ScaleAddCols3_C, 3, 7)
+#endif
+#ifdef HAS_SCALEADDCOLS3_LASX
+SACNANY(ScaleAddCols3_Any_LASX, ScaleAddCols3_LASX, ScaleAddCols3_C, 3, 15)
+#endif
+#ifdef HAS_SCALEADDCOLS3_WASMSIMD
+SACNANY(ScaleAddCols3_Any_WASMSIMD,
+        ScaleAddCols3_WASMSIMD,
+        ScaleAddCols3_C,
+        3,
+        7)
+#endif
+#ifdef HAS_SCALEADDCOLS4_NEON
+#ifdef __aarch64__
+SACNANY(ScaleAddCols4_Any_NEON, ScaleAddCols4_NEON, ScaleAddCols4_C, 4, 15)
+#else
+SACNANY(ScaleAddCols4_Any_NEON, ScaleAddCols4_NEON, ScaleAddCols4_C, 4, 7)
+#endif
+#endif
+#ifdef HAS_SCALEADDCOLS4_LSX
+SACNANY(ScaleAddCols4_Any_LSX, ScaleAddCols4_LSX, ScaleAddCols4_C, 4, 7)
+#endif
+#ifdef HAS_SCALEADDCOLS4_LASX
+SACNANY(ScaleAddCols4_Any_LASX, ScaleAddCols4_LASX, ScaleAddCols4_C, 4, 15)
+#endif
+#ifdef HAS_SCALEADDCOLS4_WASMSIMD
+SACNANY(ScaleAddCols4_Any_WASMSIMD,
+        ScaleAddCols4_WASMSIMD,
+        ScaleAddCols4_C,
+        4,
+        7)
+#endif
+#undef SACNANY
+
+// Scale columns by integer 5..8 box filter (4 px/iter masked 16-byte loads,
+// leaving at least 1 pixel for the C tail so loads stay within the row).
+#define SAC1ANY(NAMEANY, SIMD, C)                                        \
+  void NAMEANY(int dst_width, int boxheight, int x, int dx,              \
+               const uint16_t* src_ptr, uint8_t* dst_ptr) {              \
+    int n = (dst_width > 1) ? ((dst_width - 1) & ~3) : 0;                \
+    if (n > 0) {                                                         \
+      SIMD(n, boxheight, x, dx, src_ptr, dst_ptr);                       \
+    }                                                                    \
+    if (dst_width > n) {                                                 \
+      C(dst_width - n, boxheight, x + n * dx, dx, src_ptr, dst_ptr + n); \
+    }                                                                    \
+  }
+#ifdef HAS_SCALEADDCOLS1_NEON
+SAC1ANY(ScaleAddCols1_Any_NEON, ScaleAddCols1_NEON, ScaleAddCols1_C)
+#endif
+#ifdef HAS_SCALEADDCOLS1_WASMSIMD
+SAC1ANY(ScaleAddCols1_Any_WASMSIMD, ScaleAddCols1_WASMSIMD, ScaleAddCols1_C)
+#endif
+#undef SAC1ANY
+
+// Scale columns by fractional box filter (4 px/iter masked 8-byte loads for
+// minboxwidth <= 3 or 16-byte loads for 4 <= minboxwidth <= 7; trims the right
+// edge to C so loads never read past the last consumed source element).
+#define SAC2ANY(NAMEANY, SIMD, C)                                              \
+  void NAMEANY(int dst_width, int boxheight, int x, int dx,                    \
+               const uint16_t* src_ptr, uint8_t* dst_ptr) {                    \
+    uint64_t pad = ((dx >> 16) <= 3) ? 4u : 8u;                                \
+    uint64_t ux = (uint32_t)x;                                                 \
+    uint64_t udx = (uint32_t)dx;                                               \
+    uint64_t end_idx = (ux + (uint64_t)(uint32_t)dst_width * udx) >> 16;       \
+    int n = (dst_width > 0) ? (dst_width & ~3) : 0;                            \
+    while (n > 0 &&                                                            \
+           ((ux + (uint64_t)(uint32_t)(n - 1) * udx) >> 16) + pad > end_idx) { \
+      n -= 4;                                                                  \
+    }                                                                          \
+    if (n > 0) {                                                               \
+      SIMD(n, boxheight, x, dx, src_ptr, dst_ptr);                             \
+    }                                                                          \
+    if (dst_width > n) {                                                       \
+      C(dst_width - n, boxheight, x + n * dx, dx, src_ptr, dst_ptr + n);       \
+    }                                                                          \
+  }
+#ifdef HAS_SCALEADDCOLS2_NEON
+SAC2ANY(ScaleAddCols2_Any_NEON, ScaleAddCols2_NEON, ScaleAddCols2_C)
+#endif
+#ifdef HAS_SCALEADDCOLS2_LSX
+SAC2ANY(ScaleAddCols2_Any_LSX, ScaleAddCols2_LSX, ScaleAddCols2_C)
+#endif
+#ifdef HAS_SCALEADDCOLS2_WASMSIMD
+SAC2ANY(ScaleAddCols2_Any_WASMSIMD, ScaleAddCols2_WASMSIMD, ScaleAddCols2_C)
+#endif
+#undef SAC2ANY
+
 #ifdef __cplusplus
 }  // extern "C"
 }  // namespace libyuv

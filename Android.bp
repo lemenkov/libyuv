@@ -83,6 +83,7 @@ cc_library {
         "source/scale_rgb.cc",
         "source/scale_rvv.cc",
         "source/scale_sme.cc",
+        "source/scale_sve.cc",
         "source/scale_uv.cc",
         "source/video_common.cc",
     ],

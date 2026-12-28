@@ -1968,6 +1968,253 @@ static inline uint32_t SumU32_Wasm(const uint32_t* p, int n) {
 }
 #endif
 
+#if defined(HAS_SCALEADDCOLS3_WASMSIMD) || defined(HAS_SCALEADDCOLS4_WASMSIMD)
+static inline v128_t MulHiScaleU16x8_Wasm(v128_t sum, v128_t scalev) {
+  v128_t lo = wasm_u32x4_extmul_low_u16x8(sum, scalev);
+  v128_t hi = wasm_u32x4_extmul_high_u16x8(sum, scalev);
+  return wasm_i8x16_shuffle(lo, hi, 2, 6, 10, 14, 18, 22, 26, 30, 0, 0, 0, 0, 0,
+                            0, 0, 0);
+}
+#endif
+
+#if defined(HAS_SCALEADDCOLS1_WASMSIMD) || defined(HAS_SCALEADDCOLS2_WASMSIMD)
+static inline uint32_t SumU16_Wasm(const uint16_t* p, int n) {
+  v128_t acc = wasm_i16x8_const_splat(0);
+  while (n >= 8) {
+    acc = wasm_i16x8_add(acc, wasm_v128_load(p));
+    p += 8;
+    n -= 8;
+  }
+  v128_t s32 = wasm_u32x4_extadd_pairwise_u16x8(acc);
+  s32 = wasm_i32x4_add(s32, wasm_i32x4_shuffle(s32, s32, 2, 3, 0, 1));
+  uint32_t sum = (uint32_t)wasm_i32x4_extract_lane(s32, 0) +
+                 (uint32_t)wasm_i32x4_extract_lane(s32, 1);
+  while (n > 0) {
+    sum += *p++;
+    --n;
+  }
+  return sum;
+}
+#endif
+
+#ifdef HAS_SCALEADDCOLS3_WASMSIMD
+void ScaleAddCols3_WASMSIMD(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr) {
+  const v128_t scalev = wasm_i16x8_splat((int16_t)scaleval);
+  while (dst_width > 0) {
+    v128_t s0 = wasm_v128_load(src_ptr);
+    v128_t s1 = wasm_v128_load(src_ptr + 8);
+    v128_t s2 = wasm_v128_load(src_ptr + 16);
+    v128_t a =
+        wasm_i16x8_shuffle(wasm_i16x8_shuffle(s0, s1, 0, 3, 6, 9, 12, 15, 0, 0),
+                           s2, 0, 1, 2, 3, 4, 5, 10, 13);
+    v128_t b =
+        wasm_i16x8_shuffle(wasm_i16x8_shuffle(s0, s1, 1, 4, 7, 10, 13, 0, 0, 0),
+                           s2, 0, 1, 2, 3, 4, 8, 11, 14);
+    v128_t c =
+        wasm_i16x8_shuffle(wasm_i16x8_shuffle(s0, s1, 2, 5, 8, 11, 14, 0, 0, 0),
+                           s2, 0, 1, 2, 3, 4, 9, 12, 15);
+    v128_t sum = wasm_i16x8_add(wasm_i16x8_add(a, b), c);
+    wasm_v128_store64_lane(dst_ptr, MulHiScaleU16x8_Wasm(sum, scalev), 0);
+    src_ptr += 24;
+    dst_ptr += 8;
+    dst_width -= 8;
+  }
+}
+#endif  // HAS_SCALEADDCOLS3_WASMSIMD
+
+#ifdef HAS_SCALEADDCOLS4_WASMSIMD
+void ScaleAddCols4_WASMSIMD(int dst_width,
+                            int scaleval,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr) {
+  const v128_t scalev = wasm_i16x8_splat((int16_t)scaleval);
+  while (dst_width > 0) {
+    v128_t s0 = wasm_v128_load(src_ptr);
+    v128_t s1 = wasm_v128_load(src_ptr + 8);
+    v128_t s2 = wasm_v128_load(src_ptr + 16);
+    v128_t s3 = wasm_v128_load(src_ptr + 24);
+    v128_t p0 =
+        wasm_i16x8_add(wasm_i16x8_shuffle(s0, s1, 0, 2, 4, 6, 8, 10, 12, 14),
+                       wasm_i16x8_shuffle(s0, s1, 1, 3, 5, 7, 9, 11, 13, 15));
+    v128_t p1 =
+        wasm_i16x8_add(wasm_i16x8_shuffle(s2, s3, 0, 2, 4, 6, 8, 10, 12, 14),
+                       wasm_i16x8_shuffle(s2, s3, 1, 3, 5, 7, 9, 11, 13, 15));
+    v128_t sum =
+        wasm_i16x8_add(wasm_i16x8_shuffle(p0, p1, 0, 2, 4, 6, 8, 10, 12, 14),
+                       wasm_i16x8_shuffle(p0, p1, 1, 3, 5, 7, 9, 11, 13, 15));
+    wasm_v128_store64_lane(dst_ptr, MulHiScaleU16x8_Wasm(sum, scalev), 0);
+    src_ptr += 32;
+    dst_ptr += 8;
+    dst_width -= 8;
+  }
+}
+#endif  // HAS_SCALEADDCOLS4_WASMSIMD
+
+#ifdef HAS_SCALEADDCOLS1_WASMSIMD
+void ScaleAddCols1_WASMSIMD(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr) {
+  int boxwidth = dx >> 16;
+  uint32_t scaleval = 65536u / (uint32_t)(boxwidth * boxheight);
+  const uint16_t* s = src_ptr + (x >> 16);
+  if (boxwidth <= 8) {
+    uint16_t mask_arr[8] = {0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0, 0};
+    for (int k = 4; k < boxwidth; ++k) {
+      mask_arr[k] = 0xffff;
+    }
+    v128_t mask = wasm_v128_load(mask_arr);
+    v128_t scalev = wasm_i32x4_splat((int32_t)scaleval);
+    while (dst_width > 0) {
+      v128_t a = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(s), mask));
+      v128_t b = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(s + boxwidth), mask));
+      v128_t c = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(s + boxwidth * 2), mask));
+      v128_t d = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(s + boxwidth * 3), mask));
+      v128_t ab = wasm_i32x4_add(wasm_i32x4_shuffle(a, b, 0, 2, 4, 6),
+                                 wasm_i32x4_shuffle(a, b, 1, 3, 5, 7));
+      v128_t cd = wasm_i32x4_add(wasm_i32x4_shuffle(c, d, 0, 2, 4, 6),
+                                 wasm_i32x4_shuffle(c, d, 1, 3, 5, 7));
+      v128_t sum = wasm_i32x4_add(wasm_i32x4_shuffle(ab, cd, 0, 2, 4, 6),
+                                  wasm_i32x4_shuffle(ab, cd, 1, 3, 5, 7));
+      v128_t res = wasm_i32x4_mul(sum, scalev);
+      v128_t out = wasm_i8x16_shuffle(res, res, 2, 6, 10, 14, 0, 0, 0, 0, 0, 0,
+                                      0, 0, 0, 0, 0, 0);
+      wasm_v128_store32_lane(dst_ptr, out, 0);
+      s += boxwidth * 4;
+      dst_ptr += 4;
+      dst_width -= 4;
+    }
+  } else {
+    while (dst_width > 0) {
+      *dst_ptr++ = (uint8_t)((SumU16_Wasm(s, boxwidth) * scaleval) >> 16);
+      s += boxwidth;
+      --dst_width;
+    }
+  }
+}
+#endif  // HAS_SCALEADDCOLS1_WASMSIMD
+
+#ifdef HAS_SCALEADDCOLS2_WASMSIMD
+void ScaleAddCols2_WASMSIMD(int dst_width,
+                            int boxheight,
+                            int x,
+                            int dx,
+                            const uint16_t* src_ptr,
+                            uint8_t* dst_ptr) {
+  int minboxwidth = dx >> 16;
+  uint32_t s0 = 65536u / (uint32_t)(minboxwidth * boxheight);
+  uint32_t s1 = 65536u / (uint32_t)((minboxwidth + 1) * boxheight);
+  uint64_t x64 = (uint32_t)x;
+  uint64_t dx64 = (uint32_t)dx;
+  if (minboxwidth <= 3) {
+    uint64_t m0 = (1ULL << (minboxwidth * 16)) - 1;
+    uint64_t m1 =
+        (minboxwidth == 3) ? ~0ULL : ((1ULL << ((minboxwidth + 1) * 16)) - 1);
+    while (dst_width > 0) {
+      uint64_t i0 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i1 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i2 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i3 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i4 = x64 >> 16;
+      int f0 = (int)(i1 - i0) > minboxwidth;
+      int f1 = (int)(i2 - i1) > minboxwidth;
+      int f2 = (int)(i3 - i2) > minboxwidth;
+      int f3 = (int)(i4 - i3) > minboxwidth;
+      v128_t v0 = wasm_v128_load64_lane(src_ptr + i1,
+                                        wasm_v128_load64_zero(src_ptr + i0), 1);
+      v128_t v1 = wasm_v128_load64_lane(src_ptr + i3,
+                                        wasm_v128_load64_zero(src_ptr + i2), 1);
+      v0 = wasm_v128_and(v0, wasm_i64x2_make((int64_t)(f0 ? m1 : m0),
+                                             (int64_t)(f1 ? m1 : m0)));
+      v1 = wasm_v128_and(v1, wasm_i64x2_make((int64_t)(f2 ? m1 : m0),
+                                             (int64_t)(f3 ? m1 : m0)));
+      v128_t p0 = wasm_u32x4_extadd_pairwise_u16x8(v0);
+      v128_t p1 = wasm_u32x4_extadd_pairwise_u16x8(v1);
+      v128_t sum = wasm_i32x4_add(wasm_i32x4_shuffle(p0, p1, 0, 2, 4, 6),
+                                  wasm_i32x4_shuffle(p0, p1, 1, 3, 5, 7));
+      v128_t sv =
+          wasm_i32x4_make((int32_t)(f0 ? s1 : s0), (int32_t)(f1 ? s1 : s0),
+                          (int32_t)(f2 ? s1 : s0), (int32_t)(f3 ? s1 : s0));
+      v128_t res = wasm_i32x4_mul(sum, sv);
+      v128_t out = wasm_i8x16_shuffle(res, res, 2, 6, 10, 14, 0, 0, 0, 0, 0, 0,
+                                      0, 0, 0, 0, 0, 0);
+      wasm_v128_store32_lane(dst_ptr, out, 0);
+      dst_ptr += 4;
+      dst_width -= 4;
+    }
+  } else if (minboxwidth <= 7) {
+    uint16_t ma0[8] = {0}, ma1[8] = {0};
+    for (int k = 0; k < minboxwidth; ++k) {
+      ma0[k] = 0xffff;
+      ma1[k] = 0xffff;
+    }
+    ma1[minboxwidth] = 0xffff;
+    v128_t mv0 = wasm_v128_load(ma0);
+    v128_t mv1 = wasm_v128_load(ma1);
+    while (dst_width > 0) {
+      uint64_t i0 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i1 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i2 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i3 = x64 >> 16;
+      x64 += dx64;
+      uint64_t i4 = x64 >> 16;
+      int f0 = (int)(i1 - i0) > minboxwidth;
+      int f1 = (int)(i2 - i1) > minboxwidth;
+      int f2 = (int)(i3 - i2) > minboxwidth;
+      int f3 = (int)(i4 - i3) > minboxwidth;
+      v128_t a = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(src_ptr + i0), f0 ? mv1 : mv0));
+      v128_t b = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(src_ptr + i1), f1 ? mv1 : mv0));
+      v128_t c = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(src_ptr + i2), f2 ? mv1 : mv0));
+      v128_t d = wasm_u32x4_extadd_pairwise_u16x8(
+          wasm_v128_and(wasm_v128_load(src_ptr + i3), f3 ? mv1 : mv0));
+      v128_t ab = wasm_i32x4_add(wasm_i32x4_shuffle(a, b, 0, 2, 4, 6),
+                                 wasm_i32x4_shuffle(a, b, 1, 3, 5, 7));
+      v128_t cd = wasm_i32x4_add(wasm_i32x4_shuffle(c, d, 0, 2, 4, 6),
+                                 wasm_i32x4_shuffle(c, d, 1, 3, 5, 7));
+      v128_t sum = wasm_i32x4_add(wasm_i32x4_shuffle(ab, cd, 0, 2, 4, 6),
+                                  wasm_i32x4_shuffle(ab, cd, 1, 3, 5, 7));
+      v128_t sv =
+          wasm_i32x4_make((int32_t)(f0 ? s1 : s0), (int32_t)(f1 ? s1 : s0),
+                          (int32_t)(f2 ? s1 : s0), (int32_t)(f3 ? s1 : s0));
+      v128_t res = wasm_i32x4_mul(sum, sv);
+      v128_t out = wasm_i8x16_shuffle(res, res, 2, 6, 10, 14, 0, 0, 0, 0, 0, 0,
+                                      0, 0, 0, 0, 0, 0);
+      wasm_v128_store32_lane(dst_ptr, out, 0);
+      dst_ptr += 4;
+      dst_width -= 4;
+    }
+  } else {
+    while (dst_width > 0) {
+      uint64_t ix = x64 >> 16;
+      x64 += dx64;
+      int bw = (int)((x64 >> 16) - ix);
+      uint32_t sv = (bw == minboxwidth) ? s0 : s1;
+      *dst_ptr++ = (uint8_t)((SumU16_Wasm(src_ptr + ix, bw) * sv) >> 16);
+      --dst_width;
+    }
+  }
+}
+#endif  // HAS_SCALEADDCOLS2_WASMSIMD
+
 #ifdef HAS_SCALEADDCOLS1_16_WASMSIMD
 void ScaleAddCols1_16_WASMSIMD(int dst_width,
                                int boxheight,

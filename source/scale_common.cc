@@ -848,6 +848,84 @@ void ScaleAddCols_Large_C(int dst_width,
   }
 }
 
+static __inline uint32_t SumPixels(int iboxwidth, const uint16_t* src_ptr) {
+  uint32_t sum = 0u;
+  int x;
+  assert(iboxwidth > 0);
+  for (x = 0; x < iboxwidth; ++x) {
+    sum += src_ptr[x];
+  }
+  return sum;
+}
+
+void ScaleAddCols1_C(int dst_width,
+                     int boxheight,
+                     int x,
+                     int dx,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr) {
+  int boxwidth = (dx >> 16) < 1 ? 1 : (dx >> 16);
+  int scaleval = 65536 / (boxwidth * boxheight);
+  int i;
+  x >>= 16;
+  for (i = 0; i < dst_width; ++i) {
+    *dst_ptr++ = (uint8_t)(SumPixels(boxwidth, src_ptr + x) * scaleval >> 16);
+    x += boxwidth;
+  }
+}
+
+void ScaleAddCols2_C(int dst_width,
+                     int boxheight,
+                     int x,
+                     int dx,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr) {
+  int i;
+  int scaletbl[2];
+  int minboxwidth = dx >> 16;
+  int w0 = minboxwidth < 1 ? 1 : minboxwidth;
+  int w1 = (minboxwidth + 1) < 1 ? 1 : (minboxwidth + 1);
+  scaletbl[0] = 65536 / (w0 * boxheight);
+  scaletbl[1] = 65536 / (w1 * boxheight);
+  for (i = 0; i < dst_width; ++i) {
+    int ix = x >> 16;
+    x += dx;
+    int boxwidth = (x >> 16) - ix;
+    if (boxwidth < 1) {
+      boxwidth = 1;
+    }
+    int scaletbl_index = boxwidth - minboxwidth;
+    assert((scaletbl_index == 0) || (scaletbl_index == 1));
+    *dst_ptr++ = (uint8_t)(SumPixels(boxwidth, src_ptr + ix) *
+                               scaletbl[scaletbl_index] >>
+                           16);
+  }
+}
+
+void ScaleAddCols3_C(int dst_width,
+                     int scaleval,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr) {
+  int i;
+  for (i = 0; i < dst_width; ++i) {
+    uint32_t sum = (uint32_t)src_ptr[0] + src_ptr[1] + src_ptr[2];
+    src_ptr += 3;
+    *dst_ptr++ = (uint8_t)((sum * (uint32_t)scaleval) >> 16);
+  }
+}
+
+void ScaleAddCols4_C(int dst_width,
+                     int scaleval,
+                     const uint16_t* src_ptr,
+                     uint8_t* dst_ptr) {
+  int i;
+  for (i = 0; i < dst_width; ++i) {
+    uint32_t sum = (uint32_t)src_ptr[0] + src_ptr[1] + src_ptr[2] + src_ptr[3];
+    src_ptr += 4;
+    *dst_ptr++ = (uint8_t)((sum * (uint32_t)scaleval) >> 16);
+  }
+}
+
 static __inline uint32_t SumPixels_16(int iboxwidth, const uint32_t* src_ptr) {
   uint32_t sum = 0u;
   int x;

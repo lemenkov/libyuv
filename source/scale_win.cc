@@ -1794,6 +1794,7 @@ void ScaleAddCols1_AVX2(int dst_width,
         _mm_loadu_si128((const __m128i*)kBoxMask8[boxwidth - 4]));
     const __m256i mask_ffff = _mm256_set1_epi32(0x0000ffff);
     const __m128i vscale = _mm_set1_epi32(scaleval);
+    const __m128i vnarrow = _mm_cvtsi32_si128(0x0e0a0602);
     while (dst_width >= 5) {
       __m128i p0 = _mm_loadu_si128((const __m128i*)src_ptr);
       src_ptr += boxwidth;
@@ -1818,9 +1819,8 @@ void ScaleAddCols1_AVX2(int dst_width,
       __m256i c = _mm256_unpacklo_epi32(s0, s1);
       __m128i sum = _mm_unpacklo_epi32(_mm256_castsi256_si128(c),
                                        _mm256_extracti128_si256(c, 1));
-      sum = _mm_srli_epi32(_mm_mullo_epi32(sum, vscale), 16);
-      __m128i w = _mm_packus_epi32(sum, sum);
-      StoreU32(dst_ptr, (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(w, w)));
+      sum = _mm_shuffle_epi8(_mm_mullo_epi32(sum, vscale), vnarrow);
+      StoreU32(dst_ptr, (uint32_t)_mm_cvtsi128_si32(sum));
       dst_ptr += 4;
       dst_width -= 4;
     }
@@ -1990,6 +1990,7 @@ void ScaleAddCols2_AVX2(int dst_width,
           const __m256i mask_ffff = _mm256_set1_epi32(0x0000ffff);
           const __m128i vscale0 = _mm_set1_epi32(scaletbl[0]);
           const __m128i vscale1 = _mm_set1_epi32(scaletbl[1]);
+          const __m128i vnarrow = _mm_cvtsi32_si128(0x0e0a0602);
           const __m256i vmask0 = _mm256_broadcastsi128_si256(
               _mm_loadu_si128((const __m128i*)kBoxMask8[minboxwidth - 4]));
           const __m256i vdiff = _mm256_broadcastsi128_si256(
@@ -2043,10 +2044,8 @@ void ScaleAddCols2_AVX2(int dst_width,
             __m128i sum = _mm_unpacklo_epi32(_mm256_castsi256_si128(c),
                                              _mm256_extracti128_si256(c, 1));
             __m128i vsc = _mm_blendv_epi8(vscale0, vscale1, gt);
-            sum = _mm_srli_epi32(_mm_mullo_epi32(sum, vsc), 16);
-            __m128i w = _mm_packus_epi32(sum, sum);
-            StoreU32(dst_ptr,
-                     (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(w, w)));
+            sum = _mm_shuffle_epi8(_mm_mullo_epi32(sum, vsc), vnarrow);
+            StoreU32(dst_ptr, (uint32_t)_mm_cvtsi128_si32(sum));
             dst_ptr += 4;
           }
           dst_width -= fast_iters * 4;
@@ -2678,13 +2677,9 @@ void ScaleAddCols1_AVX512BW(int dst_width,
                             const uint16_t* src_ptr,
                             uint8_t* dst_ptr) {
   int boxwidth = dx >> 16;
-  if (boxwidth < 1) {
-    boxwidth = 1;
-  }
   int scaleval = 65536 / (boxwidth * boxheight);
   src_ptr += (x >> 16);
-  const __m512i mask_ffff = _mm512_set1_epi32(0x0000ffff);
-  const __m512i vscale = _mm512_set1_epi32(scaleval);
+  const __m512i vscale = _mm512_set1_epi16((int16_t)scaleval);
   if (boxwidth <= 4) {
     __m512i seq =
         _mm512_cvtepu8_epi32(_mm_loadu_si128((const __m128i*)kSequence0_15));
@@ -2707,12 +2702,9 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       src_ptr += span;
       __m512i p01 = _mm512_maskz_permutex2var_epi16(k2, s0, idx01, s1);
       __m512i p23 = _mm512_maskz_permutex2var_epi16(k3, s0, idx23, s1);
-      __m512i sum01 = _mm512_add_epi32(_mm512_and_si512(p01, mask_ffff),
-                                       _mm512_srli_epi32(p01, 16));
-      __m512i sum23 = _mm512_add_epi32(_mm512_and_si512(p23, mask_ffff),
-                                       _mm512_srli_epi32(p23, 16));
-      __m512i sum = _mm512_add_epi32(sum01, sum23);
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vscale), 16);
+      __m512i sum = _mm512_add_epi16(p01, p23);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
+      sum = _mm512_mulhi_epu16(sum, vscale);
       _mm_storeu_si128((__m128i*)dst_ptr, _mm512_cvtepi32_epi8(sum));
       dst_ptr += 16;
       dst_width -= 16;
@@ -2725,12 +2717,9 @@ void ScaleAddCols1_AVX512BW(int dst_width,
           _mm512_maskz_loadu_epi16((__mmask32)(rm64 >> 32), src_ptr + 32);
       __m512i p01 = _mm512_maskz_permutex2var_epi16(k2, s0, idx01, s1);
       __m512i p23 = _mm512_maskz_permutex2var_epi16(k3, s0, idx23, s1);
-      __m512i sum01 = _mm512_add_epi32(_mm512_and_si512(p01, mask_ffff),
-                                       _mm512_srli_epi32(p01, 16));
-      __m512i sum23 = _mm512_add_epi32(_mm512_and_si512(p23, mask_ffff),
-                                       _mm512_srli_epi32(p23, 16));
-      __m512i sum = _mm512_add_epi32(sum01, sum23);
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vscale), 16);
+      __m512i sum = _mm512_add_epi16(p01, p23);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
+      sum = _mm512_mulhi_epu16(sum, vscale);
       __mmask16 km = (__mmask16)((1U << dst_width) - 1);
       // Use _mm_mask_storeu_epi8 instead of _mm512_mask_cvtepi32_storeu_epi8
       // because LLVM MSan does not instrument @llvm.x86.avx512.mask.pmov.db.mem
@@ -2759,13 +2748,10 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       src_ptr += span;
       __m512i p03 = _mm512_permutex2var_epi16(s0, idx03, s1);
       __m512i p47 = _mm512_maskz_permutex2var_epi16(k3, s0, idx47, s1);
-      __m512i sum03 = _mm512_add_epi32(_mm512_and_si512(p03, mask_ffff),
-                                       _mm512_srli_epi32(p03, 16));
-      __m512i sum47 = _mm512_add_epi32(_mm512_and_si512(p47, mask_ffff),
-                                       _mm512_srli_epi32(p47, 16));
-      __m512i sum = _mm512_add_epi32(sum03, sum47);
-      sum = _mm512_add_epi32(sum, _mm512_srli_epi64(sum, 32));
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vscale), 16);
+      __m512i sum = _mm512_add_epi16(p03, p47);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi64(sum, 32));
+      sum = _mm512_mulhi_epu16(sum, vscale);
       _mm_storel_epi64((__m128i*)dst_ptr, _mm512_cvtepi64_epi8(sum));
       dst_ptr += 8;
       dst_width -= 8;
@@ -2778,13 +2764,10 @@ void ScaleAddCols1_AVX512BW(int dst_width,
           _mm512_maskz_loadu_epi16((__mmask32)(rm64 >> 32), src_ptr + 32);
       __m512i p03 = _mm512_permutex2var_epi16(s0, idx03, s1);
       __m512i p47 = _mm512_maskz_permutex2var_epi16(k3, s0, idx47, s1);
-      __m512i sum03 = _mm512_add_epi32(_mm512_and_si512(p03, mask_ffff),
-                                       _mm512_srli_epi32(p03, 16));
-      __m512i sum47 = _mm512_add_epi32(_mm512_and_si512(p47, mask_ffff),
-                                       _mm512_srli_epi32(p47, 16));
-      __m512i sum = _mm512_add_epi32(sum03, sum47);
-      sum = _mm512_add_epi32(sum, _mm512_srli_epi64(sum, 32));
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vscale), 16);
+      __m512i sum = _mm512_add_epi16(p03, p47);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi64(sum, 32));
+      sum = _mm512_mulhi_epu16(sum, vscale);
       __mmask8 km = (__mmask8)((1U << dst_width) - 1);
       // Use _mm_mask_storeu_epi8 instead of _mm512_mask_cvtepi64_storeu_epi8
       // because LLVM MSan does not instrument @llvm.x86.avx512.mask.pmov.qb.mem
@@ -2800,21 +2783,22 @@ void ScaleAddCols1_AVX512BW(int dst_width,
       src_ptr += boxwidth;
       int n = boxwidth;
       while (n >= 32) {
-        __m512i s = _mm512_loadu_si512((const __m512i*)p);
+        acc = _mm512_add_epi16(acc, _mm512_loadu_si512((const __m512i*)p));
         p += 32;
-        acc = _mm512_add_epi32(acc,
-                               _mm512_add_epi32(_mm512_and_si512(s, mask_ffff),
-                                                _mm512_srli_epi32(s, 16)));
         n -= 32;
       }
       if (n > 0) {
-        __m512i s = _mm512_maskz_loadu_epi16(k1, p);
-        acc = _mm512_add_epi32(acc,
-                               _mm512_add_epi32(_mm512_and_si512(s, mask_ffff),
-                                                _mm512_srli_epi32(s, 16)));
+        acc = _mm512_add_epi16(acc, _mm512_maskz_loadu_epi16(k1, p));
       }
-      uint32_t total = (uint32_t)_mm512_reduce_add_epi32(acc);
-      *dst_ptr++ = (uint8_t)((total * (uint32_t)scaleval) >> 16);
+      __m256i a256 = _mm256_add_epi16(_mm512_castsi512_si256(acc),
+                                      _mm512_extracti64x4_epi64(acc, 1));
+      __m128i a128 = _mm_add_epi16(_mm256_castsi256_si128(a256),
+                                   _mm256_extracti128_si256(a256, 1));
+      a128 = _mm_add_epi16(a128, _mm_srli_si128(a128, 8));
+      a128 = _mm_add_epi16(a128, _mm_srli_si128(a128, 4));
+      a128 = _mm_add_epi16(a128, _mm_srli_si128(a128, 2));
+      *dst_ptr++ = (uint8_t)_mm_cvtsi128_si32(
+          _mm_mulhi_epu16(a128, _mm512_castsi512_si128(vscale)));
       --dst_width;
     }
   }
@@ -2830,13 +2814,11 @@ void ScaleAddCols2_AVX512BW(int dst_width,
                             const uint16_t* src_ptr,
                             uint8_t* dst_ptr) {
   int minboxwidth = dx >> 16;
-  int scale0 = 65536 / ((minboxwidth < 1 ? 1 : minboxwidth) * boxheight);
-  int scale1 =
-      65536 / (((minboxwidth + 1) < 1 ? 1 : (minboxwidth + 1)) * boxheight);
-  const __m512i mask_ffff = _mm512_set1_epi32(0x0000ffff);
-  const __m512i vscale0 = _mm512_set1_epi32(scale0);
-  const __m512i vscale1 = _mm512_set1_epi32(scale1);
-  if (minboxwidth >= 1 && minboxwidth <= 3) {
+  int scale0 = 65536 / (minboxwidth * boxheight);
+  int scale1 = 65536 / ((minboxwidth + 1) * boxheight);
+  const __m512i vscale0 = _mm512_set1_epi16((int16_t)scale0);
+  const __m512i vscale1 = _mm512_set1_epi16((int16_t)scale1);
+  if (minboxwidth >= 2 && minboxwidth <= 3) {
     __m512i seq =
         _mm512_cvtepu8_epi32(_mm_loadu_si128((const __m128i*)kSequence0_15));
     __m512i vdx = _mm512_set1_epi32(dx);
@@ -2862,17 +2844,13 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       __m512i bw_16 = _mm512_or_si512(bw, _mm512_slli_epi32(bw, 16));
       __m512i idx01 = _mm512_add_epi16(ix0_16, c01);
       __m512i idx23 = _mm512_add_epi16(ix0_16, c23);
-      __mmask32 k2 = _mm512_cmpgt_epu16_mask(bw_16, c01);
       __mmask32 k3 = _mm512_cmpgt_epu16_mask(bw_16, c23);
-      __m512i p01 = _mm512_maskz_permutex2var_epi16(k2, s0, idx01, s1);
+      __m512i p01 = _mm512_permutex2var_epi16(s0, idx01, s1);
       __m512i p23 = _mm512_maskz_permutex2var_epi16(k3, s0, idx23, s1);
-      __m512i sum01 = _mm512_add_epi32(_mm512_and_si512(p01, mask_ffff),
-                                       _mm512_srli_epi32(p01, 16));
-      __m512i sum23 = _mm512_add_epi32(_mm512_and_si512(p23, mask_ffff),
-                                       _mm512_srli_epi32(p23, 16));
-      __m512i sum = _mm512_add_epi32(sum01, sum23);
+      __m512i sum = _mm512_add_epi16(p01, p23);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
       __m512i vsc = _mm512_mask_blend_epi32(k4, vscale0, vscale1);
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vsc), 16);
+      sum = _mm512_mulhi_epu16(sum, vsc);
       _mm_storeu_si128((__m128i*)dst_ptr, _mm512_cvtepi32_epi8(sum));
       dst_ptr += 16;
       dst_width -= 16;
@@ -2894,17 +2872,13 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       __m512i bw_16 = _mm512_or_si512(bw, _mm512_slli_epi32(bw, 16));
       __m512i idx01 = _mm512_add_epi16(ix0_16, c01);
       __m512i idx23 = _mm512_add_epi16(ix0_16, c23);
-      __mmask32 k2 = _mm512_cmpgt_epu16_mask(bw_16, c01);
       __mmask32 k3 = _mm512_cmpgt_epu16_mask(bw_16, c23);
-      __m512i p01 = _mm512_maskz_permutex2var_epi16(k2, s0, idx01, s1);
+      __m512i p01 = _mm512_permutex2var_epi16(s0, idx01, s1);
       __m512i p23 = _mm512_maskz_permutex2var_epi16(k3, s0, idx23, s1);
-      __m512i sum01 = _mm512_add_epi32(_mm512_and_si512(p01, mask_ffff),
-                                       _mm512_srli_epi32(p01, 16));
-      __m512i sum23 = _mm512_add_epi32(_mm512_and_si512(p23, mask_ffff),
-                                       _mm512_srli_epi32(p23, 16));
-      __m512i sum = _mm512_add_epi32(sum01, sum23);
+      __m512i sum = _mm512_add_epi16(p01, p23);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
       __m512i vsc = _mm512_mask_blend_epi32(k4, vscale0, vscale1);
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vsc), 16);
+      sum = _mm512_mulhi_epu16(sum, vsc);
       __mmask16 km = (__mmask16)((1U << dst_width) - 1);
       // Use _mm_mask_storeu_epi8 instead of _mm512_mask_cvtepi32_storeu_epi8
       // because LLVM MSan does not instrument @llvm.x86.avx512.mask.pmov.db.mem
@@ -2942,14 +2916,11 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       __mmask32 k3 = _mm512_cmpgt_epu16_mask(bw_16, c47);
       __m512i p03 = _mm512_permutex2var_epi16(s0, idx03, s1);
       __m512i p47 = _mm512_maskz_permutex2var_epi16(k3, s0, idx47, s1);
-      __m512i sum03 = _mm512_add_epi32(_mm512_and_si512(p03, mask_ffff),
-                                       _mm512_srli_epi32(p03, 16));
-      __m512i sum47 = _mm512_add_epi32(_mm512_and_si512(p47, mask_ffff),
-                                       _mm512_srli_epi32(p47, 16));
-      __m512i sum = _mm512_add_epi32(sum03, sum47);
-      sum = _mm512_add_epi32(sum, _mm512_srli_epi64(sum, 32));
+      __m512i sum = _mm512_add_epi16(p03, p47);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi64(sum, 32));
       __m512i vsc = _mm512_mask_blend_epi64(k4, vscale0, vscale1);
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vsc), 16);
+      sum = _mm512_mulhi_epu16(sum, vsc);
       _mm_storel_epi64((__m128i*)dst_ptr, _mm512_cvtepi64_epi8(sum));
       dst_ptr += 8;
       dst_width -= 8;
@@ -2976,14 +2947,11 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       __mmask32 k3 = _mm512_cmpgt_epu16_mask(bw_16, c47);
       __m512i p03 = _mm512_permutex2var_epi16(s0, idx03, s1);
       __m512i p47 = _mm512_maskz_permutex2var_epi16(k3, s0, idx47, s1);
-      __m512i sum03 = _mm512_add_epi32(_mm512_and_si512(p03, mask_ffff),
-                                       _mm512_srli_epi32(p03, 16));
-      __m512i sum47 = _mm512_add_epi32(_mm512_and_si512(p47, mask_ffff),
-                                       _mm512_srli_epi32(p47, 16));
-      __m512i sum = _mm512_add_epi32(sum03, sum47);
-      sum = _mm512_add_epi32(sum, _mm512_srli_epi64(sum, 32));
+      __m512i sum = _mm512_add_epi16(p03, p47);
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi32(sum, 16));
+      sum = _mm512_add_epi16(sum, _mm512_srli_epi64(sum, 32));
       __m512i vsc = _mm512_mask_blend_epi64(k4, vscale0, vscale1);
-      sum = _mm512_srli_epi32(_mm512_mullo_epi32(sum, vsc), 16);
+      sum = _mm512_mulhi_epu16(sum, vsc);
       __mmask8 km = (__mmask8)((1U << dst_width) - 1);
       // Use _mm_mask_storeu_epi8 instead of _mm512_mask_cvtepi64_storeu_epi8
       // because LLVM MSan does not instrument @llvm.x86.avx512.mask.pmov.qb.mem
@@ -3003,21 +2971,22 @@ void ScaleAddCols2_AVX512BW(int dst_width,
       const uint16_t* p = src_ptr + ix;
       int n = bw;
       while (n >= 32) {
-        __m512i s = _mm512_loadu_si512((const __m512i*)p);
+        acc = _mm512_add_epi16(acc, _mm512_loadu_si512((const __m512i*)p));
         p += 32;
-        acc = _mm512_add_epi32(acc,
-                               _mm512_add_epi32(_mm512_and_si512(s, mask_ffff),
-                                                _mm512_srli_epi32(s, 16)));
         n -= 32;
       }
       if (n > 0) {
         __mmask32 k1 = (__mmask32)((1ULL << n) - 1);
-        __m512i s = _mm512_maskz_loadu_epi16(k1, p);
-        acc = _mm512_add_epi32(acc,
-                               _mm512_add_epi32(_mm512_and_si512(s, mask_ffff),
-                                                _mm512_srli_epi32(s, 16)));
+        acc = _mm512_add_epi16(acc, _mm512_maskz_loadu_epi16(k1, p));
       }
-      uint32_t total = (uint32_t)_mm512_reduce_add_epi32(acc);
+      __m256i a256 = _mm256_add_epi16(_mm512_castsi512_si256(acc),
+                                      _mm512_extracti64x4_epi64(acc, 1));
+      __m128i a128 = _mm_add_epi16(_mm256_castsi256_si128(a256),
+                                   _mm256_extracti128_si256(a256, 1));
+      a128 = _mm_add_epi16(a128, _mm_srli_si128(a128, 8));
+      a128 = _mm_add_epi16(a128, _mm_srli_si128(a128, 4));
+      a128 = _mm_add_epi16(a128, _mm_srli_si128(a128, 2));
+      uint32_t total = (uint32_t)_mm_cvtsi128_si32(a128) & 0xffffu;
       *dst_ptr++ = (uint8_t)((total * (uint32_t)sc) >> 16);
       --dst_width;
     }

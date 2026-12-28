@@ -1217,11 +1217,13 @@ TEST_F(LibYUVScaleTest, ScalePlaneBox_AddCols_Exact) {
   const int kDstWidths[] = {1,  2,  3,  4,  5,  7,  8,  9, 15,
                             16, 17, 31, 32, 33, 63, 64, 65};
   const int kSavedFlags = MaskCpuFlags(-1);
-  int test_flags[2] = {kSavedFlags, kSavedFlags};
+  int test_flags[3] = {kSavedFlags, kSavedFlags, kSavedFlags};
   int num_flag_sets = 1;
   if ((kSavedFlags & kCpuHasX86) && (kSavedFlags & kCpuHasAVX512BW)) {
-    test_flags[1] = kSavedFlags & ~kCpuHasAVX512BW;
-    num_flag_sets = 2;
+    test_flags[num_flag_sets++] = kSavedFlags & ~kCpuHasAVX512BW;
+  }
+  if ((kSavedFlags & kCpuHasARM) && (kSavedFlags & kCpuHasSVE2)) {
+    test_flags[num_flag_sets++] = kSavedFlags & ~(kCpuHasSVE2 | kCpuHasSME);
   }
 
   // Integer boxwidths: bw = 2, 3, 4, 5, 6, 7, 8, 9, 17, 25 (with sh=6, dh=2
@@ -1280,6 +1282,36 @@ TEST_F(LibYUVScaleTest, ScalePlaneBox_AddCols_Exact) {
       for (int i = 0; i < dw; ++i) {
         ASSERT_EQ(dst_c[i], dst_opt[i])
             << "Box1 bw=3 bh=85 fi=" << fi << " i=" << i;
+      }
+    }
+    free_aligned_buffer_page_end(dst_opt);
+    free_aligned_buffer_page_end(dst_c);
+    free_aligned_buffer_page_end(src);
+  }
+
+  // Boundary check for fractional minbw=2, bh=85 (max bw=3, 3 * 85 = 255 ->
+  // pairwise h0 + h2 reaches 43350 > 32767, verifying unsigned uaddlp).
+  {
+    const int dw = 37;
+    const int sw = dw * 2 + dw / 2 + 1;
+    const int sh = 85;
+    const int dh = 1;
+    align_buffer_page_end(src, sw * sh);
+    align_buffer_page_end(dst_c, dw * dh);
+    align_buffer_page_end(dst_opt, dw * dh);
+    memset(src, 0xff, sw * sh);
+    for (int i = 0; i < sw; ++i) {
+      src[i] = static_cast<uint8_t>((i * 7u) & 0xffu);
+    }
+    MaskCpuFlags(1);
+    ScalePlane(src, sw, sw, sh, dst_c, dw, dw, dh, kFilterBox);
+    for (int fi = 0; fi < num_flag_sets; ++fi) {
+      MaskCpuFlags(test_flags[fi]);
+      ScalePlane(src, sw, sw, sh, dst_opt, dw, dw, dh, kFilterBox);
+      MaskCpuFlags(kSavedFlags);
+      for (int i = 0; i < dw; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "Box2 minbw=2 bh=85 fi=" << fi << " i=" << i;
       }
     }
     free_aligned_buffer_page_end(dst_opt);

@@ -173,7 +173,8 @@ if(NOT MSVC)
     # Enable AArch64 SVE kernels.
     add_library(${ly_lib_name}_sve OBJECT
       ${ly_src_dir}/rotate_sve.cc
-      ${ly_src_dir}/row_sve.cc)
+      ${ly_src_dir}/row_sve.cc
+      ${ly_src_dir}/scale_sve.cc)
     target_compile_options(${ly_lib_name}_sve PRIVATE -march=armv8.5-a+i8mm+sve2)
     list(APPEND ly_lib_parts $<TARGET_OBJECTS:${ly_lib_name}_sve>)
 

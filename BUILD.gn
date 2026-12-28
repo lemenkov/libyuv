@@ -328,6 +328,7 @@ if (use_system_libyuv) {
       sources = [
         "source/rotate_sve.cc",
         "source/row_sve.cc",
+        "source/scale_sve.cc",
       ]
 
       deps = [ ":libyuv_internal" ]
