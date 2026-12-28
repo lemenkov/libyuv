@@ -234,6 +234,11 @@ TEST_F(LibYUVBaseTest, TestCpuHas) {
     printf("Has AMXINT8 0x%x\n", has_amxint8);
     printf("Has AVX512BMM 0x%x\n", has_avx512bmm);
     printf("Has ACEV1 0x%x\n", has_acev1);
+#if !defined(__pnacl__) && !defined(__CLR_VER) && defined(__linux__) && \
+    defined(__x86_64__) && !defined(LIBYUV_ENABLE_AMX)
+    EXPECT_EQ(0, has_amxint8);
+    EXPECT_EQ(0, has_acev1);
+#endif
   }
 #endif  // defined(__i386__) || defined(__x86_64__) || defined(_M_IX86) ||
         // defined(_M_X64)
