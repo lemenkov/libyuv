@@ -106,6 +106,26 @@ extern "C" {
   "vdup.u16   q12, d31[3]                                 \n" \
   "vdup.u16   d31, d31[0]                                 \n"
 
+// Read 8 Y, 4 U and 4 V from 210 (10 bit in low bits).
+// Outputs: q0 = 16-bit Y, d2 = 8x U8, d3 = 8x V8. Clobbers q4.
+#define READYUV210                               \
+  "vld1.16    {q0}, [%[src_y]]!              \n" \
+  "vld1.16    {d2}, [%[src_u]]!              \n" \
+  "vld1.16    {d3}, [%[src_v]]!              \n" \
+  "vshl.u16   q4, q0, #6                     \n" \
+  "vshr.u16   q0, q0, #4                     \n" \
+  "vorr       q0, q0, q4                     \n" \
+  "vqshrn.u16 d8, q1, #2                     \n" \
+  "vmovl.u8   q1, d8                         \n" \
+  "vsli.u16   q1, q1, #8                     \n"
+
+#define YUVTORGB_SETUP_AB4H                      \
+  YUVTORGB_SETUP                                 \
+  "vmov.u16   q4, #32                        \n" \
+  "vadd.u16   q10, q10, q4                   \n" \
+  "vsub.u16   q11, q11, q4                   \n" \
+  "vadd.u16   q12, q12, q4                   \n"
+
 // q0: B uint16x8_t
 // q1: G uint16x8_t
 // q2: R uint16x8_t
@@ -211,6 +231,73 @@ void I422ToARGBRow_NEON(const uint8_t* src_y,
       : [kUVCoeff] "r"(&yuvconstants->kUVCoeff),           // %[kUVCoeff]
         [kRGBCoeffBias] "r"(&yuvconstants->kRGBCoeffBias)  // %[kRGBCoeffBias]
       : "cc", "memory", YUVTORGB_REGS, "d6");
+}
+
+// 10 bit YUV to 16 bit half-float AB4H (RGBA16F), 8 pixels per iteration.
+void I210ToAB4HRow_NEON(const uint16_t* src_y,
+                        const uint16_t* src_u,
+                        const uint16_t* src_v,
+                        uint8_t* dst_ab4h,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  asm volatile(
+      YUVTORGB_SETUP_AB4H
+      "vmov.i16    q3, #0x3c00                   \n"  // A = 1.0h
+      "vmov.i16    q5, #0x4000                   \n"
+      "vmov.i16    q4, #64                       \n"
+      "vsub.u16    q5, q5, q4                    \n"  // 16320 = 0x3fc0
+      "vmov.i8     q6, #0x10                     \n"  // 4112 = 0x1010
+      "vmov.i32    q7, #0x02000000               \n"  // 2^-123
+      "1:                                        \n"  //
+      READYUV210 "subs        %[width], %[width], #8        \n"  //
+      YUVTORGB
+      // q0 = B, q1 = G, q2 = R (unsigned 2.14, already >= 0 via vqsub)
+      "vmin.u16     q0, q0, q5                   \n"
+      "vmin.u16     q1, q1, q5                   \n"
+      "vmin.u16     q2, q2, q5                   \n"
+      "vqrdmulh.s16 q0, q0, q6                   \n"
+      "vqrdmulh.s16 q1, q1, q6                   \n"
+      "vqrdmulh.s16 q2, q2, q6                   \n"
+      // Convert B (q0 = {d0, d1}) -> q4 ({d8, d9})
+      "vmovl.u16    q8, d0                       \n"
+      "vmovl.u16    q9, d1                       \n"
+      "vcvt.f32.u32 q8, q8                       \n"
+      "vcvt.f32.u32 q9, q9                       \n"
+      "vmul.f32     q8, q8, q7                   \n"
+      "vmul.f32     q9, q9, q7                   \n"
+      "vqshrn.u32   d8, q8, #13                  \n"
+      "vqshrn.u32   d9, q9, #13                  \n"
+      // Convert R (q2 = {d4, d5}) -> q0 ({d0, d1})
+      "vmovl.u16    q8, d4                       \n"
+      "vmovl.u16    q9, d5                       \n"
+      "vcvt.f32.u32 q8, q8                       \n"
+      "vcvt.f32.u32 q9, q9                       \n"
+      "vmul.f32     q8, q8, q7                   \n"
+      "vmul.f32     q9, q9, q7                   \n"
+      "vqshrn.u32   d0, q8, #13                  \n"
+      "vqshrn.u32   d1, q9, #13                  \n"
+      // Convert G (q1 = {d2, d3}) -> q1 ({d2, d3})
+      "vmovl.u16    q8, d2                       \n"
+      "vmovl.u16    q9, d3                       \n"
+      "vcvt.f32.u32 q8, q8                       \n"
+      "vcvt.f32.u32 q9, q9                       \n"
+      "vmul.f32     q8, q8, q7                   \n"
+      "vmul.f32     q9, q9, q7                   \n"
+      "vqshrn.u32   d2, q8, #13                  \n"
+      "vqshrn.u32   d3, q9, #13                  \n"
+      // Move B (q4) -> q2 ({d4, d5}) and store {R, G, B, A}
+      "vmov         q2, q4                       \n"
+      "vst4.16      {d0, d2, d4, d6}, [%[dst_ab4h]]! \n"
+      "vst4.16      {d1, d3, d5, d7}, [%[dst_ab4h]]! \n"
+      "bgt          1b                           \n"
+      : [src_y] "+r"(src_y),                               // %[src_y]
+        [src_u] "+r"(src_u),                               // %[src_u]
+        [src_v] "+r"(src_v),                               // %[src_v]
+        [dst_ab4h] "+r"(dst_ab4h),                         // %[dst_ab4h]
+        [width] "+r"(width)                                // %[width]
+      : [kUVCoeff] "r"(&yuvconstants->kUVCoeff),           // %[kUVCoeff]
+        [kRGBCoeffBias] "r"(&yuvconstants->kRGBCoeffBias)  // %[kRGBCoeffBias]
+      : "memory", "cc", YUVTORGB_REGS, "q3", "q5", "q6", "q7");
 }
 
 void I444AlphaToARGBRow_NEON(const uint8_t* src_y,

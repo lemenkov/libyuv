@@ -32,6 +32,27 @@
 #include <sys/auxv.h>  // For getauxval()
 #endif
 
+#if defined(__linux__) && defined(__riscv)
+#include <stdint.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#ifndef __NR_riscv_hwprobe
+#define __NR_riscv_hwprobe 258
+#endif
+#ifndef RISCV_HWPROBE_KEY_MVENDORID
+#define RISCV_HWPROBE_KEY_MVENDORID 0
+#endif
+#ifndef RISCV_HWPROBE_KEY_MARCHID
+#define RISCV_HWPROBE_KEY_MARCHID 1
+#endif
+#ifndef RISCV_HWPROBE_KEY_IMA_EXT_0
+#define RISCV_HWPROBE_KEY_IMA_EXT_0 4
+#endif
+#ifndef RISCV_HWPROBE_EXT_ZVFH
+#define RISCV_HWPROBE_EXT_ZVFH (1ULL << 30)
+#endif
+#endif
+
 #if !defined(__pnacl__) && !defined(__CLR_VER) && defined(__linux__) && \
     defined(__x86_64__) && defined(LIBYUV_ENABLE_AMX)
 #include <sys/syscall.h>
@@ -233,6 +254,7 @@ LIBYUV_API SAFEBUFFERS int ArmCpuCaps(const char* cpuinfo_name) {
 #ifdef __linux__
 // Define hwcap values ourselves: building with an old auxv header where these
 // hwcap values are not defined should not prevent features from being enabled.
+#define YUV_AARCH64_HWCAP_ASIMDHP (1UL << 10)
 #define YUV_AARCH64_HWCAP_ASIMDDP (1UL << 20)
 #define YUV_AARCH64_HWCAP_SVE (1UL << 22)
 #define YUV_AARCH64_HWCAP2_SVE2 (1UL << 1)
@@ -246,6 +268,10 @@ LIBYUV_API SAFEBUFFERS int AArch64CpuCaps(unsigned long hwcap,
                                           unsigned long hwcap2) {
   // Neon is mandatory on AArch64, so enable regardless of hwcaps.
   int features = kCpuHasNEON;
+
+  if (hwcap & YUV_AARCH64_HWCAP_ASIMDHP) {
+    features |= kCpuHasNeonFP16;
+  }
 
   // Don't try to enable later extensions unless earlier extensions are also
   // reported available. Some of these constraints aren't strictly required by
@@ -291,6 +317,11 @@ LIBYUV_API SAFEBUFFERS int AArch64CpuCaps() {
     features |= kCpuHasNeonDotProd;
   }
 #endif
+#ifdef PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE
+  if (IsProcessorFeaturePresent(PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE)) {
+    features |= kCpuHasNeonFP16;
+  }
+#endif
   // No Neon I8MM or SVE feature detection available here at time of writing.
   return features;
 }
@@ -313,6 +344,10 @@ static bool have_feature(const char* feature) {
 LIBYUV_API SAFEBUFFERS int AArch64CpuCaps() {
   // Neon is mandatory on AArch64, so enable unconditionally.
   int features = kCpuHasNEON;
+
+  if (have_feature("hw.optional.arm.FEAT_FP16")) {
+    features |= kCpuHasNeonFP16;
+  }
 
   if (have_feature("hw.optional.arm.FEAT_DotProd")) {
     features |= kCpuHasNeonDotProd;
@@ -427,6 +462,36 @@ LIBYUV_API SAFEBUFFERS int RiscvCpuCaps(const char* cpuinfo_name) {
   fclose(f);
   return flag;
 }
+
+#if defined(__linux__) && defined(__riscv)
+static int RiscvHwprobeCaps(void) {
+  struct {
+    int64_t key;
+    uint64_t value;
+  } pairs[3] = {
+      {RISCV_HWPROBE_KEY_MVENDORID, 0},
+      {RISCV_HWPROBE_KEY_MARCHID, 0},
+      {RISCV_HWPROBE_KEY_IMA_EXT_0, 0},
+  };
+  int flag = 0;
+  if (syscall(__NR_riscv_hwprobe, pairs, 3, 0, NULL, 0) != 0) {
+    return 0;
+  }
+  if (pairs[2].value & RISCV_HWPROBE_EXT_ZVFH) {
+    flag |= kCpuHasRVVZVFH;
+  }
+  // SiFive X280 / X390 support Zvfh even on kernels whose /proc/cpuinfo or
+  // hwprobe IMA_EXT_0 predates the Zvfh bit.
+  if (pairs[0].value == 0x489ULL) {
+    uint64_t arch = pairs[1].value;
+    if (arch == 0x8000000000000907ULL || arch == 0x8000000000FFFB07ULL ||
+        arch == 0x8000000000001007ULL || arch == 0x8000000000FFFC07ULL) {
+      flag |= kCpuHasRVVZVFH;
+    }
+  }
+  return flag;
+}
+#endif
 
 // Define cpucfg and hwcap values ourselves: building with an old auxv header
 // where these hwcap values are not defined should not prevent features from
@@ -594,6 +659,7 @@ static SAFEBUFFERS int GetCpuFlags(void) {
           ((cpu_info7[2] & 0x00000040) ? kCpuHasAVX512VBMI2 : 0) |
           ((cpu_info7[2] & 0x00000800) ? kCpuHasAVX512VNNI : 0) |
           ((cpu_info7[2] & 0x00001000) ? kCpuHasAVX512VBITALG : 0) |
+          ((cpu_info7[3] & 0x00800000) ? kCpuHasAVX512FP16 : 0) |
           ((cpu_einfo7[3] & 0x00080000) ? kCpuHasAVX10 : 0) |
           ((has_tile && (cpu_info7[3] & 0x02000000)) ? kCpuHasAMXINT8 : 0) |
           ((cpu_amdinfo21[0] & 0x00800000) ? kCpuHasAVX512BMM : 0);
@@ -645,6 +711,9 @@ static SAFEBUFFERS int GetCpuFlags(void) {
 #endif  // __arm__
 #if defined(__riscv) && defined(__linux__)
   cpu_info = RiscvCpuCaps("/proc/cpuinfo");
+  if (cpu_info & kCpuHasRVV) {
+    cpu_info |= RiscvHwprobeCaps();
+  }
   cpu_info |= kCpuHasRISCV;
 #endif  // __riscv
 #if defined(__wasm__)

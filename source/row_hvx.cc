@@ -2562,23 +2562,25 @@ static __inline void LoadU16x2_HVX(const uint16_t* src,
 // Computes 16 bit B, G and R (8.6 fixed point, before the final shift) for
 // 128 pixels from 16 bit Y (y0 = pixels 0..63, y1 = pixels 64..127) and
 // 8 bit U, V.  _lo holds the even pixels and _hi the odd pixels.
-static __inline void Yuv16ToRgb16_HVX(HVX_Vector y0,
-                                      HVX_Vector y1,
-                                      HVX_Vector u,
-                                      HVX_Vector v,
-                                      HVX_Vector* b_lo,
-                                      HVX_Vector* b_hi,
-                                      HVX_Vector* g_lo,
-                                      HVX_Vector* g_hi,
-                                      HVX_Vector* r_lo,
-                                      HVX_Vector* r_hi,
-                                      const struct YuvConstants* yuvconstants) {
+static __inline void Yuv16ToRgb16Bias_HVX(
+    HVX_Vector y0,
+    HVX_Vector y1,
+    HVX_Vector u,
+    HVX_Vector v,
+    HVX_Vector* b_lo,
+    HVX_Vector* b_hi,
+    HVX_Vector* g_lo,
+    HVX_Vector* g_hi,
+    HVX_Vector* r_lo,
+    HVX_Vector* r_hi,
+    const struct YuvConstants* yuvconstants,
+    int yb_adjust) {
   uint8_t ub = yuvconstants->kUVToB[0];
   uint8_t ug = yuvconstants->kUVToG[0];
   uint8_t vg = yuvconstants->kUVToG[1];
   uint8_t vr = yuvconstants->kUVToR[1];
   uint16_t yg = (uint16_t)yuvconstants->kYToRgb[0];
-  int16_t yb = yuvconstants->kYBiasToRgb[0];
+  int16_t yb = yuvconstants->kYBiasToRgb[0] - yb_adjust;
 
   uint32_t yg32 = ((uint32_t)yg << 16) | yg;
   HVX_Vector v_yb = Q6_Vh_vsplat_R(yb);
@@ -2611,6 +2613,21 @@ static __inline void Yuv16ToRgb16_HVX(HVX_Vector y0,
   HVX_VectorPair r_uv = Q6_Wh_vmpy_VubVb(v_vr, vi);
   *r_lo = Q6_Vh_vadd_VhVh_sat(y1_lo, Q6_V_lo_W(r_uv));
   *r_hi = Q6_Vh_vadd_VhVh_sat(y1_hi, Q6_V_hi_W(r_uv));
+}
+
+static __inline void Yuv16ToRgb16_HVX(HVX_Vector y0,
+                                      HVX_Vector y1,
+                                      HVX_Vector u,
+                                      HVX_Vector v,
+                                      HVX_Vector* b_lo,
+                                      HVX_Vector* b_hi,
+                                      HVX_Vector* g_lo,
+                                      HVX_Vector* g_hi,
+                                      HVX_Vector* r_lo,
+                                      HVX_Vector* r_hi,
+                                      const struct YuvConstants* yuvconstants) {
+  Yuv16ToRgb16Bias_HVX(y0, y1, u, v, b_lo, b_hi, g_lo, g_hi, r_lo, r_hi,
+                       yuvconstants, 0);
 }
 
 static __inline void Yuv16ToRgb_HVX(HVX_Vector y0,
@@ -3087,6 +3104,99 @@ void I210ToAR30Row_HVX(const uint16_t* src_y,
   }
 }
 #endif  // HAS_I210TOAR30ROW_HVX
+
+#ifdef HAS_I210TOAB4HROW_HVX
+// Converts 16-bit 8.6 fixed point in [0, 16320] to exact IEEE-754 FP16
+// v * 2^-11 where v = (clamp(c, 0, 16320) * 4112 + 16384) >> 15 in [0, 2048].
+// Pure 16-bit integer conversion via clz16: exact for every v in [0, 2048].
+static __inline HVX_Vector Fixed14ToHalf_HVX(HVX_Vector c,
+                                             HVX_Vector zero,
+                                             HVX_Vector v16320,
+                                             HVX_Vector v4112,
+                                             HVX_Vector v18) {
+  HVX_Vector clamped = Q6_Vh_vmin_VhVh(Q6_Vh_vmax_VhVh(c, zero), v16320);
+  HVX_Vector v = Q6_Vh_vmpy_VhVh_s1_rnd_sat(clamped, v4112);
+  HVX_Vector lz = Q6_Vuh_vcl0_Vuh(v);
+  HVX_Vector mant = Q6_Vuh_vlsr_VuhR(Q6_Vh_vasl_VhVh(v, lz), 5);
+  HVX_Vector exp = Q6_Vh_vasl_VhR(Q6_Vh_vsub_VhVh(v18, lz), 10);
+  HVX_Vector fp16 = Q6_Vh_vadd_VhVh(exp, mant);
+  return Q6_V_vmux_QVV(Q6_Q_vcmp_eq_VhVh(v, zero), zero, fp16);
+}
+
+static __inline void StoreAB4H64_HVX(uint8_t* dst_ab4h,
+                                     HVX_Vector r,
+                                     HVX_Vector g,
+                                     HVX_Vector b,
+                                     HVX_Vector a,
+                                     int dst_bytes) {
+  HVX_VectorPair rg = Q6_W_vshuff_VVR(g, r, -2);
+  HVX_VectorPair ba = Q6_W_vshuff_VVR(a, b, -2);
+  HVX_VectorPair q0 = Q6_W_vshuff_VVR(Q6_V_lo_W(ba), Q6_V_lo_W(rg), -4);
+  HVX_VectorPair q1 = Q6_W_vshuff_VVR(Q6_V_hi_W(ba), Q6_V_hi_W(rg), -4);
+  vstoreu_partial(dst_ab4h, Q6_V_lo_W(q0), dst_bytes > 128 ? 128 : dst_bytes);
+  if (dst_bytes > 128) {
+    vstoreu_partial(dst_ab4h + 128, Q6_V_hi_W(q0),
+                    dst_bytes > 256 ? 128 : dst_bytes - 128);
+  }
+  if (dst_bytes > 256) {
+    vstoreu_partial(dst_ab4h + 256, Q6_V_lo_W(q1),
+                    dst_bytes > 384 ? 128 : dst_bytes - 256);
+  }
+  if (dst_bytes > 384) {
+    vstoreu_partial(dst_ab4h + 384, Q6_V_hi_W(q1),
+                    dst_bytes > 512 ? 128 : dst_bytes - 384);
+  }
+}
+
+void I210ToAB4HRow_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ab4h,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  HVX_Vector zero = Q6_V_vzero();
+  HVX_Vector v16320 = Q6_Vh_vsplat_R(16320);
+  HVX_Vector v4112 = Q6_Vh_vsplat_R(4112);
+  HVX_Vector v18 = Q6_Vh_vsplat_R(18);
+  HVX_Vector a = Q6_Vh_vsplat_R(0x3c00);
+  while (width > 0) {
+    int w = width >= 128 ? 128 : width;
+    int uv_bytes = ((w + 1) >> 1) * 2;
+    HVX_Vector y0, y1;
+    LoadU16x2_HVX(src_y, w, &y0, &y1);
+    y0 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y0, 6), Q6_Vuh_vlsr_VuhR(y0, 4));
+    y1 = Q6_V_vor_VV(Q6_Vh_vasl_VhR(y1, 6), Q6_Vuh_vlsr_VuhR(y1, 4));
+    HVX_Vector u16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_u, uv_bytes), 2);
+    HVX_Vector v16 = Q6_Vuh_vlsr_VuhR(vloadu_partial_zero(src_v, uv_bytes), 2);
+    HVX_Vector u = Q6_Vub_vsat_VhVh(u16, u16);
+    HVX_Vector v = Q6_Vub_vsat_VhVh(v16, v16);
+    HVX_Vector b_lo, b_hi, g_lo, g_hi, r_lo, r_hi;
+    Yuv16ToRgb16Bias_HVX(y0, y1, u, v, &b_lo, &b_hi, &g_lo, &g_hi, &r_lo, &r_hi,
+                         yuvconstants, 32);
+    HVX_Vector rf_lo = Fixed14ToHalf_HVX(r_lo, zero, v16320, v4112, v18);
+    HVX_Vector rf_hi = Fixed14ToHalf_HVX(r_hi, zero, v16320, v4112, v18);
+    HVX_Vector gf_lo = Fixed14ToHalf_HVX(g_lo, zero, v16320, v4112, v18);
+    HVX_Vector gf_hi = Fixed14ToHalf_HVX(g_hi, zero, v16320, v4112, v18);
+    HVX_Vector bf_lo = Fixed14ToHalf_HVX(b_lo, zero, v16320, v4112, v18);
+    HVX_Vector bf_hi = Fixed14ToHalf_HVX(b_hi, zero, v16320, v4112, v18);
+    HVX_VectorPair r = Q6_W_vshuff_VVR(rf_hi, rf_lo, -2);
+    HVX_VectorPair g = Q6_W_vshuff_VVR(gf_hi, gf_lo, -2);
+    HVX_VectorPair b = Q6_W_vshuff_VVR(bf_hi, bf_lo, -2);
+    int dst_bytes = w * 8;
+    StoreAB4H64_HVX(dst_ab4h, Q6_V_lo_W(r), Q6_V_lo_W(g), Q6_V_lo_W(b), a,
+                    dst_bytes);
+    if (dst_bytes > 512) {
+      StoreAB4H64_HVX(dst_ab4h + 512, Q6_V_hi_W(r), Q6_V_hi_W(g), Q6_V_hi_W(b),
+                      a, dst_bytes - 512);
+    }
+    src_y += 128;
+    src_u += 64;
+    src_v += 64;
+    dst_ab4h += 1024;
+    width -= 128;
+  }
+}
+#endif  // HAS_I210TOAB4HROW_HVX
 
 #ifdef HAS_I210ALPHATOARGBROW_HVX
 void I210AlphaToARGBRow_HVX(const uint16_t* src_y,

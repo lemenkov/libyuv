@@ -1140,6 +1140,130 @@ int I010ToAR30Matrix(const uint16_t* src_y,
   return 0;
 }
 
+// Convert 10 bit YUV to AB4H (RGBA half float) with matrix.
+LIBYUV_API
+int I010ToAB4HMatrix(const uint16_t* src_y,
+                     int src_stride_y,
+                     const uint16_t* src_u,
+                     int src_stride_u,
+                     const uint16_t* src_v,
+                     int src_stride_v,
+                     uint8_t* dst_ab4h,
+                     int dst_stride_ab4h,
+                     const struct YuvConstants* yuvconstants,
+                     int width,
+                     int height) {
+  int y;
+  void (*I210ToAB4HRow)(const uint16_t* y_buf, const uint16_t* u_buf,
+                        const uint16_t* v_buf, uint8_t* rgb_buf,
+                        const struct YuvConstants* yuvconstants, int width) =
+      I210ToAB4HRow_C;
+  assert(yuvconstants);
+  if (!src_y || !src_u || !src_v || !dst_ab4h || width <= 0 || height == 0 ||
+      height == INT_MIN) {
+    return -1;
+  }
+  // Negative height means invert the image.
+  if (height < 0) {
+    height = -height;
+    dst_ab4h = dst_ab4h + (ptrdiff_t)(height - 1) * dst_stride_ab4h;
+    dst_stride_ab4h = -dst_stride_ab4h;
+  }
+#if defined(HAS_I210TOAB4HROW_NEON)
+  if (TestCpuFlag(kCpuHasNEON)) {
+    I210ToAB4HRow = I210ToAB4HRow_Any_NEON;
+    if (IS_ALIGNED(width, 8)) {
+      I210ToAB4HRow = I210ToAB4HRow_NEON;
+    }
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_NEON_FP16)
+  if (TestCpuFlag(kCpuHasNeonFP16)) {
+    I210ToAB4HRow = I210ToAB4HRow_Any_NEON_FP16;
+    if (IS_ALIGNED(width, 8)) {
+      I210ToAB4HRow = I210ToAB4HRow_NEON_FP16;
+    }
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_RVV)
+  if (TestCpuFlag(kCpuHasRVV)) {
+    I210ToAB4HRow = I210ToAB4HRow_RVV;
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_RVV_ZVFH)
+  if (TestCpuFlag(kCpuHasRVV) && TestCpuFlag(kCpuHasRVVZVFH)) {
+    I210ToAB4HRow = I210ToAB4HRow_RVV_Zvfh;
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_SVE2)
+  if (TestCpuFlag(kCpuHasSVE2)) {
+    I210ToAB4HRow = I210ToAB4HRow_SVE2;
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_SME)
+  if (TestCpuFlag(kCpuHasSME)) {
+    I210ToAB4HRow = I210ToAB4HRow_SME;
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_HVX)
+  if (TestCpuFlag(kCpuHasHVX)) {
+    I210ToAB4HRow = I210ToAB4HRow_HVX;
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_LSX)
+  if (TestCpuFlag(kCpuHasLSX)) {
+    I210ToAB4HRow = I210ToAB4HRow_Any_LSX;
+    if (IS_ALIGNED(width, 8)) {
+      I210ToAB4HRow = I210ToAB4HRow_LSX;
+    }
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_LASX)
+  if (TestCpuFlag(kCpuHasLASX)) {
+    I210ToAB4HRow = I210ToAB4HRow_Any_LASX;
+    if (IS_ALIGNED(width, 16)) {
+      I210ToAB4HRow = I210ToAB4HRow_LASX;
+    }
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_AVX2)
+  if (TestCpuFlag(kCpuHasAVX2)) {
+    I210ToAB4HRow = I210ToAB4HRow_Any_AVX2;
+    if (IS_ALIGNED(width, 16)) {
+      I210ToAB4HRow = I210ToAB4HRow_AVX2;
+    }
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_AVX512BW)
+  if (TestCpuFlag(kCpuHasAVX512BW)) {
+    I210ToAB4HRow = I210ToAB4HRow_AVX512BW;
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_AVX512FP16)
+  if (TestCpuFlag(kCpuHasAVX512BW) && TestCpuFlag(kCpuHasAVX512FP16)) {
+    I210ToAB4HRow = I210ToAB4HRow_AVX512FP16;
+  }
+#endif
+#if defined(HAS_I210TOAB4HROW_WASMSIMD)
+  if (TestCpuFlag(kCpuHasWASMSIMD)) {
+    I210ToAB4HRow = I210ToAB4HRow_Any_WASMSIMD;
+    if (IS_ALIGNED(width, 8)) {
+      I210ToAB4HRow = I210ToAB4HRow_WASMSIMD;
+    }
+  }
+#endif
+  for (y = 0; y < height; ++y) {
+    I210ToAB4HRow(src_y, src_u, src_v, dst_ab4h, yuvconstants, width);
+    dst_ab4h += dst_stride_ab4h;
+    src_y += src_stride_y;
+    if (y & 1) {
+      src_u += src_stride_u;
+      src_v += src_stride_v;
+    }
+  }
+  return 0;
+}
+
 // Convert I010 to AR30.
 LIBYUV_API
 int I010ToAR30(const uint16_t* src_y,

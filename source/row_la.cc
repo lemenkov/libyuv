@@ -1615,6 +1615,120 @@ void I210ToAR30Row_LSX(const uint16_t* src_y,
 }
 #endif  // HAS_I210TOAR30ROW_LSX
 
+#ifdef HAS_I210TOAB4HROW_LSX
+void I210ToAB4HRow_LSX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ab4h,
+                       const struct YuvConstants* yuvconstants,
+                       int width) {
+  asm volatile(
+      "vldrepl.w        $vr20, %[c], 0                 \n"
+      "vldrepl.w        $vr21, %[c], 32                \n"
+      "vldrepl.w        $vr22, %[c], 64                \n"
+      "vldrepl.h        $vr23, %[c], 96                \n"
+      "vldrepl.h        $vr24, %[c], 128               \n"
+      "vsubi.hu         $vr24, $vr24, 31               \n"
+      "vsubi.hu         $vr24, $vr24, 1                \n"
+      "vldi             $vr15, 0xff                    \n"
+      "vsrli.h          $vr15, $vr15, 8                \n"
+      "vslli.h          $vr15, $vr15, 6                \n"  // 0x3fc0 = 16320
+      "vldi             $vr14, 0x3c                    \n"
+      "vslli.h          $vr14, $vr14, 8                \n"  // 0x3c00 = 1.0h
+      "vldi             $vr16, 0x10                    \n"  // 0x1010 = 4112
+      "vldi             $vr17, 0x02                    \n"
+      "vslli.w          $vr17, $vr17, 24               \n"  // 2^-123 float32
+
+      "1:                                              \n"
+      "vld              $vr0, %[sy], 0                 \n"
+      "vsrli.h          $vr12, $vr0, 4                 \n"
+      "vslli.h          $vr0, $vr0, 6                  \n"
+      "vor.v            $vr0, $vr0, $vr12              \n"
+      "vldrepl.d        $vr10, %[su], 0                \n"
+      "vldrepl.d        $vr11, %[sv], 0                \n"
+      "vssrlni.bu.h     $vr10, $vr10, 2                \n"
+      "vssrlni.bu.h     $vr11, $vr11, 2                \n"
+      "vilvl.b          $vr1, $vr11, $vr10             \n"
+      "vilvl.h          $vr1, $vr1, $vr1               \n"
+      "vxori.b          $vr1, $vr1, 0x80               \n"
+      "vmuh.hu          $vr0, $vr0, $vr23              \n"
+      "vadd.h           $vr0, $vr0, $vr24              \n"
+      "vmulwev.h.bu.b   $vr2, $vr20, $vr1              \n"
+      "vmulwod.h.bu.b   $vr4, $vr22, $vr1              \n"
+      "vmulwev.h.bu.b   $vr3, $vr21, $vr1              \n"
+      "vmaddwod.h.bu.b  $vr3, $vr21, $vr1              \n"
+      "vsadd.h          $vr2, $vr0, $vr2               \n"
+      "vsadd.h          $vr4, $vr0, $vr4               \n"
+      "vssub.h          $vr3, $vr0, $vr3               \n"
+      "vmin.h           $vr2, $vr2, $vr15              \n"
+      "vmin.h           $vr3, $vr3, $vr15              \n"
+      "vmin.h           $vr4, $vr4, $vr15              \n"
+      "vmaxi.h          $vr2, $vr2, 0                  \n"
+      "vmaxi.h          $vr3, $vr3, 0                  \n"
+      "vmaxi.h          $vr4, $vr4, 0                  \n"
+      // Convert B, G, R to FP16 ({0,2,4,6, 1,3,5,7} halfword order).
+      "vmulwev.w.hu     $vr6, $vr2, $vr16              \n"
+      "vmulwod.w.hu     $vr2, $vr2, $vr16              \n"
+      "vsrari.w         $vr6, $vr6, 15                 \n"
+      "vsrari.w         $vr2, $vr2, 15                 \n"
+      "vffint.s.wu      $vr6, $vr6                     \n"
+      "vffint.s.wu      $vr2, $vr2                     \n"
+      "vfmul.s          $vr6, $vr6, $vr17              \n"
+      "vfmul.s          $vr2, $vr2, $vr17              \n"
+      "vsrlni.h.w       $vr2, $vr6, 13                 \n"
+      "vmulwev.w.hu     $vr6, $vr3, $vr16              \n"
+      "vmulwod.w.hu     $vr3, $vr3, $vr16              \n"
+      "vsrari.w         $vr6, $vr6, 15                 \n"
+      "vsrari.w         $vr3, $vr3, 15                 \n"
+      "vffint.s.wu      $vr6, $vr6                     \n"
+      "vffint.s.wu      $vr3, $vr3                     \n"
+      "vfmul.s          $vr6, $vr6, $vr17              \n"
+      "vfmul.s          $vr3, $vr3, $vr17              \n"
+      "vsrlni.h.w       $vr3, $vr6, 13                 \n"
+      "vmulwev.w.hu     $vr6, $vr4, $vr16              \n"
+      "vmulwod.w.hu     $vr4, $vr4, $vr16              \n"
+      "vsrari.w         $vr6, $vr6, 15                 \n"
+      "vsrari.w         $vr4, $vr4, 15                 \n"
+      "vffint.s.wu      $vr6, $vr6                     \n"
+      "vffint.s.wu      $vr4, $vr4                     \n"
+      "vfmul.s          $vr6, $vr6, $vr17              \n"
+      "vfmul.s          $vr4, $vr4, $vr17              \n"
+      "vsrlni.h.w       $vr4, $vr6, 13                 \n"
+      // Interleave {R, G, B, A} and restore sequential pixel order 0..7.
+      "vilvl.h          $vr5, $vr3, $vr4               \n"
+      "vilvh.h          $vr6, $vr3, $vr4               \n"
+      "vilvl.h          $vr7, $vr14, $vr2              \n"
+      "vilvh.h          $vr8, $vr14, $vr2              \n"
+      "vilvl.w          $vr9, $vr7, $vr5               \n"
+      "vilvh.w          $vr10, $vr7, $vr5              \n"
+      "vilvl.w          $vr11, $vr8, $vr6              \n"
+      "vilvh.w          $vr12, $vr8, $vr6              \n"
+      "vilvl.d          $vr2, $vr11, $vr9              \n"
+      "vilvh.d          $vr3, $vr11, $vr9              \n"
+      "vilvl.d          $vr4, $vr12, $vr10             \n"
+      "vilvh.d          $vr5, $vr12, $vr10             \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "vst              $vr3, %[dst], 16               \n"
+      "vst              $vr4, %[dst], 32               \n"
+      "vst              $vr5, %[dst], 48               \n"
+      "addi.d           %[sy], %[sy], 16               \n"
+      "addi.d           %[su], %[su], 8                \n"
+      "addi.d           %[sv], %[sv], 8                \n"
+      "addi.d           %[dst], %[dst], 64             \n"
+      "addi.d           %[cnt], %[cnt], -8             \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [sy] "+r"(src_y),      // %[sy]
+        [su] "+r"(src_u),      // %[su]
+        [sv] "+r"(src_v),      // %[sv]
+        [dst] "+r"(dst_ab4h),  // %[dst]
+        [cnt] "+r"(width)      // %[cnt]
+      : [c] "r"(yuvconstants)  // %[c]
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5", "$vr6",
+        "$vr7", "$vr8", "$vr9", "$vr10", "$vr11", "$vr12", "$vr14", "$vr15",
+        "$vr16", "$vr17", "$vr20", "$vr21", "$vr22", "$vr23", "$vr24");
+}
+#endif  // HAS_I210TOAB4HROW_LSX
+
 #ifdef HAS_I212TOARGBROW_LSX
 void I212ToARGBRow_LSX(const uint16_t* src_y,
                        const uint16_t* src_u,
@@ -7996,6 +8110,129 @@ void I210ToAR30Row_LASX(const uint16_t* src_y,
         "$xr22", "$xr23", "$xr24", "$xr31");
 }
 #endif  // HAS_I210TOAR30ROW_LASX
+
+#ifdef HAS_I210TOAB4HROW_LASX
+void I210ToAB4HRow_LASX(const uint16_t* src_y,
+                        const uint16_t* src_u,
+                        const uint16_t* src_v,
+                        uint8_t* dst_ab4h,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  asm volatile(
+      "xvldrepl.w       $xr20, %[c], 0                 \n"
+      "xvldrepl.w       $xr21, %[c], 32                \n"
+      "xvldrepl.w       $xr22, %[c], 64                \n"
+      "xvldrepl.h       $xr23, %[c], 96                \n"
+      "xvldrepl.h       $xr24, %[c], 128               \n"
+      "xvsubi.hu        $xr24, $xr24, 31               \n"
+      "xvsubi.hu        $xr24, $xr24, 1                \n"
+      "xvldi            $xr15, 0xff                    \n"
+      "xvsrli.h         $xr15, $xr15, 8                \n"
+      "xvslli.h         $xr15, $xr15, 6                \n"  // 0x3fc0 = 16320
+      "xvldi            $xr14, 0x3c                    \n"
+      "xvslli.h         $xr14, $xr14, 8                \n"  // 0x3c00 = 1.0h
+      "xvldi            $xr16, 0x10                    \n"  // 0x1010 = 4112
+      "xvldi            $xr17, 0x02                    \n"
+      "xvslli.w         $xr17, $xr17, 24               \n"  // 2^-123 float32
+
+      "1:                                              \n"
+      "xvld             $xr0, %[sy], 0                 \n"
+      "xvsrli.h         $xr12, $xr0, 4                 \n"
+      "xvslli.h         $xr0, $xr0, 6                  \n"
+      "xvor.v           $xr0, $xr0, $xr12              \n"
+      "vld              $vr10, %[su], 0                \n"
+      "vld              $vr11, %[sv], 0                \n"
+      "vssrlni.bu.h     $vr10, $vr10, 2                \n"
+      "vssrlni.bu.h     $vr11, $vr11, 2                \n"
+      "vilvl.b          $vr1, $vr11, $vr10             \n"
+      "xvpermi.d        $xr1, $xr1, 0xd8               \n"
+      "xvilvl.h         $xr1, $xr1, $xr1               \n"
+      "xvxori.b         $xr1, $xr1, 0x80               \n"
+      "xvmuh.hu         $xr0, $xr0, $xr23              \n"
+      "xvadd.h          $xr0, $xr0, $xr24              \n"
+      "xvmulwev.h.bu.b  $xr2, $xr20, $xr1              \n"
+      "xvmulwod.h.bu.b  $xr4, $xr22, $xr1              \n"
+      "xvmulwev.h.bu.b  $xr3, $xr21, $xr1              \n"
+      "xvmaddwod.h.bu.b $xr3, $xr21, $xr1              \n"
+      "xvsadd.h         $xr2, $xr0, $xr2               \n"
+      "xvsadd.h         $xr4, $xr0, $xr4               \n"
+      "xvssub.h         $xr3, $xr0, $xr3               \n"
+      "xvmin.h          $xr2, $xr2, $xr15              \n"
+      "xvmin.h          $xr3, $xr3, $xr15              \n"
+      "xvmin.h          $xr4, $xr4, $xr15              \n"
+      "xvmaxi.h         $xr2, $xr2, 0                  \n"
+      "xvmaxi.h         $xr3, $xr3, 0                  \n"
+      "xvmaxi.h         $xr4, $xr4, 0                  \n"
+      // Convert B, G, R to FP16 ({0,2,4,6, 1,3,5,7} per 128-bit lane).
+      "xvmulwev.w.hu    $xr6, $xr2, $xr16              \n"
+      "xvmulwod.w.hu    $xr2, $xr2, $xr16              \n"
+      "xvsrari.w        $xr6, $xr6, 15                 \n"
+      "xvsrari.w        $xr2, $xr2, 15                 \n"
+      "xvffint.s.wu     $xr6, $xr6                     \n"
+      "xvffint.s.wu     $xr2, $xr2                     \n"
+      "xvfmul.s         $xr6, $xr6, $xr17              \n"
+      "xvfmul.s         $xr2, $xr2, $xr17              \n"
+      "xvsrlni.h.w      $xr2, $xr6, 13                 \n"
+      "xvmulwev.w.hu    $xr6, $xr3, $xr16              \n"
+      "xvmulwod.w.hu    $xr3, $xr3, $xr16              \n"
+      "xvsrari.w        $xr6, $xr6, 15                 \n"
+      "xvsrari.w        $xr3, $xr3, 15                 \n"
+      "xvffint.s.wu     $xr6, $xr6                     \n"
+      "xvffint.s.wu     $xr3, $xr3                     \n"
+      "xvfmul.s         $xr6, $xr6, $xr17              \n"
+      "xvfmul.s         $xr3, $xr3, $xr17              \n"
+      "xvsrlni.h.w      $xr3, $xr6, 13                 \n"
+      "xvmulwev.w.hu    $xr6, $xr4, $xr16              \n"
+      "xvmulwod.w.hu    $xr4, $xr4, $xr16              \n"
+      "xvsrari.w        $xr6, $xr6, 15                 \n"
+      "xvsrari.w        $xr4, $xr4, 15                 \n"
+      "xvffint.s.wu     $xr6, $xr6                     \n"
+      "xvffint.s.wu     $xr4, $xr4                     \n"
+      "xvfmul.s         $xr6, $xr6, $xr17              \n"
+      "xvfmul.s         $xr4, $xr4, $xr17              \n"
+      "xvsrlni.h.w      $xr4, $xr6, 13                 \n"
+      // Interleave {R, G, B, A} in each 128-bit lane and store 16 pixels.
+      "xvilvl.h         $xr5, $xr3, $xr4               \n"
+      "xvilvh.h         $xr6, $xr3, $xr4               \n"
+      "xvilvl.h         $xr7, $xr14, $xr2              \n"
+      "xvilvh.h         $xr8, $xr14, $xr2              \n"
+      "xvilvl.w         $xr9, $xr7, $xr5               \n"
+      "xvilvh.w         $xr10, $xr7, $xr5              \n"
+      "xvilvl.w         $xr11, $xr8, $xr6              \n"
+      "xvilvh.w         $xr12, $xr8, $xr6              \n"
+      "xvilvl.d         $xr2, $xr11, $xr9              \n"
+      "xvilvh.d         $xr3, $xr11, $xr9              \n"
+      "xvilvl.d         $xr4, $xr12, $xr10             \n"
+      "xvilvh.d         $xr5, $xr12, $xr10             \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "vst              $vr3, %[dst], 16               \n"
+      "vst              $vr4, %[dst], 32               \n"
+      "vst              $vr5, %[dst], 48               \n"
+      "xvpermi.q        $xr31, $xr2, 0x01              \n"
+      "vst              $vr31, %[dst], 64              \n"
+      "xvpermi.q        $xr31, $xr3, 0x01              \n"
+      "vst              $vr31, %[dst], 80              \n"
+      "xvpermi.q        $xr31, $xr4, 0x01              \n"
+      "vst              $vr31, %[dst], 96              \n"
+      "xvpermi.q        $xr31, $xr5, 0x01              \n"
+      "vst              $vr31, %[dst], 112             \n"
+      "addi.d           %[sy], %[sy], 32               \n"
+      "addi.d           %[su], %[su], 16               \n"
+      "addi.d           %[sv], %[sv], 16               \n"
+      "addi.d           %[dst], %[dst], 128            \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [sy] "+r"(src_y),      // %[sy]
+        [su] "+r"(src_u),      // %[su]
+        [sv] "+r"(src_v),      // %[sv]
+        [dst] "+r"(dst_ab4h),  // %[dst]
+        [cnt] "+r"(width)      // %[cnt]
+      : [c] "r"(yuvconstants)  // %[c]
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5", "$xr6",
+        "$xr7", "$xr8", "$xr9", "$xr10", "$xr11", "$xr12", "$xr14", "$xr15",
+        "$xr16", "$xr17", "$xr20", "$xr21", "$xr22", "$xr23", "$xr24", "$xr31");
+}
+#endif  // HAS_I210TOAB4HROW_LASX
 
 #ifdef HAS_I212TOARGBROW_LASX
 void I212ToARGBRow_LASX(const uint16_t* src_y,

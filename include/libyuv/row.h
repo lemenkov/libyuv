@@ -316,6 +316,7 @@ extern "C" {
 #define HAS_HALFWIDTHROW_16TO8_AVX2
 #define HAS_HALFWIDTHROW_16TO8_ODD_AVX2
 #define HAS_I210TOAR30ROW_AVX2
+#define HAS_I210TOAB4HROW_AVX2
 #define HAS_I210TOARGBROW_AVX2
 #define HAS_I212TOAR30ROW_AVX2
 #define HAS_I212TOARGBROW_AVX2
@@ -535,6 +536,7 @@ extern "C" {
 #define HAS_I210TOARGBROW_AVX2
 #define HAS_I210ALPHATOARGBROW_AVX2
 #define HAS_I210TOAR30ROW_AVX2
+#define HAS_I210TOAB4HROW_AVX2
 #define HAS_I212TOARGBROW_AVX2
 #define HAS_I212TOAR30ROW_AVX2
 #define HAS_I410TOARGBROW_AVX2
@@ -654,6 +656,7 @@ extern "C" {
 #define HAS_HALFFLOATROW_AVX512BW
 #define HAS_I210ALPHATOARGBROW_AVX512BW
 #define HAS_I210TOAR30ROW_AVX512BW
+#define HAS_I210TOAB4HROW_AVX512BW
 #define HAS_I210TOARGBROW_AVX512BW
 #define HAS_I212TOAR30ROW_AVX512BW
 #define HAS_I212TOARGBROW_AVX512BW
@@ -711,6 +714,9 @@ extern "C" {
 #define HAS_RGBTOUV444MATRIXROW_AVX512BW
 #define HAS_RGBTOUVMATRIXROW_AVX512BW
 #define HAS_SPLITUVROW_AVX512BW
+#endif
+#if defined(VISUALC_HAS_AVX512FP16)
+#define HAS_I210TOAB4HROW_AVX512FP16
 #endif
 #endif
 
@@ -839,6 +845,7 @@ extern "C" {
 #define HAS_HALFFLOATROW_AVX512BW
 #define HAS_I210ALPHATOARGBROW_AVX512BW
 #define HAS_I210TOAR30ROW_AVX512BW
+#define HAS_I210TOAB4HROW_AVX512BW
 #define HAS_I210TOARGBROW_AVX512BW
 #define HAS_I212TOAR30ROW_AVX512BW
 #define HAS_I212TOARGBROW_AVX512BW
@@ -865,6 +872,9 @@ extern "C" {
 #define HAS_YUY2TOUV422ROW_AVX512BW
 #define HAS_YUY2TOUVROW_AVX512BW
 #define HAS_YUY2TOYROW_AVX512BW
+#if defined(CLANG_HAS_AVX512FP16) || defined(GCC_HAS_AVX512FP16)
+#define HAS_I210TOAB4HROW_AVX512FP16
+#endif
 #endif
 
 // The following are available on Neon platforms:
@@ -936,6 +946,7 @@ extern "C" {
 #define HAS_HALFROW_16TO8_NEON
 #define HAS_HALFWIDTHROW_16TO8_NEON
 #define HAS_I400TOARGBROW_NEON
+#define HAS_I210TOAB4HROW_NEON
 #define HAS_I422ALPHATOARGBROW_NEON
 #define HAS_I422TOARGB1555ROW_NEON
 #define HAS_I422TOARGB4444ROW_NEON
@@ -1035,6 +1046,7 @@ extern "C" {
 #define HAS_CUMULATIVESUMTOAVERAGEROW_NEON
 #define HAS_I210ALPHATOARGBROW_NEON
 #define HAS_I210TOAR30ROW_NEON
+#define HAS_I210TOAB4HROW_NEON_FP16
 #define HAS_I210TOARGBROW_NEON
 #define HAS_I212TOAR30ROW_NEON
 #define HAS_I212TOARGBROW_NEON
@@ -1095,6 +1107,7 @@ extern "C" {
 // #define HAS_HALFWIDTHROW_16TO8_SVE2
 #define HAS_I210ALPHATOARGBROW_SVE2
 #define HAS_I210TOAR30ROW_SVE2
+#define HAS_I210TOAB4HROW_SVE2
 #define HAS_I210TOARGBROW_SVE2
 #define HAS_I212TOAR30ROW_SVE2
 #define HAS_I212TOARGBROW_SVE2
@@ -1193,6 +1206,7 @@ extern "C" {
 #define HAS_HALFWIDTHUVROW_16_SME
 #define HAS_I210ALPHATOARGBROW_SME
 #define HAS_I210TOAR30ROW_SME
+#define HAS_I210TOAB4HROW_SME
 #define HAS_I210TOARGBROW_SME
 #define HAS_I212TOAR30ROW_SME
 #define HAS_I212TOARGBROW_SME
@@ -1376,6 +1390,7 @@ extern "C" {
 #define HAS_I422TOAR30ROW_LSX
 #define HAS_I210TOARGBROW_LSX
 #define HAS_I210TOAR30ROW_LSX
+#define HAS_I210TOAB4HROW_LSX
 #define HAS_I212TOARGBROW_LSX
 #define HAS_I212TOAR30ROW_LSX
 #define HAS_I410TOARGBROW_LSX
@@ -1555,6 +1570,7 @@ extern "C" {
 #define HAS_I422TOAR30ROW_LASX
 #define HAS_I210TOARGBROW_LASX
 #define HAS_I210TOAR30ROW_LASX
+#define HAS_I210TOAB4HROW_LASX
 #define HAS_I212TOARGBROW_LASX
 #define HAS_I212TOAR30ROW_LASX
 #define HAS_I410TOARGBROW_LASX
@@ -1643,6 +1659,11 @@ extern "C" {
 #define HAS_HALFUVROW_RVV
 #define HAS_HALFWIDTHROW_16TO8_RVV
 #define HAS_I210TOAR30ROW_RVV
+#define HAS_I210TOAB4HROW_RVV
+#if defined(__riscv_zvfh) || (defined(__clang__) && __clang_major__ >= 17) || \
+    (defined(__GNUC__) && __GNUC__ >= 14)
+#define HAS_I210TOAB4HROW_RVV_ZVFH
+#endif
 #define HAS_I210TOARGBROW_RVV
 #define HAS_I210ALPHATOARGBROW_RVV
 #define HAS_I212TOAR30ROW_RVV
@@ -1889,6 +1910,7 @@ extern "C" {
 #define HAS_HALFWIDTHROW_16TO8_WASMSIMD
 #define HAS_I210ALPHATOARGBROW_WASMSIMD
 #define HAS_I210TOAR30ROW_WASMSIMD
+#define HAS_I210TOAB4HROW_WASMSIMD
 #define HAS_I210TOARGBROW_WASMSIMD
 #define HAS_I400TOARGBROW_WASMSIMD
 #define HAS_I410ALPHATOARGBROW_WASMSIMD
@@ -2069,6 +2091,7 @@ extern "C" {
 #define HAS_NV21TORGB24ROW_HVX
 #define HAS_I210TOARGBROW_HVX
 #define HAS_I210TOAR30ROW_HVX
+#define HAS_I210TOAB4HROW_HVX
 #define HAS_I210ALPHATOARGBROW_HVX
 #define HAS_I410TOARGBROW_HVX
 #define HAS_I410TOAR30ROW_HVX
@@ -2854,6 +2877,30 @@ void I210ToAR30Row_SME(const uint16_t* src_y,
                        uint8_t* rgb_buf,
                        const struct YuvConstants* yuvconstants,
                        int width);
+void I210ToAB4HRow_NEON(const uint16_t* src_y,
+                        const uint16_t* src_u,
+                        const uint16_t* src_v,
+                        uint8_t* rgb_buf,
+                        const struct YuvConstants* yuvconstants,
+                        int width);
+void I210ToAB4HRow_NEON_FP16(const uint16_t* src_y,
+                             const uint16_t* src_u,
+                             const uint16_t* src_v,
+                             uint8_t* rgb_buf,
+                             const struct YuvConstants* yuvconstants,
+                             int width);
+void I210ToAB4HRow_SVE2(const uint16_t* src_y,
+                        const uint16_t* src_u,
+                        const uint16_t* src_v,
+                        uint8_t* rgb_buf,
+                        const struct YuvConstants* yuvconstants,
+                        int width);
+void I210ToAB4HRow_SME(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* rgb_buf,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
 void I410ToAR30Row_NEON(const uint16_t* src_y,
                         const uint16_t* src_u,
                         const uint16_t* src_v,
@@ -3283,6 +3330,18 @@ void I210ToAR30Row_RVV(const uint16_t* src_y,
                        uint8_t* dst_ar30,
                        const struct YuvConstants* yuvconstants,
                        int width);
+void I210ToAB4HRow_RVV(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ab4h,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void I210ToAB4HRow_RVV_Zvfh(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            uint8_t* dst_ab4h,
+                            const struct YuvConstants* yuvconstants,
+                            int width);
 void I212ToAR30Row_RVV(const uint16_t* src_y,
                        const uint16_t* src_u,
                        const uint16_t* src_v,
@@ -7880,6 +7939,12 @@ void I210ToAR30Row_C(const uint16_t* src_y,
                      uint8_t* rgb_buf,
                      const struct YuvConstants* yuvconstants,
                      int width);
+void I210ToAB4HRow_C(const uint16_t* src_y,
+                     const uint16_t* src_u,
+                     const uint16_t* src_v,
+                     uint8_t* rgb_buf,
+                     const struct YuvConstants* yuvconstants,
+                     int width);
 void I210ToARGBRow_C(const uint16_t* src_y,
                      const uint16_t* src_u,
                      const uint16_t* src_v,
@@ -8240,6 +8305,24 @@ void I210ToAR30Row_AVX512BW(const uint16_t* y_buf,
                             uint8_t* dst_ar30,
                             const struct YuvConstants* yuvconstants,
                             int width);
+void I210ToAB4HRow_AVX2(const uint16_t* y_buf,
+                        const uint16_t* u_buf,
+                        const uint16_t* v_buf,
+                        uint8_t* dst_ab4h,
+                        const struct YuvConstants* yuvconstants,
+                        int width);
+void I210ToAB4HRow_AVX512BW(const uint16_t* y_buf,
+                            const uint16_t* u_buf,
+                            const uint16_t* v_buf,
+                            uint8_t* dst_ab4h,
+                            const struct YuvConstants* yuvconstants,
+                            int width);
+void I210ToAB4HRow_AVX512FP16(const uint16_t* y_buf,
+                              const uint16_t* u_buf,
+                              const uint16_t* v_buf,
+                              uint8_t* dst_ab4h,
+                              const struct YuvConstants* yuvconstants,
+                              int width);
 void I212ToARGBRow_AVX2(const uint16_t* y_buf,
                         const uint16_t* u_buf,
                         const uint16_t* v_buf,
@@ -8670,6 +8753,12 @@ void I210ToARGBRow_Any_AVX2(const uint16_t* y_buf,
                             const struct YuvConstants* yuvconstants,
                             int width);
 void I210ToAR30Row_Any_AVX2(const uint16_t* y_buf,
+                            const uint16_t* u_buf,
+                            const uint16_t* v_buf,
+                            uint8_t* dst_ptr,
+                            const struct YuvConstants* yuvconstants,
+                            int width);
+void I210ToAB4HRow_Any_AVX2(const uint16_t* y_buf,
                             const uint16_t* u_buf,
                             const uint16_t* v_buf,
                             uint8_t* dst_ptr,
@@ -9533,6 +9622,18 @@ void I210ToAR30Row_Any_NEON(const uint16_t* y_buf,
                             uint8_t* dst_ptr,
                             const struct YuvConstants* yuvconstants,
                             int width);
+void I210ToAB4HRow_Any_NEON(const uint16_t* y_buf,
+                            const uint16_t* u_buf,
+                            const uint16_t* v_buf,
+                            uint8_t* dst_ptr,
+                            const struct YuvConstants* yuvconstants,
+                            int width);
+void I210ToAB4HRow_Any_NEON_FP16(const uint16_t* y_buf,
+                                 const uint16_t* u_buf,
+                                 const uint16_t* v_buf,
+                                 uint8_t* dst_ptr,
+                                 const struct YuvConstants* yuvconstants,
+                                 int width);
 void I410ToAR30Row_Any_NEON(const uint16_t* y_buf,
                             const uint16_t* u_buf,
                             const uint16_t* v_buf,
@@ -12342,6 +12443,18 @@ void I210ToAR30Row_Any_WASMSIMD(const uint16_t* src_y,
                                 uint8_t* dst_ar30,
                                 const struct YuvConstants* yuvconstants,
                                 int width);
+void I210ToAB4HRow_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            uint8_t* dst_ab4h,
+                            const struct YuvConstants* yuvconstants,
+                            int width);
+void I210ToAB4HRow_Any_WASMSIMD(const uint16_t* src_y,
+                                const uint16_t* src_u,
+                                const uint16_t* src_v,
+                                uint8_t* dst_ab4h,
+                                const struct YuvConstants* yuvconstants,
+                                int width);
 void I410ToAR30Row_WASMSIMD(const uint16_t* src_y,
                             const uint16_t* src_u,
                             const uint16_t* src_v,
@@ -14134,6 +14247,30 @@ void I210ToAR30Row_Any_LASX(const uint16_t* src_y,
                             uint8_t* dst_ar30,
                             const struct YuvConstants* yuvconstants,
                             int width);
+void I210ToAB4HRow_LSX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ab4h,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void I210ToAB4HRow_Any_LSX(const uint16_t* src_y,
+                           const uint16_t* src_u,
+                           const uint16_t* src_v,
+                           uint8_t* dst_ab4h,
+                           const struct YuvConstants* yuvconstants,
+                           int width);
+void I210ToAB4HRow_LASX(const uint16_t* src_y,
+                        const uint16_t* src_u,
+                        const uint16_t* src_v,
+                        uint8_t* dst_ab4h,
+                        const struct YuvConstants* yuvconstants,
+                        int width);
+void I210ToAB4HRow_Any_LASX(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            uint8_t* dst_ab4h,
+                            const struct YuvConstants* yuvconstants,
+                            int width);
 void I212ToARGBRow_LSX(const uint16_t* src_y,
                        const uint16_t* src_u,
                        const uint16_t* src_v,
@@ -14399,6 +14536,12 @@ void I210ToAR30Row_HVX(const uint16_t* src_y,
                        const uint16_t* src_u,
                        const uint16_t* src_v,
                        uint8_t* dst_ar30,
+                       const struct YuvConstants* yuvconstants,
+                       int width);
+void I210ToAB4HRow_HVX(const uint16_t* src_y,
+                       const uint16_t* src_u,
+                       const uint16_t* src_v,
+                       uint8_t* dst_ab4h,
                        const struct YuvConstants* yuvconstants,
                        int width);
 void I210AlphaToARGBRow_HVX(const uint16_t* src_y,

@@ -190,17 +190,25 @@ static inline int GetSupportedCpuTiers(int host_flags,
                     kCpuHasFSMR | kCpuHasFMA3 | kCpuHasF16C;
   const int kAvxVnni = kAvx2 | kCpuHasAVXVNNI | kCpuHasAVXVNNIINT8;
   const int kAvx512Bw = kAvxVnni | kCpuHasAVX512BW | kCpuHasAVX512VL;
+  const int kAvx512Vbmi = kAvx512Bw | kCpuHasAVX512VNNI | kCpuHasAVX512VBMI |
+                          kCpuHasAVX512VBMI2 | kCpuHasAVX512VBITALG;
   const CpuIsaTier kCandidates[] = {
-      {"SSE4.2", kSse},        {"AVX2", kAvx2},    {"AVXVNNI", kAvxVnni},
-      {"AVX512BW", kAvx512Bw}, {"AVX512VBMI", -1},
+      {"SSE4.2", kSse},
+      {"AVX2", kAvx2},
+      {"AVXVNNI", kAvxVnni},
+      {"AVX512BW", kAvx512Bw},
+      {"AVX512VBMI", kAvx512Vbmi},
+      {"AVX512FP16", -1},
   };
 #elif defined(__aarch64__) || defined(_M_ARM64)
   const int kBase = kCpuInitialized | kCpuHasARM;
   const int kNeon = kBase | kCpuHasNEON;
-  const int kDotProd = kNeon | kCpuHasNeonDotProd | kCpuHasNeonI8MM;
+  const int kNeonFp16 = kNeon | kCpuHasNeonFP16;
+  const int kDotProd = kNeonFp16 | kCpuHasNeonDotProd | kCpuHasNeonI8MM;
   const int kSve2 = kDotProd | kCpuHasSVE | kCpuHasSVE2 | kCpuHasSVEF32MM;
   const CpuIsaTier kCandidates[] = {
       {"NEON", kNeon},
+      {"NEON_FP16", kNeonFp16},
       {"NEON_DotProd_I8MM", kDotProd},
       {"SVE2", kSve2},
       {"SME", -1},

@@ -66,6 +66,8 @@ LIBYUV_API extern const struct YuvConstants kYvuV2020Constants;  // BT.2020 full
   I410ToARGBMatrix(a, b, e, f, c, d, g, h, i##VU, j, k)
 #define I010ToAB30Matrix(a, b, c, d, e, f, g, h, i, j, k) \
   I010ToAR30Matrix(a, b, e, f, c, d, g, h, i##VU, j, k)
+#define I010ToAR4HMatrix(a, b, c, d, e, f, g, h, i, j, k) \
+  I010ToAB4HMatrix(a, b, e, f, c, d, g, h, i##VU, j, k)
 #define I210ToAB30Matrix(a, b, c, d, e, f, g, h, i, j, k) \
   I210ToAR30Matrix(a, b, e, f, c, d, g, h, i##VU, j, k)
 #define I410ToAB30Matrix(a, b, c, d, e, f, g, h, i, j, k) \
@@ -1576,7 +1578,7 @@ int I444ToRGB24Matrix(const uint8_t* src_y,
                       int width,
                       int height);
 
-// Convert 10 bit 420 YUV to ARGB with matrix.
+// Convert 10 bit 420 YUV to AR30 with matrix.
 LIBYUV_API
 int I010ToAR30Matrix(const uint16_t* src_y,
                      int src_stride_y,
@@ -1586,6 +1588,20 @@ int I010ToAR30Matrix(const uint16_t* src_y,
                      int src_stride_v,
                      uint8_t* dst_ar30,
                      int dst_stride_ar30,
+                     const struct YuvConstants* yuvconstants,
+                     int width,
+                     int height);
+
+// Convert 10 bit 420 YUV to AB4H (RGBA half float) with matrix.
+LIBYUV_API
+int I010ToAB4HMatrix(const uint16_t* src_y,
+                     int src_stride_y,
+                     const uint16_t* src_u,
+                     int src_stride_u,
+                     const uint16_t* src_v,
+                     int src_stride_v,
+                     uint8_t* dst_ab4h,
+                     int dst_stride_ab4h,
                      const struct YuvConstants* yuvconstants,
                      int width,
                      int height);

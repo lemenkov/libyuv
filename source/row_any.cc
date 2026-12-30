@@ -708,7 +708,7 @@ ANY31C(I422ToRGB24Row_Any_RELAXEDSIMD, I422ToRGB24Row_RELAXEDSIMD, 1, 0, 3, 15)
     SIMD_ALIGNED(T vin[16 * 3]);                                           \
     static_assert((MASK + 1) * SBPP <= sizeof(vin) / 3,                    \
                   "vin buffer too small");                                 \
-    SIMD_ALIGNED(uint8_t vout[64]);                                        \
+    SIMD_ALIGNED(uint8_t vout[128]);                                       \
     static_assert(SS(MASK + 1, DUVSHIFT) * BPP <= sizeof(vout),            \
                   "vout buffer too small");                                \
     MSAN_MEMSET(vin, 0, sizeof(vin));   /* for YUY2 and msan */            \
@@ -737,6 +737,9 @@ ANY31CT(I210ToARGBRow_Any_AVX2, I210ToARGBRow_AVX2, 1, 0, uint16_t, 2, 4, 15)
 #endif
 #ifdef HAS_I210TOAR30ROW_AVX2
 ANY31CT(I210ToAR30Row_Any_AVX2, I210ToAR30Row_AVX2, 1, 0, uint16_t, 2, 4, 15)
+#endif
+#ifdef HAS_I210TOAB4HROW_AVX2
+ANY31CT(I210ToAB4HRow_Any_AVX2, I210ToAB4HRow_AVX2, 1, 0, uint16_t, 2, 8, 15)
 #endif
 #ifdef HAS_I410TOAR30ROW_SSSE3
 ANY31CT(I410ToAR30Row_Any_SSSE3, I410ToAR30Row_SSSE3, 0, 0, uint16_t, 2, 4, 7)
@@ -770,6 +773,19 @@ ANY31CT(I410ToARGBRow_Any_NEON, I410ToARGBRow_NEON, 0, 0, uint16_t, 2, 4, 7)
 #endif
 #ifdef HAS_I210TOAR30ROW_NEON
 ANY31CT(I210ToAR30Row_Any_NEON, I210ToAR30Row_NEON, 1, 0, uint16_t, 2, 4, 7)
+#endif
+#ifdef HAS_I210TOAB4HROW_NEON
+ANY31CT(I210ToAB4HRow_Any_NEON, I210ToAB4HRow_NEON, 1, 0, uint16_t, 2, 8, 7)
+#endif
+#ifdef HAS_I210TOAB4HROW_NEON_FP16
+ANY31CT(I210ToAB4HRow_Any_NEON_FP16,
+        I210ToAB4HRow_NEON_FP16,
+        1,
+        0,
+        uint16_t,
+        2,
+        8,
+        7)
 #endif
 #ifdef HAS_I410TOAR30ROW_NEON
 ANY31CT(I410ToAR30Row_Any_NEON, I410ToAR30Row_NEON, 0, 0, uint16_t, 2, 4, 7)
@@ -808,6 +824,16 @@ ANY31CT(I210ToAR30Row_Any_WASMSIMD,
         uint16_t,
         2,
         4,
+        7)
+#endif
+#ifdef HAS_I210TOAB4HROW_WASMSIMD
+ANY31CT(I210ToAB4HRow_Any_WASMSIMD,
+        I210ToAB4HRow_WASMSIMD,
+        1,
+        0,
+        uint16_t,
+        2,
+        8,
         7)
 #endif
 #ifdef HAS_I410TOAR30ROW_WASMSIMD
@@ -851,6 +877,12 @@ ANY31CT(I210ToAR30Row_Any_LSX, I210ToAR30Row_LSX, 1, 0, uint16_t, 2, 4, 7)
 #endif
 #ifdef HAS_I210TOAR30ROW_LASX
 ANY31CT(I210ToAR30Row_Any_LASX, I210ToAR30Row_LASX, 1, 0, uint16_t, 2, 4, 15)
+#endif
+#ifdef HAS_I210TOAB4HROW_LSX
+ANY31CT(I210ToAB4HRow_Any_LSX, I210ToAB4HRow_LSX, 1, 0, uint16_t, 2, 8, 7)
+#endif
+#ifdef HAS_I210TOAB4HROW_LASX
+ANY31CT(I210ToAB4HRow_Any_LASX, I210ToAB4HRow_LASX, 1, 0, uint16_t, 2, 8, 15)
 #endif
 #ifdef HAS_I212TOARGBROW_LSX
 ANY31CT(I212ToARGBRow_Any_LSX, I212ToARGBRow_LSX, 1, 0, uint16_t, 2, 4, 7)

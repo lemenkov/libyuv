@@ -3473,13 +3473,13 @@ void ABGRToAR30Row_WASMSIMD(const uint8_t* src_abgr,
     defined(HAS_I410TOARGBROW_WASMSIMD) ||      \
     defined(HAS_I410ALPHATOARGBROW_WASMSIMD) || \
     defined(HAS_I210TOAR30ROW_WASMSIMD) ||      \
+    defined(HAS_I210TOAB4HROW_WASMSIMD) ||      \
     defined(HAS_I410TOAR30ROW_WASMSIMD) ||      \
     defined(HAS_I212TOARGBROW_WASMSIMD) ||      \
     defined(HAS_I212TOAR30ROW_WASMSIMD) ||      \
     defined(HAS_P210TOARGBROW_WASMSIMD) ||      \
     defined(HAS_P410TOARGBROW_WASMSIMD) ||      \
-    defined(HAS_P210TOAR30ROW_WASMSIMD) ||      \
-    defined(HAS_P410TOAR30ROW_WASMSIMD)
+    defined(HAS_P210TOAR30ROW_WASMSIMD) || defined(HAS_P410TOAR30ROW_WASMSIMD)
 // Interleaves map to punpck on x64 and zip on arm64 when the two inputs
 // differ. V8 arm64 lowers shuffle(x, x) to tbl with a rebuilt mask.
 static __inline v128_t ZipLo8_WASMSIMD(v128_t a, v128_t b) {
@@ -4231,7 +4231,8 @@ void UYVYToARGBRow_WASMSIMD(const uint8_t* src_uyvy,
     defined(HAS_I210ALPHATOARGBROW_WASMSIMD) || \
     defined(HAS_I410TOARGBROW_WASMSIMD) ||      \
     defined(HAS_I410ALPHATOARGBROW_WASMSIMD) || \
-    defined(HAS_I210TOAR30ROW_WASMSIMD) || defined(HAS_I410TOAR30ROW_WASMSIMD)
+    defined(HAS_I210TOAR30ROW_WASMSIMD) ||      \
+    defined(HAS_I210TOAB4HROW_WASMSIMD) || defined(HAS_I410TOAR30ROW_WASMSIMD)
 // Loads 16 10-bit Y (or 8 when width < 16) and separates even and odd pixels,
 // expanding 10-bit Y to 16 bits via (y << 6) | (y >> 4).
 static __inline void ReadY10_WASMSIMD(const uint16_t* src_y,
@@ -4439,6 +4440,102 @@ void I210ToAR30Row_WASMSIMD(const uint16_t* src_y,
   } while (width > 0);
 }
 #endif  // HAS_I210TOAR30ROW_WASMSIMD
+
+#ifdef HAS_I210TOAB4HROW_WASMSIMD
+static __inline v128_t Fixed14ToHalf_WASMSIMD(v128_t c,
+                                              v128_t zero,
+                                              v128_t k16320,
+                                              v128_t k4112,
+                                              v128_t vscale) {
+  v128_t clamped = wasm_i16x8_min(wasm_i16x8_max(c, zero), k16320);
+  v128_t v = wasm_i16x8_q15mulr_sat(clamped, k4112);
+#if defined(__wasm_fp16__)
+  return wasm_f16x8_mul(wasm_f16x8_convert_u16x8(v), vscale);
+#else
+  v128_t f0 = wasm_u32x4_shr(
+      wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(v)),
+                     vscale),
+      13);
+  v128_t f1 = wasm_u32x4_shr(
+      wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(v)),
+                     vscale),
+      13);
+  return wasm_i16x8_shuffle(f0, f1, 0, 2, 4, 6, 8, 10, 12, 14);
+#endif
+}
+
+static __inline void StoreAB4H_WASMSIMD(const v128_t* rgb,
+                                        v128_t zero,
+                                        v128_t k16320,
+                                        v128_t k4112,
+                                        v128_t vscale,
+                                        v128_t ka,
+                                        uint8_t* dst_ab4h,
+                                        int width) {
+  v128_t be = Fixed14ToHalf_WASMSIMD(rgb[0], zero, k16320, k4112, vscale);
+  v128_t bo = Fixed14ToHalf_WASMSIMD(rgb[1], zero, k16320, k4112, vscale);
+  v128_t ge = Fixed14ToHalf_WASMSIMD(rgb[2], zero, k16320, k4112, vscale);
+  v128_t go = Fixed14ToHalf_WASMSIMD(rgb[3], zero, k16320, k4112, vscale);
+  v128_t re = Fixed14ToHalf_WASMSIMD(rgb[4], zero, k16320, k4112, vscale);
+  v128_t ro = Fixed14ToHalf_WASMSIMD(rgb[5], zero, k16320, k4112, vscale);
+  asm("" : "+r"(dst_ab4h));
+  v128_t rg_e0 = wasm_i16x8_shuffle(re, ge, 0, 8, 1, 9, 2, 10, 3, 11);
+  v128_t ba_e0 = wasm_i16x8_shuffle(be, ka, 0, 8, 1, 9, 2, 10, 3, 11);
+  v128_t rg_o0 = wasm_i16x8_shuffle(ro, go, 0, 8, 1, 9, 2, 10, 3, 11);
+  v128_t ba_o0 = wasm_i16x8_shuffle(bo, ka, 0, 8, 1, 9, 2, 10, 3, 11);
+  v128_t p02 = wasm_i32x4_shuffle(rg_e0, ba_e0, 0, 4, 1, 5);
+  v128_t p46 = wasm_i32x4_shuffle(rg_e0, ba_e0, 2, 6, 3, 7);
+  v128_t p13 = wasm_i32x4_shuffle(rg_o0, ba_o0, 0, 4, 1, 5);
+  v128_t p57 = wasm_i32x4_shuffle(rg_o0, ba_o0, 2, 6, 3, 7);
+  wasm_v128_store(dst_ab4h, wasm_i64x2_shuffle(p02, p13, 0, 2));
+  wasm_v128_store(dst_ab4h + 16, wasm_i64x2_shuffle(p02, p13, 1, 3));
+  wasm_v128_store(dst_ab4h + 32, wasm_i64x2_shuffle(p46, p57, 0, 2));
+  wasm_v128_store(dst_ab4h + 48, wasm_i64x2_shuffle(p46, p57, 1, 3));
+  if (width >= 16) {
+    v128_t rg_e1 = wasm_i16x8_shuffle(re, ge, 4, 12, 5, 13, 6, 14, 7, 15);
+    v128_t ba_e1 = wasm_i16x8_shuffle(be, ka, 4, 12, 5, 13, 6, 14, 7, 15);
+    v128_t rg_o1 = wasm_i16x8_shuffle(ro, go, 4, 12, 5, 13, 6, 14, 7, 15);
+    v128_t ba_o1 = wasm_i16x8_shuffle(bo, ka, 4, 12, 5, 13, 6, 14, 7, 15);
+    v128_t p8a = wasm_i32x4_shuffle(rg_e1, ba_e1, 0, 4, 1, 5);
+    v128_t pce = wasm_i32x4_shuffle(rg_e1, ba_e1, 2, 6, 3, 7);
+    v128_t p9b = wasm_i32x4_shuffle(rg_o1, ba_o1, 0, 4, 1, 5);
+    v128_t pdf = wasm_i32x4_shuffle(rg_o1, ba_o1, 2, 6, 3, 7);
+    wasm_v128_store(dst_ab4h + 64, wasm_i64x2_shuffle(p8a, p9b, 0, 2));
+    wasm_v128_store(dst_ab4h + 80, wasm_i64x2_shuffle(p8a, p9b, 1, 3));
+    wasm_v128_store(dst_ab4h + 96, wasm_i64x2_shuffle(pce, pdf, 0, 2));
+    wasm_v128_store(dst_ab4h + 112, wasm_i64x2_shuffle(pce, pdf, 1, 3));
+  }
+}
+
+void I210ToAB4HRow_WASMSIMD(const uint16_t* src_y,
+                            const uint16_t* src_u,
+                            const uint16_t* src_v,
+                            uint8_t* dst_ab4h,
+                            const struct YuvConstants* yuvconstants,
+                            int width) {
+  struct YuvCoefs_WASMSIMD c;
+  v128_t zero = SplatConst16(0);
+  v128_t k16320 = SplatConst16(16320);
+  v128_t k4112 = SplatConst16(4112);
+  v128_t ka = SplatConst16(0x3c00);
+#if defined(__wasm_fp16__)
+  v128_t vscale = SplatConst16(0x1000);  // 2^-11 in IEEE-754 binary16
+#else
+  v128_t vscale = SplatConst32(0x02000000);  // 2^-123 in IEEE-754 binary32
+#endif
+  LoadYuvCoefs_WASMSIMD(yuvconstants, 32, &c);
+  do {
+    v128_t rgb[6];
+    Yuv210ToRgb16_WASMSIMD(src_y, src_u, src_v, width, &c, rgb);
+    StoreAB4H_WASMSIMD(rgb, zero, k16320, k4112, vscale, ka, dst_ab4h, width);
+    src_y += 16;
+    src_u += 8;
+    src_v += 8;
+    dst_ab4h += 128;
+    width -= 16;
+  } while (width > 0);
+}
+#endif  // HAS_I210TOAB4HROW_WASMSIMD
 
 #ifdef HAS_I410TOAR30ROW_WASMSIMD
 void I410ToAR30Row_WASMSIMD(const uint16_t* src_y,

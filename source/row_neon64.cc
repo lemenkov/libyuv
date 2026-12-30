@@ -171,6 +171,13 @@ static const uvec8 kNV21InterleavedTable = {1, 1, 5, 5, 9,  9,  13, 13,
   "sub        v26.8h, v26.8h, v2.8h                               \n" \
   "add        v27.8h, v27.8h, v2.8h                               \n"
 
+#define YUVTORGB_SETUP_AB4H                                           \
+  YUVTORGB_SETUP                                                      \
+  "movi       v2.8h, #32                                          \n" \
+  "add        v25.8h, v25.8h, v2.8h                               \n" \
+  "sub        v26.8h, v26.8h, v2.8h                               \n" \
+  "add        v27.8h, v27.8h, v2.8h                               \n"
+
 // v16.8h: B
 // v17.8h: G
 // v18.8h: R
@@ -252,6 +259,50 @@ static const uvec8 kNV21InterleavedTable = {1, 1, 5, 5, 9,  9,  13, 13,
   "sri      v5.8h, v1.8h, #12                  \n" /* 11rrrrrrrrrrgggg */ \
   "st2      {v4.8h, v5.8h}, [%[dst_ar30]], #32 \n"
 
+// Store 2.14 fixed point RGB as AB4H (RGBA half float) using baseline ARMv8.0
+// NEON fixed-point ucvtf #11 + fcvtn/fcvtn2 + st4.
+// Inputs: v16.8h = B, v17.8h = G, v18.8h = R, v19.8h = A (0x3c00),
+//         v22.8h = 16320, v23.8h = 4112.
+#define STOREAB4H                                                            \
+  "umin     v16.8h, v16.8h, v22.8h             \n" /* B clamped [0,16320] */ \
+  "umin     v17.8h, v17.8h, v22.8h             \n" /* G */                   \
+  "umin     v18.8h, v18.8h, v22.8h             \n" /* R */                   \
+  "sqrdmulh v16.8h, v16.8h, v23.8h             \n" /* B in [0, 2048] */      \
+  "sqrdmulh v17.8h, v17.8h, v23.8h             \n" /* G */                   \
+  "sqrdmulh v18.8h, v18.8h, v23.8h             \n" /* R */                   \
+  "uxtl     v0.4s, v18.4h                      \n" /* R lo */                \
+  "uxtl2    v1.4s, v18.8h                      \n" /* R hi */                \
+  "uxtl     v2.4s, v17.4h                      \n" /* G lo */                \
+  "uxtl2    v3.4s, v17.8h                      \n" /* G hi */                \
+  "uxtl     v4.4s, v16.4h                      \n" /* B lo */                \
+  "uxtl2    v5.4s, v16.8h                      \n" /* B hi */                \
+  "ucvtf    v0.4s, v0.4s, #11                  \n" /* R * 2^-11 */           \
+  "ucvtf    v1.4s, v1.4s, #11                  \n"                           \
+  "ucvtf    v2.4s, v2.4s, #11                  \n" /* G * 2^-11 */           \
+  "ucvtf    v3.4s, v3.4s, #11                  \n"                           \
+  "ucvtf    v4.4s, v4.4s, #11                  \n" /* B * 2^-11 */           \
+  "ucvtf    v5.4s, v5.4s, #11                  \n"                           \
+  "fcvtn    v16.4h, v0.4s                      \n" /* R -> v16 */            \
+  "fcvtn2   v16.8h, v1.4s                      \n"                           \
+  "fcvtn    v17.4h, v2.4s                      \n" /* G -> v17 */            \
+  "fcvtn2   v17.8h, v3.4s                      \n"                           \
+  "fcvtn    v18.4h, v4.4s                      \n" /* B -> v18 */            \
+  "fcvtn2   v18.8h, v5.4s                      \n"                           \
+  "st4      {v16.8h, v17.8h, v18.8h, v19.8h}, [%[dst_ab4h]], #64 \n"
+
+// Store 2.14 fixed point RGB as AB4H using ARMv8.2-A FP16 ucvtf v.8h, #11.
+#define STOREAB4H_FP16                                                       \
+  "umin     v0.8h, v18.8h, v22.8h              \n" /* R clamped [0,16320] */ \
+  "umin     v17.8h, v17.8h, v22.8h             \n" /* G */                   \
+  "umin     v18.8h, v16.8h, v22.8h             \n" /* B */                   \
+  "sqrdmulh v16.8h, v0.8h, v23.8h              \n" /* R -> v16 [0, 2048] */  \
+  "sqrdmulh v17.8h, v17.8h, v23.8h             \n" /* G -> v17 */            \
+  "sqrdmulh v18.8h, v18.8h, v23.8h             \n" /* B -> v18 */            \
+  "ucvtf    v16.8h, v16.8h, #11                \n" /* R -> fp16 */           \
+  "ucvtf    v17.8h, v17.8h, #11                \n" /* G -> fp16 */           \
+  "ucvtf    v18.8h, v18.8h, #11                \n" /* B -> fp16 */           \
+  "st4      {v16.8h, v17.8h, v18.8h, v19.8h}, [%[dst_ab4h]], #64 \n"
+
 #define YUVTORGB_REGS                                                         \
   "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16", "v17", "v18", "v24", \
       "v25", "v26", "v27", "v28", "v29", "v30", "v31"
@@ -330,6 +381,38 @@ void I210ToAR30Row_NEON(const uint16_t* src_y,
                  [limit] "r"(limit),              // %[limit]
                  [alpha] "r"(alpha)               // %[alpha]
                : "cc", "memory", YUVTORGB_REGS, "v22", "v23");
+}
+
+void I210ToAB4HRow_NEON(const uint16_t* src_y,
+                        const uint16_t* src_u,
+                        const uint16_t* src_v,
+                        uint8_t* dst_ab4h,
+                        const struct YuvConstants* yuvconstants,
+                        int width) {
+  const uvec8* uv_coeff = &yuvconstants->kUVCoeff;
+  const vec16* rgb_coeff = &yuvconstants->kRGBCoeffBias;
+  uint16_t limit = 16320;
+  uint16_t scale_q15 = 4112;
+  uint16_t alpha = 0x3c00;
+  asm volatile(YUVTORGB_SETUP_AB4H
+               "dup         v22.8h, %w[limit]             \n"
+               "dup         v23.8h, %w[scale_q15]         \n"
+               "dup         v19.8h, %w[alpha]             \n"
+               "1:          \n"  //
+               READYUV210
+               "subs        %w[width], %w[width], #8      \n" NVTORGB STOREAB4H
+               "b.gt        1b                            \n"
+               : [src_y] "+r"(src_y),             // %[src_y]
+                 [src_u] "+r"(src_u),             // %[src_u]
+                 [src_v] "+r"(src_v),             // %[src_v]
+                 [dst_ab4h] "+r"(dst_ab4h),       // %[dst_ab4h]
+                 [width] "+r"(width)              // %[width]
+               : [kUVCoeff] "r"(uv_coeff),        // %[kUVCoeff]
+                 [kRGBCoeffBias] "r"(rgb_coeff),  // %[kRGBCoeffBias]
+                 [limit] "r"(limit),              // %[limit]
+                 [scale_q15] "r"(scale_q15),      // %[scale_q15]
+                 [alpha] "r"(alpha)               // %[alpha]
+               : "memory", "cc", YUVTORGB_REGS, "v19", "v22", "v23");
 }
 
 void I410ToAR30Row_NEON(const uint16_t* src_y,
@@ -6443,6 +6526,53 @@ void ARGBLumaColorTableRow_NEON(const uint8_t* src_argb,
       : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6");
 }
 #endif  // LIBYUV_DISABLE_EFFECTS
+
+#if defined(__clang__)
+#pragma clang attribute pop
+#elif defined(__GNUC__)
+#pragma GCC pop_options
+#endif
+
+#if defined(__clang__)
+#pragma clang attribute push(__attribute__((target("fp16"))), \
+                             apply_to = function)
+#elif defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC target("+fp16")
+#endif
+
+void I210ToAB4HRow_NEON_FP16(const uint16_t* src_y,
+                             const uint16_t* src_u,
+                             const uint16_t* src_v,
+                             uint8_t* dst_ab4h,
+                             const struct YuvConstants* yuvconstants,
+                             int width) {
+  const uvec8* uv_coeff = &yuvconstants->kUVCoeff;
+  const vec16* rgb_coeff = &yuvconstants->kRGBCoeffBias;
+  uint16_t limit = 16320;
+  uint16_t scale_q15 = 4112;
+  uint16_t alpha = 0x3c00;
+  asm volatile(
+      YUVTORGB_SETUP_AB4H
+      "dup         v22.8h, %w[limit]             \n"
+      "dup         v23.8h, %w[scale_q15]         \n"
+      "dup         v19.8h, %w[alpha]             \n"
+      "1:          \n"  //
+      READYUV210
+      "subs        %w[width], %w[width], #8      \n" NVTORGB STOREAB4H_FP16
+      "b.gt        1b                            \n"
+      : [src_y] "+r"(src_y),             // %[src_y]
+        [src_u] "+r"(src_u),             // %[src_u]
+        [src_v] "+r"(src_v),             // %[src_v]
+        [dst_ab4h] "+r"(dst_ab4h),       // %[dst_ab4h]
+        [width] "+r"(width)              // %[width]
+      : [kUVCoeff] "r"(uv_coeff),        // %[kUVCoeff]
+        [kRGBCoeffBias] "r"(rgb_coeff),  // %[kRGBCoeffBias]
+        [limit] "r"(limit),              // %[limit]
+        [scale_q15] "r"(scale_q15),      // %[scale_q15]
+        [alpha] "r"(alpha)               // %[alpha]
+      : "memory", "cc", YUVTORGB_REGS, "v19", "v22", "v23");
+}
 
 #if defined(__clang__)
 #pragma clang attribute pop

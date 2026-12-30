@@ -6451,6 +6451,20 @@ void OMITFP I422ToRGBARow_SSSE3(const uint8_t* y_buf,
   "vpsllw      $3,%%zmm0,%%zmm0                                   \n" \
   "vpsubw      %%zmm0,%%zmm12,%%zmm12                             \n"
 
+#define YUVTORGB_SETUP_AB4H_AVX2(yuvconstants)                        \
+  YUVTORGB_SETUP_AVX2(yuvconstants)                                   \
+  "vpcmpeqb    %%ymm0,%%ymm0,%%ymm0                               \n" \
+  "vpsrlw      $15,%%ymm0,%%ymm0                                  \n" \
+  "vpsllw      $5,%%ymm0,%%ymm0                                   \n" \
+  "vpsubw      %%ymm0,%%ymm12,%%ymm12                             \n"
+
+#define YUVTORGB_SETUP_AB4H_AVX512BW(yuvconstants)                    \
+  YUVTORGB_SETUP_AVX512BW(yuvconstants)                               \
+  "vpternlogd  $0xff,%%zmm0,%%zmm0,%%zmm0                         \n" \
+  "vpsrlw      $15,%%zmm0,%%zmm0                                  \n" \
+  "vpsllw      $5,%%zmm0,%%zmm0                                   \n" \
+  "vpsubw      %%zmm0,%%zmm12,%%zmm12                             \n"
+
 #define YUVTORGB16_AVX2(yuvconstants)                                 \
   "vpsubb      %%ymm13,%%ymm3,%%ymm3                              \n" \
   "vpmulhuw    %%ymm11,%%ymm4,%%ymm4                              \n" \
@@ -6463,6 +6477,7 @@ void OMITFP I422ToRGBARow_SSSE3(const uint8_t* y_buf,
   "vpaddsw     %%ymm4,%%ymm2,%%ymm2                               \n"
 
 #define YUVTORGB16_AR30_AVX2(yuvconstants) YUVTORGB16_AVX2(yuvconstants)
+#define YUVTORGB16_AB4H_AVX2(yuvconstants) YUVTORGB16_AVX2(yuvconstants)
 
 #define YUVTORGB16_AVX512BW(yuvconstants)                             \
   "vpsubb      %%zmm13,%%zmm3,%%zmm3                              \n" \
@@ -6483,7 +6498,9 @@ void OMITFP I422ToRGBARow_SSSE3(const uint8_t* y_buf,
 
 #define YUVTORGB_SETUP_AVX2(yuvconstants)
 #define YUVTORGB_SETUP_AR30_AVX2(yuvconstants)
+#define YUVTORGB_SETUP_AB4H_AVX2(yuvconstants)
 #define YUVTORGB_SETUP_AR30_AVX512BW(yuvconstants)
+#define YUVTORGB_SETUP_AB4H_AVX512BW(yuvconstants)
 #define YUVTORGB16_AVX2(yuvconstants)                                 \
   "vpcmpeqb    %%ymm0,%%ymm0,%%ymm0                               \n" \
   "vpabsb      %%ymm0,%%ymm0                                      \n" \
@@ -6519,6 +6536,28 @@ void OMITFP I422ToRGBARow_SSSE3(const uint8_t* y_buf,
   "vpcmpeqb    %%ymm3,%%ymm3,%%ymm3                               \n" \
   "vpsrlw      $14,%%ymm3,%%ymm3                                  \n" \
   "vpsllw      $3,%%ymm3,%%ymm3                                   \n" \
+  "vpsubw      %%ymm3,%%ymm4,%%ymm4                               \n" \
+  "vpaddsw     %%ymm4,%%ymm0,%%ymm0                               \n" \
+  "vpsubsw     %%ymm1,%%ymm4,%%ymm1                               \n" \
+  "vpaddsw     %%ymm4,%%ymm2,%%ymm2                               \n"
+
+#define YUVTORGB16_AB4H_AVX2(yuvconstants)                            \
+  "vpcmpeqb    %%ymm0,%%ymm0,%%ymm0                               \n" \
+  "vpabsb      %%ymm0,%%ymm0                                      \n" \
+  "vpsllw      $7,%%ymm0,%%ymm0                                   \n" \
+  "vpsubb      %%ymm0,%%ymm3,%%ymm3                               \n" \
+  "vpmulhuw    96(%[yuvconstants]),%%ymm4,%%ymm4                  \n" \
+  "vmovdqu     (%[yuvconstants]),%%ymm0                           \n" \
+  "vmovdqu     32(%[yuvconstants]),%%ymm1                         \n" \
+  "vmovdqu     64(%[yuvconstants]),%%ymm2                         \n" \
+  "vpmaddubsw  %%ymm3,%%ymm0,%%ymm0                               \n" \
+  "vpmaddubsw  %%ymm3,%%ymm1,%%ymm1                               \n" \
+  "vpmaddubsw  %%ymm3,%%ymm2,%%ymm2                               \n" \
+  "vmovdqu     128(%[yuvconstants]),%%ymm3                        \n" \
+  "vpaddw      %%ymm4,%%ymm3,%%ymm4                               \n" \
+  "vpcmpeqb    %%ymm3,%%ymm3,%%ymm3                               \n" \
+  "vpsrlw      $15,%%ymm3,%%ymm3                                  \n" \
+  "vpsllw      $5,%%ymm3,%%ymm3                                   \n" \
   "vpsubw      %%ymm3,%%ymm4,%%ymm4                               \n" \
   "vpaddsw     %%ymm4,%%ymm0,%%ymm0                               \n" \
   "vpsubsw     %%ymm1,%%ymm4,%%ymm1                               \n" \
@@ -6885,10 +6924,10 @@ static const uint16_t kSplitQuadWords[32] = {
 static const uint64_t kUnpermuteAVX512[8] = {0, 4, 1, 5, 2, 6, 3, 7};
 #endif
 
-#if defined(HAS_I422TOAR30ROW_AVX512BW) || \
-    defined(HAS_I210TOAR30ROW_AVX512BW) || \
-    defined(HAS_I212TOAR30ROW_AVX512BW) || \
-    defined(HAS_I410TOAR30ROW_AVX512BW) || \
+#if defined(HAS_I422TOAR30ROW_AVX512BW) ||   \
+    defined(HAS_I210TOAR30ROW_AVX512BW) ||   \
+    defined(HAS_I212TOAR30ROW_AVX512BW) ||   \
+    defined(HAS_I410TOAR30ROW_AVX512BW) ||   \
     defined(HAS_P210TOAR30ROW_AVX512BW) || defined(HAS_P410TOAR30ROW_AVX512BW)
 static const uint16_t kPermAR30_0[32] = {
     0, 32, 1, 33, 2,  34, 3,  35, 4,  36, 5,  37, 6,  38, 7,  39,
@@ -7313,6 +7352,136 @@ void OMITFP I210ToAR30Row_AVX2(const uint16_t* y_buf,
   );
 }
 #endif  // defined(HAS_I210TOAR30ROW_AVX2)
+
+#if defined(HAS_I210TOAB4HROW_AVX2)
+// Split even and odd pixel pairs between lanes. The word and dword
+// unpacks below then produce four contiguous groups of four pixels.
+static const uint32_t kAB4HY_AVX2[8] = {0, 2, 4, 6, 1, 3, 5, 7};
+static const uint8_t kAB4HUV_AVX2[32] = {
+    0, 8, 0, 8, 2, 10, 2, 10, 4, 12, 4, 12, 6, 14, 6, 14,
+    1, 9, 1, 9, 3, 11, 3, 11, 5, 13, 5, 13, 7, 15, 7, 15};
+
+// Unpack v in [0, 2048] with the high word of 2^-100 (0x0d800000).
+// The low mantissa bit is worth 2^-123, so subtracting 2^-100 gives
+// v * 2^-123 exactly, with the FP16 bits of v / 2048 in bits 28:13.
+// Blend whole words: subtraction can produce -0 under round-down.
+void OMITFP I210ToAB4HRow_AVX2(const uint16_t* y_buf,
+                               const uint16_t* u_buf,
+                               const uint16_t* v_buf,
+                               uint8_t* dst_ab4h,
+                               const struct YuvConstants* yuvconstants,
+                               int width) {
+  static const uint16_t k16320 = 16320;
+  static const uint16_t k4112 = 4112;
+  static const uint32_t kAlpha32 = 0x3c000000u;
+  static const uint16_t kBias = 0x0d80;
+  // clang-format off
+  asm volatile (
+    YUVTORGB_SETUP_AB4H_AVX2(yuvconstants)
+      "sub         %[u_buf],%[v_buf]             \n"
+#if defined(__x86_64__)
+      "vpbroadcastw %[k16320],%%ymm15            \n"
+      "vpbroadcastw %[k4112],%%ymm14             \n"
+#endif
+      "vpbroadcastw %[kBias],%%ymm7              \n"
+      "vpslld      $16,%%ymm7,%%ymm6             \n"
+      "vpbroadcastd %[kAlpha32],%%ymm5           \n"
+
+    LABELALIGN
+      "1:          \n"
+      "vmovdqu     (%[u_buf]),%%xmm3             \n"
+      "vmovdqu     (%[u_buf],%[v_buf]),%%xmm1    \n"
+      "lea         0x10(%[u_buf]),%[u_buf]       \n"
+      "vmovdqu     %[ypair],%%ymm0               \n"
+      "vpermd      (%[y_buf]),%%ymm0,%%ymm4      \n"
+      "lea         0x20(%[y_buf]),%[y_buf]       \n"
+      "vpsrlw      $2,%%xmm3,%%xmm3              \n"
+      "vpsrlw      $2,%%xmm1,%%xmm1              \n"
+      "vpackuswb   %%xmm1,%%xmm3,%%xmm3          \n"
+      "vinserti128 $1,%%xmm3,%%ymm3,%%ymm3       \n"
+      "vpshufb     %[uvpair],%%ymm3,%%ymm3       \n"
+      "vpsllw      $6,%%ymm4,%%ymm2              \n"
+      "vpsrlw      $4,%%ymm4,%%ymm4              \n"
+      "vpor        %%ymm2,%%ymm4,%%ymm4          \n"
+    YUVTORGB16_AB4H_AVX2(yuvconstants)
+      "vpxor       %%ymm3,%%ymm3,%%ymm3          \n"
+      "vpmaxsw     %%ymm3,%%ymm0,%%ymm0          \n"
+      "vpmaxsw     %%ymm3,%%ymm1,%%ymm1          \n"
+      "vpmaxsw     %%ymm3,%%ymm2,%%ymm2          \n"
+#if defined(__x86_64__)
+      "vpminsw     %%ymm15,%%ymm0,%%ymm0         \n"
+      "vpminsw     %%ymm15,%%ymm1,%%ymm1         \n"
+      "vpminsw     %%ymm15,%%ymm2,%%ymm2         \n"
+      "vpmulhrsw   %%ymm14,%%ymm0,%%ymm0         \n"
+      "vpmulhrsw   %%ymm14,%%ymm1,%%ymm1         \n"
+      "vpmulhrsw   %%ymm14,%%ymm2,%%ymm2         \n"
+#else
+      "vpbroadcastw %[k16320],%%ymm4             \n"
+      "vpminsw     %%ymm4,%%ymm0,%%ymm0          \n"
+      "vpminsw     %%ymm4,%%ymm1,%%ymm1          \n"
+      "vpminsw     %%ymm4,%%ymm2,%%ymm2          \n"
+      "vpbroadcastw %[k4112],%%ymm4              \n"
+      "vpmulhrsw   %%ymm4,%%ymm0,%%ymm0          \n"
+      "vpmulhrsw   %%ymm4,%%ymm1,%%ymm1          \n"
+      "vpmulhrsw   %%ymm4,%%ymm2,%%ymm2          \n"
+#endif
+
+      // Interleave R:G and B:A, then combine pairs into AB4H.
+      "vpunpcklwd  %%ymm7,%%ymm2,%%ymm3          \n"
+      "vpunpckhwd  %%ymm7,%%ymm2,%%ymm2          \n"
+      "vsubps      %%ymm6,%%ymm3,%%ymm3          \n"
+      "vsubps      %%ymm6,%%ymm2,%%ymm2          \n"
+      "vpunpcklwd  %%ymm7,%%ymm1,%%ymm4          \n"
+      "vpunpckhwd  %%ymm7,%%ymm1,%%ymm1          \n"
+      "vsubps      %%ymm6,%%ymm4,%%ymm4          \n"
+      "vsubps      %%ymm6,%%ymm1,%%ymm1          \n"
+      "vpsrld      $13,%%ymm3,%%ymm3             \n"
+      "vpslld      $3,%%ymm4,%%ymm4              \n"
+      "vpblendw    $0xaa,%%ymm4,%%ymm3,%%ymm3    \n"
+      "vpsrld      $13,%%ymm2,%%ymm2             \n"
+      "vpslld      $3,%%ymm1,%%ymm1              \n"
+      "vpblendw    $0xaa,%%ymm1,%%ymm2,%%ymm2    \n"
+      "vpunpcklwd  %%ymm7,%%ymm0,%%ymm4          \n"
+      "vpunpckhwd  %%ymm7,%%ymm0,%%ymm0          \n"
+      "vsubps      %%ymm6,%%ymm4,%%ymm4          \n"
+      "vsubps      %%ymm6,%%ymm0,%%ymm0          \n"
+      "vpsrld      $13,%%ymm4,%%ymm4             \n"
+      "vpblendw    $0xaa,%%ymm5,%%ymm4,%%ymm4    \n"
+      "vpsrld      $13,%%ymm0,%%ymm0             \n"
+      "vpblendw    $0xaa,%%ymm5,%%ymm0,%%ymm0    \n"
+      "vpunpckldq  %%ymm4,%%ymm3,%%ymm1          \n"
+      "vpunpckhdq  %%ymm4,%%ymm3,%%ymm3          \n"
+      "vpunpckldq  %%ymm0,%%ymm2,%%ymm4          \n"
+      "vpunpckhdq  %%ymm0,%%ymm2,%%ymm2          \n"
+      "vmovdqu     %%ymm1,(%[dst_ab4h])          \n"
+      "vmovdqu     %%ymm3,0x20(%[dst_ab4h])      \n"
+      "vmovdqu     %%ymm4,0x40(%[dst_ab4h])      \n"
+      "vmovdqu     %%ymm2,0x60(%[dst_ab4h])      \n"
+      "lea         0x80(%[dst_ab4h]),%[dst_ab4h] \n"
+      "subl        $0x10,%[width]                \n"
+      "jg          1b                            \n"
+
+      "vzeroupper  \n"
+  : [y_buf] "+&r"(y_buf), [u_buf] "+&r"(u_buf), [v_buf] "+&r"(v_buf),
+    [dst_ab4h] "+&r"(dst_ab4h),
+#if defined(__i386__)
+    [width] "+m"(width)
+#else
+    [width] "+&r"(width)
+#endif
+  : [yuvconstants] "r"(yuvconstants),
+    [ypair] "m"(kAB4HY_AVX2), [uvpair] "m"(kAB4HUV_AVX2),
+    [k16320] "m"(k16320), [k4112] "m"(k4112),
+    [kAlpha32] "m"(kAlpha32), [kBias] "m"(kBias)
+  : "memory", "cc", YUVTORGB_REGS_AVX2
+    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7"
+#if defined(__x86_64__)
+    , "xmm14", "xmm15"
+#endif
+  );
+  // clang-format on
+}
+#endif  // defined(HAS_I210TOAB4HROW_AVX2)
 
 #if defined(HAS_I212TOAR30ROW_AVX2)
 // 16 pixels
@@ -22838,6 +23007,219 @@ void OMITFP I210ToAR30Row_AVX512BW(const uint16_t* y_buf,
         "xmm4", "xmm5", "xmm6", "xmm7", "xmm19", "xmm20", "xmm21", "k1", "k2");
 }
 #endif  // HAS_I210TOAR30ROW_AVX512BW
+
+#if defined(HAS_I210TOAB4HROW_AVX512BW) || defined(HAS_I210TOAB4HROW_AVX512FP16)
+// Split pixel pairs across lanes so unpacks directly produce 8 pixels.
+static const uint32_t kAB4HY_AVX512[16] = {
+    0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15};
+static const uint16_t kAB4HUV_AVX512[32] = {
+    0, 0, 4, 4, 8, 8, 12, 12, 1, 1, 5, 5, 9, 9, 13, 13,
+    2, 2, 6, 6, 10, 10, 14, 14, 3, 3, 7, 7, 11, 11, 15, 15};
+
+// clang-format off
+// Align luma with the duplicated chroma pairs, clamp and scale to 0..2048.
+#define AB4H_SCALE_AVX512(yuvconstants)                   \
+  "vpermd      %%zmm4,%%zmm18,%%zmm4                \n"   \
+  YUVTORGB16_AVX512BW(yuvconstants)                       \
+  "vpmaxsw     %%zmm6,%%zmm0,%%zmm0                 \n"   \
+  "vpmaxsw     %%zmm6,%%zmm1,%%zmm1                 \n"   \
+  "vpmaxsw     %%zmm6,%%zmm2,%%zmm2                 \n"   \
+  "vpminsw     %%zmm7,%%zmm0,%%zmm0                 \n"   \
+  "vpminsw     %%zmm7,%%zmm1,%%zmm1                 \n"   \
+  "vpminsw     %%zmm7,%%zmm2,%%zmm2                 \n"   \
+  "vpmulhrsw   %%zmm14,%%zmm0,%%zmm0                \n"   \
+  "vpmulhrsw   %%zmm14,%%zmm1,%%zmm1                \n"   \
+  "vpmulhrsw   %%zmm14,%%zmm2,%%zmm2                \n"
+
+// Each 128-bit lane now holds two consecutive RG and BA pairs from
+// each group of eight pixels. Unpack to four contiguous output vectors.
+#define AB4H_PACK_AVX512                                  \
+  "vpunpckldq  %%zmm4,%%zmm3,%%zmm20                \n"   \
+  "vpunpckhdq  %%zmm4,%%zmm3,%%zmm21                \n"   \
+  "vpunpckldq  %%zmm0,%%zmm2,%%zmm22                \n"   \
+  "vpunpckhdq  %%zmm0,%%zmm2,%%zmm23                \n"
+
+#define AB4H_STORE_MASK_AVX512                            \
+  "vmovdqu64   %%zmm20,(%[dst_ab4h])%{%%k1%}        \n"   \
+  "kshiftrd    $8,%%k1,%%k2                         \n"   \
+  "vmovdqu64   %%zmm21,0x40(%[dst_ab4h])%{%%k2%}    \n"   \
+  "kshiftrd    $16,%%k1,%%k2                        \n"   \
+  "vmovdqu64   %%zmm22,0x80(%[dst_ab4h])%{%%k2%}    \n"   \
+  "kshiftrd    $24,%%k1,%%k2                        \n"   \
+  "vmovdqu64   %%zmm23,0xc0(%[dst_ab4h])%{%%k2%}    \n"
+
+#ifdef HAS_I210TOAB4HROW_AVX512BW
+// As in AVX2, unpack the integer into the mantissa of 2^-100.
+// Force round-to-nearest for +0, so the sign cannot leak into G or A.
+#define AB4H_CVT_AVX512BW                                 \
+  "vpunpcklwd  %%zmm19,%%zmm2,%%zmm3                \n"   \
+  "vpunpckhwd  %%zmm19,%%zmm2,%%zmm2                \n"   \
+  "vsubps      %{rn-sae%},%%zmm15,%%zmm3,%%zmm3     \n"   \
+  "vsubps      %{rn-sae%},%%zmm15,%%zmm2,%%zmm2     \n"   \
+  "vpunpcklwd  %%zmm19,%%zmm1,%%zmm4                \n"   \
+  "vpunpckhwd  %%zmm19,%%zmm1,%%zmm1                \n"   \
+  "vsubps      %{rn-sae%},%%zmm15,%%zmm4,%%zmm4     \n"   \
+  "vsubps      %{rn-sae%},%%zmm15,%%zmm1,%%zmm1     \n"   \
+  "vpunpcklwd  %%zmm19,%%zmm0,%%zmm17               \n"   \
+  "vpunpckhwd  %%zmm19,%%zmm0,%%zmm0                \n"   \
+  "vsubps      %{rn-sae%},%%zmm15,%%zmm17,%%zmm17   \n"   \
+  "vsubps      %{rn-sae%},%%zmm15,%%zmm0,%%zmm0     \n"   \
+  "vpsrld      $13,%%zmm3,%%zmm3                    \n"   \
+  "vpslld      $3,%%zmm4,%%zmm4                     \n"   \
+  "vpord       %%zmm4,%%zmm3,%%zmm3                 \n"   \
+  "vpsrld      $13,%%zmm2,%%zmm2                    \n"   \
+  "vpslld      $3,%%zmm1,%%zmm1                     \n"   \
+  "vpord       %%zmm1,%%zmm2,%%zmm2                 \n"   \
+  "vpsrld      $13,%%zmm17,%%zmm17                  \n"   \
+  "vpord       %%zmm5,%%zmm17,%%zmm4                \n"   \
+  "vpsrld      $13,%%zmm0,%%zmm0                    \n"   \
+  "vpord       %%zmm5,%%zmm0,%%zmm0                 \n"
+
+LIBYUV_TARGET_AVX512BW
+void OMITFP I210ToAB4HRow_AVX512BW(const uint16_t* y_buf,
+                                   const uint16_t* u_buf,
+                                   const uint16_t* v_buf,
+                                   uint8_t* dst_ab4h,
+                                   const struct YuvConstants* yuvconstants,
+                                   int width) {
+  uintptr_t temp;
+  static const uint16_t k16320 = 16320;
+  static const uint16_t k4112 = 4112;
+  static const uint32_t kAlpha32 = 0x3c000000u;
+  static const uint16_t kBias = 0x0d80;
+  asm volatile (
+    YUVTORGB_SETUP_AB4H_AVX512BW(yuvconstants)
+      "sub         %[u_buf],%[v_buf]             \n"
+      "vpxord      %%zmm6,%%zmm6,%%zmm6          \n"
+      "vpbroadcastw %[k16320],%%zmm7             \n"
+      "vpbroadcastw %[k4112],%%zmm14             \n"
+      "vpbroadcastw %[kBias],%%zmm19             \n"
+      "vpslld      $16,%%zmm19,%%zmm15           \n"
+      "vpbroadcastd %[kAlpha32],%%zmm5           \n"
+      "sub         $0x20,%[width]                \n"
+      "jl          2f                            \n"
+
+    LABELALIGN
+      "1:          \n"
+    READYUV210_AVX512BW
+    AB4H_SCALE_AVX512(yuvconstants)
+    AB4H_CVT_AVX512BW
+    AB4H_PACK_AVX512
+      "vmovdqu64   %%zmm20,(%[dst_ab4h])         \n"
+      "vmovdqu64   %%zmm21,0x40(%[dst_ab4h])     \n"
+      "vmovdqu64   %%zmm22,0x80(%[dst_ab4h])     \n"
+      "vmovdqu64   %%zmm23,0xc0(%[dst_ab4h])     \n"
+      "lea         0x100(%[dst_ab4h]),%[dst_ab4h]\n"
+      "sub         $0x20,%[width]                \n"
+      "jge         1b                            \n"
+
+      "2:          \n"
+      "add         $0x20,%[width]                \n"
+      "jle         99f                           \n"
+    READYUV210_MASK_AVX512BW
+    AB4H_SCALE_AVX512(yuvconstants)
+    AB4H_CVT_AVX512BW
+    AB4H_PACK_AVX512
+    AB4H_STORE_MASK_AVX512
+
+      "99:         \n"
+      "vzeroupper  \n"
+  : [y_buf] "+&r"(y_buf), [u_buf] "+&r"(u_buf), [v_buf] "+&r"(v_buf),
+    [dst_ab4h] "+&r"(dst_ab4h), [width] "+&r"(width), [temp] "=&r"(temp)
+  : [yuvconstants] "r"(yuvconstants),
+    [quadsplitperm] "r"(kAB4HUV_AVX512), [unperm] "r"(kAB4HY_AVX512),
+    [k16320] "m"(k16320), [k4112] "m"(k4112),
+    [kAlpha32] "m"(kAlpha32), [kBias] "m"(kBias)
+  : "memory", "cc", YUVTORGB_REGS_AVX512BW
+    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+    "xmm14", "xmm15", "xmm17", "xmm19", "xmm20", "xmm21", "xmm22", "xmm23",
+    "k1", "k2"
+  );
+}
+#undef AB4H_CVT_AVX512BW
+#endif  // HAS_I210TOAB4HROW_AVX512BW
+
+#ifdef HAS_I210TOAB4HROW_AVX512FP16
+#define AB4H_CVT_AVX512FP16                               \
+  "vcvtuw2ph   %%zmm0,%%zmm0                        \n"   \
+  "vcvtuw2ph   %%zmm1,%%zmm1                        \n"   \
+  "vcvtuw2ph   %%zmm2,%%zmm2                        \n"   \
+  "vmulph      %%zmm15,%%zmm0,%%zmm0                \n"   \
+  "vmulph      %%zmm15,%%zmm1,%%zmm1                \n"   \
+  "vmulph      %%zmm15,%%zmm2,%%zmm2                \n"   \
+  "vpunpcklwd  %%zmm1,%%zmm2,%%zmm3                 \n"   \
+  "vpunpckhwd  %%zmm1,%%zmm2,%%zmm2                 \n"   \
+  "vpunpcklwd  %%zmm5,%%zmm0,%%zmm4                 \n"   \
+  "vpunpckhwd  %%zmm5,%%zmm0,%%zmm0                 \n"
+
+LIBYUV_TARGET_AVX512FP16
+void OMITFP I210ToAB4HRow_AVX512FP16(const uint16_t* y_buf,
+                                     const uint16_t* u_buf,
+                                     const uint16_t* v_buf,
+                                     uint8_t* dst_ab4h,
+                                     const struct YuvConstants* yuvconstants,
+                                     int width) {
+  uintptr_t temp;
+  static const uint16_t k16320 = 16320;
+  static const uint16_t k4112 = 4112;
+  static const uint16_t k3c00 = 0x3c00;
+  static const uint16_t kScaleH = 0x1000;  // 2^-11 in IEEE-754 binary16
+  asm volatile (
+    YUVTORGB_SETUP_AB4H_AVX512BW(yuvconstants)
+      "sub         %[u_buf],%[v_buf]             \n"
+      "vpxord      %%zmm6,%%zmm6,%%zmm6          \n"
+      "vpbroadcastw %[k16320],%%zmm7             \n"
+      "vpbroadcastw %[k4112],%%zmm14             \n"
+      "vpbroadcastw %[kScaleH],%%zmm15           \n"
+      "vpbroadcastw %[k3c00],%%zmm5              \n"
+      "sub         $0x20,%[width]                \n"
+      "jl          2f                            \n"
+
+    LABELALIGN
+      "1:          \n"
+    READYUV210_AVX512BW
+    AB4H_SCALE_AVX512(yuvconstants)
+    AB4H_CVT_AVX512FP16
+    AB4H_PACK_AVX512
+      "vmovdqu64   %%zmm20,(%[dst_ab4h])         \n"
+      "vmovdqu64   %%zmm21,0x40(%[dst_ab4h])     \n"
+      "vmovdqu64   %%zmm22,0x80(%[dst_ab4h])     \n"
+      "vmovdqu64   %%zmm23,0xc0(%[dst_ab4h])     \n"
+      "lea         0x100(%[dst_ab4h]),%[dst_ab4h]\n"
+      "sub         $0x20,%[width]                \n"
+      "jge         1b                            \n"
+
+      "2:          \n"
+      "add         $0x20,%[width]                \n"
+      "jle         99f                           \n"
+    READYUV210_MASK_AVX512BW
+    AB4H_SCALE_AVX512(yuvconstants)
+    AB4H_CVT_AVX512FP16
+    AB4H_PACK_AVX512
+    AB4H_STORE_MASK_AVX512
+
+      "99:         \n"
+      "vzeroupper  \n"
+  : [y_buf] "+&r"(y_buf), [u_buf] "+&r"(u_buf), [v_buf] "+&r"(v_buf),
+    [dst_ab4h] "+&r"(dst_ab4h), [width] "+&r"(width), [temp] "=&r"(temp)
+  : [yuvconstants] "r"(yuvconstants),
+    [quadsplitperm] "r"(kAB4HUV_AVX512), [unperm] "r"(kAB4HY_AVX512),
+    [k16320] "m"(k16320), [k4112] "m"(k4112),
+    [k3c00] "m"(k3c00), [kScaleH] "m"(kScaleH)
+  : "memory", "cc", YUVTORGB_REGS_AVX512BW
+    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+    "xmm14", "xmm15", "xmm20", "xmm21", "xmm22", "xmm23",
+    "k1", "k2"
+  );
+}
+#undef AB4H_CVT_AVX512FP16
+#endif  // HAS_I210TOAB4HROW_AVX512FP16
+
+#undef AB4H_STORE_MASK_AVX512
+#undef AB4H_PACK_AVX512
+#undef AB4H_SCALE_AVX512
+// clang-format on
+#endif  // HAS_I210TOAB4HROW_AVX512BW || HAS_I210TOAB4HROW_AVX512FP16
 
 #ifdef HAS_I210ALPHATOARGBROW_AVX512BW
 LIBYUV_TARGET_AVX512BW

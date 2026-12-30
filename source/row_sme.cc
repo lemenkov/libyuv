@@ -252,6 +252,16 @@ __arm_locally_streaming void I210ToAR30Row_SME(
   I210ToAR30Row_SVE_SC(src_y, src_u, src_v, dst_ar30, yuvconstants, width);
 }
 
+__arm_locally_streaming void I210ToAB4HRow_SME(
+    const uint16_t* src_y,
+    const uint16_t* src_u,
+    const uint16_t* src_v,
+    uint8_t* dst_ab4h,
+    const struct YuvConstants* yuvconstants,
+    int width) {
+  I210ToAB4HRow_SVE_SC(src_y, src_u, src_v, dst_ab4h, yuvconstants, width);
+}
+
 __arm_locally_streaming void P210ToARGBRow_SME(
     const uint16_t* src_y,
     const uint16_t* src_uv,

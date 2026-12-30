@@ -164,6 +164,9 @@ extern "C" {
 #if (__GNUC__ >= 11)
 #define GCC_HAS_ACEV1 1
 #endif  // GNUC >= 11
+#if (__GNUC__ >= 12)
+#define GCC_HAS_AVX512FP16 1
+#endif  // GNUC >= 12
 #endif  // __GNUC__
 
 // Function target attributes so GCC enables zmm16..zmm31 and k1..k7 clobbers
@@ -178,12 +181,15 @@ extern "C" {
 #define LIBYUV_TARGET_AVX512VNNIVBMI \
   __attribute__((                    \
       target("avx512vnni,avx512vbmi,avx512bw,avx512vl,avx512f,bmi2")))
+#define LIBYUV_TARGET_AVX512FP16 \
+  __attribute__((target("avx512fp16,avx512bw,avx512vl,avx512f,bmi2")))
 #elif !defined(LIBYUV_ENABLE_ROWWIN) && \
     !(defined(_MSC_VER) && !defined(__clang__))
 #define LIBYUV_TARGET_AVX512BW
 #define LIBYUV_TARGET_AVX512VBMI
 #define LIBYUV_TARGET_AVX512VNNI
 #define LIBYUV_TARGET_AVX512VNNIVBMI
+#define LIBYUV_TARGET_AVX512FP16
 #endif
 
 #if defined(GCC_HAS_AVXVNNI)
@@ -224,6 +230,9 @@ extern "C" {
 #if (__clang_major__ >= 7) && !defined(__APPLE__)
 #define CLANG_HAS_AVX512 1
 #endif  // clang >= 7
+#if (__clang_major__ >= 14) && !defined(__APPLE__)
+#define CLANG_HAS_AVX512FP16 1
+#endif  // clang >= 14
 #endif  // __clang__
 
 // clang >= 11.0.0 required for ACEV1.
@@ -261,6 +270,15 @@ extern "C" {
       (__clang_major__ >= 7) && !defined(__APPLE__)))
 #define VISUALC_HAS_AVX512 1
 #endif  // VisualStudio >= 2019
+
+// Visual C 2022 17.2+ (or clang >= 14 with LIBYUV_ENABLE_ROWWIN) required for
+// AVX512FP16.
+#if (defined(_M_X64) || defined(__x86_64__)) &&                        \
+    ((!defined(__clang__) && defined(_MSC_VER) && _MSC_VER >= 1932) || \
+     (defined(LIBYUV_ENABLE_ROWWIN) && defined(__clang__) &&           \
+      (__clang_major__ >= 14) && !defined(__APPLE__)))
+#define VISUALC_HAS_AVX512FP16 1
+#endif  // VisualStudio >= 2022 17.2
 
 #if defined(LIBYUV_ENABLE_SME) && !defined(LIBYUV_DISABLE_ASM)
 #undef LIBYUV_DISABLE_SME

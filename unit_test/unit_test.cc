@@ -119,6 +119,9 @@ static int TestCpuEnv(int cpu_info) {
   }
 #endif
 #if defined(__aarch64__)
+  if (TestEnv("LIBYUV_DISABLE_NEON_FP16")) {
+    cpu_info &= ~libyuv::kCpuHasNeonFP16;
+  }
   if (TestEnv("LIBYUV_DISABLE_NEON_DOTPROD")) {
     cpu_info &= ~libyuv::kCpuHasNeonDotProd;
   }
@@ -149,6 +152,9 @@ static int TestCpuEnv(int cpu_info) {
 #if defined(__riscv) && defined(__linux__)
   if (TestEnv("LIBYUV_DISABLE_RVV")) {
     cpu_info &= ~libyuv::kCpuHasRVV;
+  }
+  if (TestEnv("LIBYUV_DISABLE_RVVZVFH")) {
+    cpu_info &= ~libyuv::kCpuHasRVVZVFH;
   }
 #endif
 #if defined(__wasm__)
@@ -217,6 +223,9 @@ static int TestCpuEnv(int cpu_info) {
   }
   if (TestEnv("LIBYUV_DISABLE_AVX512VBITALG")) {
     cpu_info &= ~libyuv::kCpuHasAVX512VBITALG;
+  }
+  if (TestEnv("LIBYUV_DISABLE_AVX512FP16")) {
+    cpu_info &= ~libyuv::kCpuHasAVX512FP16;
   }
   if (TestEnv("LIBYUV_DISABLE_AVX10")) {
     cpu_info &= ~libyuv::kCpuHasAVX10;

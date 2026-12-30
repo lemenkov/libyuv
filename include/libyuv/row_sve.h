@@ -46,6 +46,12 @@ extern "C" {
   "sub        z26.h, z26.h, #24                 \n" \
   "add        z27.h, z27.h, #24                 \n"
 
+#define YUVTORGB_SVE_SETUP_AB4H                     \
+  YUVTORGB_SVE_SETUP                                \
+  "add        z25.h, z25.h, #32                 \n" \
+  "sub        z26.h, z26.h, #32                 \n" \
+  "add        z27.h, z27.h, #32                 \n"
+
 #define READYUV444_SVE                           \
   "ld1b       {z0.h}, p1/z, [%[src_y]]       \n" \
   "ld1b       {z1.h}, p1/z, [%[src_u]]       \n" \
@@ -648,6 +654,40 @@ extern "C" {
   "st2h     {z17.h, z18.h}, p1, [%[dst_ar30]] \n"                        \
   "st2h     {z21.h, z22.h}, p2, [%[dst_ar30], #2, mul vl] \n"            \
   "incb     %[dst_ar30], all, mul #4          \n"
+
+// Store 2.14 fixed point RGB as AB4H (RGBA half float) using native 16-bit
+// SVE2/SME instructions (sqrdmulh + ucvtf z.h + fmul z.h + st4h).
+// Inputs: B0/1 = z16/z20, G0/1 = z17/z21, R0/1 = z18/z22,
+//         z13.h = 16320, z14.h = 0x1000 (2^-11 fp16), z15.h = 4112 (Q15),
+//         z19.h = z23.h = 0x3c00 (1.0 fp16).
+#define STOREAB4H_SVE_2X                                                    \
+  "umin     z16.h, p0/m, z16.h, z13.h                             \n"       \
+  "umin     z17.h, p0/m, z17.h, z13.h                             \n"       \
+  "umin     z18.h, p0/m, z18.h, z13.h                             \n"       \
+  "umin     z20.h, p0/m, z20.h, z13.h                             \n"       \
+  "umin     z21.h, p0/m, z21.h, z13.h                             \n"       \
+  "umin     z22.h, p0/m, z22.h, z13.h                             \n"       \
+  "sqrdmulh z0.h, z18.h, z15.h                                    \n"       \
+  "sqrdmulh z18.h, z16.h, z15.h                                   \n"       \
+  "sqrdmulh z17.h, z17.h, z15.h                                   \n"       \
+  "sqrdmulh z1.h, z22.h, z15.h                                    \n"       \
+  "sqrdmulh z22.h, z20.h, z15.h                                   \n"       \
+  "sqrdmulh z21.h, z21.h, z15.h                                   \n"       \
+  "ucvtf    z16.h, p0/m, z0.h                                     \n"       \
+  "ucvtf    z17.h, p0/m, z17.h                                    \n"       \
+  "ucvtf    z18.h, p0/m, z18.h                                    \n"       \
+  "ucvtf    z20.h, p0/m, z1.h                                     \n"       \
+  "ucvtf    z21.h, p0/m, z21.h                                    \n"       \
+  "ucvtf    z22.h, p0/m, z22.h                                    \n"       \
+  "fmul     z16.h, z16.h, z14.h                                   \n"       \
+  "fmul     z17.h, z17.h, z14.h                                   \n"       \
+  "fmul     z18.h, z18.h, z14.h                                   \n"       \
+  "fmul     z20.h, z20.h, z14.h                                   \n"       \
+  "fmul     z21.h, z21.h, z14.h                                   \n"       \
+  "fmul     z22.h, z22.h, z14.h                                   \n"       \
+  "st4h     {z16.h, z17.h, z18.h, z19.h}, p1, [%[dst_ab4h]]       \n"       \
+  "st4h     {z20.h, z21.h, z22.h, z23.h}, p2, [%[dst_ab4h], #4, mul vl] \n" \
+  "incb     %[dst_ab4h], all, mul #8                              \n"
 
 #define YUVTORGB_SVE_REGS                                                     \
   "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z16", "z17", "z18", "z19", \
@@ -1732,6 +1772,63 @@ static inline void I210ToAR30Row_SVE_SC(const uint16_t* src_y,
         [kRGBCoeffBias] "r"(&yuvconstants->kRGBCoeffBias),  // %[kRGBCoeffBias]
         [limit] "r"(limit)                                  // %[limit]
       : "memory", "cc", YUVTORGB_SVE_REGS);
+}
+
+static inline void I210ToAB4HRow_SVE_SC(const uint16_t* src_y,
+                                        const uint16_t* src_u,
+                                        const uint16_t* src_v,
+                                        uint8_t* dst_ab4h,
+                                        const struct YuvConstants* yuvconstants,
+                                        int width) STREAMING_COMPATIBLE {
+  uint64_t vl;
+  asm("cnth %0" : "=r"(vl));
+  uint16_t limit = 16320;
+  uint16_t scale_h = 0x1000;  // 2^-11 in IEEE-754 binary16
+  uint16_t scale_q15 = 4112;
+  uint16_t alpha = 0x3c00;  // 1.0 in IEEE-754 binary16
+  asm volatile(
+      "ptrue    p0.b                                    \n"  //
+      YUVTORGB_SVE_SETUP_AB4H
+      "dup      z13.h, %w[limit]                        \n"
+      "dup      z14.h, %w[scale_h]                      \n"
+      "dup      z15.h, %w[scale_q15]                    \n"
+      "dup      z19.h, %w[alpha]                        \n"
+      "dup      z23.h, %w[alpha]                        \n"
+      "subs     %w[width], %w[width], %w[vl], lsl #1    \n"
+      "b.lt     2f                                      \n"
+
+      // Run bulk of computation with an all-true predicate to avoid predicate
+      // generation overhead.
+      "ptrue    p1.b                                    \n"
+      "ptrue    p2.b                                    \n"
+      "1:                                               \n"  //
+      READI210_SVE_2X I4XXTORGB_SVE_2X(b) STOREAB4H_SVE_2X
+      "subs     %w[width], %w[width], %w[vl], lsl #1    \n"
+      "b.ge     1b                                      \n"
+
+      "2:                                               \n"
+      "adds     %w[width], %w[width], %w[vl], lsl #1    \n"
+      "b.eq     99f                                     \n"
+
+      // Calculate predicates for the final iteration to deal with the tail.
+      "whilelt  p1.h, wzr, %w[width]                    \n"
+      "whilelt  p2.h, %w[vl], %w[width]                 \n"  //
+      READI210_SVE_2X I4XXTORGB_SVE_2X(b) STOREAB4H_SVE_2X
+
+      "99:                                              \n"
+      : [src_y] "+r"(src_y),                                // %[src_y]
+        [src_u] "+r"(src_u),                                // %[src_u]
+        [src_v] "+r"(src_v),                                // %[src_v]
+        [dst_ab4h] "+r"(dst_ab4h),                          // %[dst_ab4h]
+        [width] "+r"(width)                                 // %[width]
+      : [vl] "r"(vl),                                       // %[vl]
+        [kUVCoeff] "r"(&yuvconstants->kUVCoeff),            // %[kUVCoeff]
+        [kRGBCoeffBias] "r"(&yuvconstants->kRGBCoeffBias),  // %[kRGBCoeffBias]
+        [limit] "r"(limit),                                 // %[limit]
+        [scale_h] "r"(scale_h),                             // %[scale_h]
+        [scale_q15] "r"(scale_q15),                         // %[scale_q15]
+        [alpha] "r"(alpha)                                  // %[alpha]
+      : "memory", "cc", YUVTORGB_SVE_REGS, "z13", "z14", "z15");
 }
 
 // P210 has 10 bits in msb of 16 bit NV12 style layout.

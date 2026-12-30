@@ -1668,6 +1668,16 @@ MAKEYUVCONSTANTS(V2020, YG, YB, UB, UG, VG, VR)
   int bb = yuvconstants->kRGBCoeffBias[1] + 24; \
   int bg = yuvconstants->kRGBCoeffBias[2] - 24; \
   int br = yuvconstants->kRGBCoeffBias[3] + 24
+
+#define LOAD_YUV_CONSTANTS_AB4H                 \
+  int ub = yuvconstants->kUVCoeff[0];           \
+  int vr = yuvconstants->kUVCoeff[1];           \
+  int ug = yuvconstants->kUVCoeff[2];           \
+  int vg = yuvconstants->kUVCoeff[3];           \
+  int yg = yuvconstants->kRGBCoeffBias[0];      \
+  int bb = yuvconstants->kRGBCoeffBias[1] + 32; \
+  int bg = yuvconstants->kRGBCoeffBias[2] - 32; \
+  int br = yuvconstants->kRGBCoeffBias[3] + 32
 #else
 #define LOAD_YUV_CONSTANTS_AR30      \
   int ub = yuvconstants->kUVToB[0];  \
@@ -1676,6 +1686,14 @@ MAKEYUVCONSTANTS(V2020, YG, YB, UB, UG, VG, VR)
   int vr = yuvconstants->kUVToR[1];  \
   int yg = yuvconstants->kYToRgb[0]; \
   int yb = yuvconstants->kYBiasToRgb[0] - 24
+
+#define LOAD_YUV_CONSTANTS_AB4H      \
+  int ub = yuvconstants->kUVToB[0];  \
+  int ug = yuvconstants->kUVToG[0];  \
+  int vg = yuvconstants->kUVToG[1];  \
+  int vr = yuvconstants->kUVToR[1];  \
+  int yg = yuvconstants->kYToRgb[0]; \
+  int yb = yuvconstants->kYBiasToRgb[0] - 32
 #endif
 
 // C reference code that mimics the YUV assembly.
@@ -1722,6 +1740,26 @@ static __inline void YuvPixel10_16(uint16_t y,
                                    const struct YuvConstants* yuvconstants) {
   LOAD_YUV_CONSTANTS;
   uint32_t y32 = (y << 6) | (y >> 4);
+  u = STATIC_CAST(uint8_t, clamp255(u >> 2));
+  v = STATIC_CAST(uint8_t, clamp255(v >> 2));
+  CALC_RGB16;
+  *b = b16;
+  *g = g16;
+  *r = r16;
+}
+
+// Reads 10 bit YUV and leaves result as 2.14 fixed point with the 8-bit +32
+// rounding bias removed for half-float (AB4H) output.
+static __inline void YuvPixel10_16_AB4H(
+    uint16_t y,
+    uint16_t u,
+    uint16_t v,
+    int* b,
+    int* g,
+    int* r,
+    const struct YuvConstants* yuvconstants) {
+  LOAD_YUV_CONSTANTS_AB4H;
+  uint32_t y32 = STATIC_CAST(uint16_t, (y << 6) | (y >> 4));
   u = STATIC_CAST(uint8_t, clamp255(u >> 2));
   v = STATIC_CAST(uint8_t, clamp255(v >> 2));
   CALC_RGB16;
@@ -2062,6 +2100,65 @@ void I210ToAR30Row_C(const uint16_t* src_y,
   if (width & 1) {
     YuvPixel10_16(src_y[0], src_u[0], src_v[0], &b, &g, &r, yuvconstants);
     StoreAR30(rgb_buf, b, g, r);
+  }
+}
+
+// Convert 2.14 fixed-point RGB channel in [0, 16320] to IEEE-754 binary16
+// in [0.0, 1.0]. Maps [0, 16320] onto [0, 2048] via Q15 rounding multiply
+// (matching vpmulhrsw / sqrdmulh / vsmul / q15mulr), then scales by 2^-11.
+// Every integer in [0, 2048] is exact in fp16 so truncation and RNE match
+// bit-for-bit across all architectures.
+static __inline uint16_t Fixed14ToHalf(int c) {
+  union {
+    float f;
+    uint32_t u;
+  } f16;
+  int v;
+  if (c <= 0) {
+    return 0;
+  }
+  if (c > 16320) {
+    c = 16320;
+  }
+  v = (c * 4112 + 16384) >> 15;
+  // 2^-123 = 2^-11 * 2^-112 (0x02000000, normal float32).
+  f16.f = (float)v * 9.403954806578300e-38f;
+  return (uint16_t)(f16.u >> 13);
+}
+
+static void StoreAB4H(uint8_t* rgb_buf, int b, int g, int r) {
+  uint16_t ab4h[4];
+  ab4h[0] = Fixed14ToHalf(r);
+  ab4h[1] = Fixed14ToHalf(g);
+  ab4h[2] = Fixed14ToHalf(b);
+  ab4h[3] = 0x3c00;  // 1.0 in IEEE-754 binary16.
+  memcpy(rgb_buf, ab4h, sizeof(ab4h));
+}
+
+// 10 bit YUV to 16 bit half-float AB4H (RGBA16F)
+void I210ToAB4HRow_C(const uint16_t* src_y,
+                     const uint16_t* src_u,
+                     const uint16_t* src_v,
+                     uint8_t* rgb_buf,
+                     const struct YuvConstants* yuvconstants,
+                     int width) {
+  int x;
+  int b;
+  int g;
+  int r;
+  for (x = 0; x < width - 1; x += 2) {
+    YuvPixel10_16_AB4H(src_y[0], src_u[0], src_v[0], &b, &g, &r, yuvconstants);
+    StoreAB4H(rgb_buf, b, g, r);
+    YuvPixel10_16_AB4H(src_y[1], src_u[0], src_v[0], &b, &g, &r, yuvconstants);
+    StoreAB4H(rgb_buf + 8, b, g, r);
+    src_y += 2;
+    src_u += 1;
+    src_v += 1;
+    rgb_buf += 16;  // Advance 2 pixels.
+  }
+  if (width & 1) {
+    YuvPixel10_16_AB4H(src_y[0], src_u[0], src_v[0], &b, &g, &r, yuvconstants);
+    StoreAB4H(rgb_buf, b, g, r);
   }
 }
 

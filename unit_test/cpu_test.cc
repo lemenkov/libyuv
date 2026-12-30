@@ -95,6 +95,7 @@ TEST_F(LibYUVBaseTest, TestCpuHas) {
   int has_arm = TestCpuFlag(kCpuHasARM);
   if (has_arm) {
     int has_neon = TestCpuFlag(kCpuHasNEON);
+    int has_neon_fp16 = TestCpuFlag(kCpuHasNeonFP16);
     int has_neon_dotprod = TestCpuFlag(kCpuHasNeonDotProd);
     int has_neon_i8mm = TestCpuFlag(kCpuHasNeonI8MM);
     int has_sve = TestCpuFlag(kCpuHasSVE);
@@ -104,6 +105,7 @@ TEST_F(LibYUVBaseTest, TestCpuHas) {
     int has_sme2 = TestCpuFlag(kCpuHasSME2);
     printf("Has Arm 0x%x\n", has_arm);
     printf("Has Neon 0x%x\n", has_neon);
+    printf("Has Neon FP16 0x%x\n", has_neon_fp16);
     printf("Has Neon DotProd 0x%x\n", has_neon_dotprod);
     printf("Has Neon I8MM 0x%x\n", has_neon_i8mm);
     printf("Has SVE 0x%x\n", has_sve);
@@ -140,8 +142,10 @@ TEST_F(LibYUVBaseTest, TestCpuHas) {
   int has_riscv = TestCpuFlag(kCpuHasRISCV);
   if (has_riscv) {
     int has_rvv = TestCpuFlag(kCpuHasRVV);
+    int has_rvv_zvfh = TestCpuFlag(kCpuHasRVVZVFH);
     printf("Has RISCV 0x%x\n", has_riscv);
     printf("Has RVV 0x%x\n", has_rvv);
+    printf("Has RVVZVFH 0x%x\n", has_rvv_zvfh);
 
     // Read and print the RVV vector length.
     if (has_rvv) {
@@ -203,6 +207,7 @@ TEST_F(LibYUVBaseTest, TestCpuHas) {
     int has_avx512vbmi = TestCpuFlag(kCpuHasAVX512VBMI);
     int has_avx512vbmi2 = TestCpuFlag(kCpuHasAVX512VBMI2);
     int has_avx512vbitalg = TestCpuFlag(kCpuHasAVX512VBITALG);
+    int has_avx512fp16 = TestCpuFlag(kCpuHasAVX512FP16);
     int has_avx10 = TestCpuFlag(kCpuHasAVX10);
     int has_avx10_2 = TestCpuFlag(kCpuHasAVX10_2);
     int has_avxvnni = TestCpuFlag(kCpuHasAVXVNNI);
@@ -227,6 +232,7 @@ TEST_F(LibYUVBaseTest, TestCpuHas) {
     printf("Has AVX512VBMI 0x%x\n", has_avx512vbmi);
     printf("Has AVX512VBMI2 0x%x\n", has_avx512vbmi2);
     printf("Has AVX512VBITALG 0x%x\n", has_avx512vbitalg);
+    printf("Has AVX512FP16 0x%x\n", has_avx512fp16);
     printf("Has AVX10 0x%x\n", has_avx10);
     printf("Has AVX10_2 0x%x\n", has_avx10_2);
     printf("HAS AVXVNNI 0x%x\n", has_avxvnni);
@@ -408,12 +414,12 @@ TEST_F(LibYUVBaseTest, TestLinuxAArch64) {
   ASSERT_EQ(kCpuHasNEON, AArch64CpuCaps(0xffU, 0x0U));
 
   // Values taken from a Google Pixel 7.
-  int expected = kCpuHasNEON | kCpuHasNeonDotProd;
+  int expected = kCpuHasNEON | kCpuHasNeonFP16 | kCpuHasNeonDotProd;
   ASSERT_EQ(expected, AArch64CpuCaps(0x119fffU, 0x0U));
 
   // Values taken from a Google Pixel 8.
-  expected = kCpuHasNEON | kCpuHasNeonDotProd | kCpuHasNeonI8MM | kCpuHasSVE |
-             kCpuHasSVE2;
+  expected = kCpuHasNEON | kCpuHasNeonFP16 | kCpuHasNeonDotProd |
+             kCpuHasNeonI8MM | kCpuHasSVE | kCpuHasSVE2;
   ASSERT_EQ(expected, AArch64CpuCaps(0x3fffffffU, 0x2f33fU));
 
   // Values taken from a Neoverse N2 machine.

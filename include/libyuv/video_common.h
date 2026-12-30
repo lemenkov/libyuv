@@ -83,6 +83,8 @@ enum FourCC {
   FOURCC_AB30 = FOURCC('A', 'B', '3', '0'),  // ABGR version of 10 bit
   FOURCC_AR64 = FOURCC('A', 'R', '6', '4'),  // 16 bit per channel.
   FOURCC_AB64 = FOURCC('A', 'B', '6', '4'),  // ABGR version of 16 bit
+  FOURCC_AR4H = FOURCC('A', 'R', '4', 'H'),  // 16 bit fp16 per channel.
+  FOURCC_AB4H = FOURCC('A', 'B', '4', 'H'),  // ABGR version of 16 bit fp16
   FOURCC_24BG = FOURCC('2', '4', 'B', 'G'),
   FOURCC_RAW = FOURCC('r', 'a', 'w', ' '),
   FOURCC_RGBA = FOURCC('R', 'G', 'B', 'A'),
@@ -179,6 +181,8 @@ enum FourCCBpp {
   FOURCC_BPP_AB30 = 32,
   FOURCC_BPP_AR64 = 64,
   FOURCC_BPP_AB64 = 64,
+  FOURCC_BPP_AR4H = 64,
+  FOURCC_BPP_AB4H = 64,
   FOURCC_BPP_24BG = 24,
   FOURCC_BPP_RAW = 24,
   FOURCC_BPP_RGBP = 16,

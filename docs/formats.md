@@ -55,7 +55,7 @@ The following is extracted from video_common.h as a complete list of formats sup
       FOURCC_I010 = FOURCC('I', '0', '1', '0'),  // bt.601 10 bit 420
       FOURCC_I210 = FOURCC('I', '2', '1', '0'),  // bt.601 10 bit 422
 
-      // 13 Primary RGB formats: 4 32 bpp, 2 24 bpp, 3 16 bpp, 1 10 bpc, 2 64 bpp
+      // 15 Primary RGB formats: 4 32 bpp, 2 24 bpp, 3 16 bpp, 1 10 bpc, 4 64 bpp
       FOURCC_ARGB = FOURCC('A', 'R', 'G', 'B'),
       FOURCC_BGRA = FOURCC('B', 'G', 'R', 'A'),
       FOURCC_ABGR = FOURCC('A', 'B', 'G', 'R'),
@@ -63,6 +63,8 @@ The following is extracted from video_common.h as a complete list of formats sup
       FOURCC_AB30 = FOURCC('A', 'B', '3', '0'),  // ABGR version of 10 bit
       FOURCC_AR64 = FOURCC('A', 'R', '6', '4'),  // 16 bit per channel.
       FOURCC_AB64 = FOURCC('A', 'B', '6', '4'),  // ABGR version of 16 bit
+      FOURCC_AR4H = FOURCC('A', 'R', '4', 'H'),  // 16 bit half-float per channel.
+      FOURCC_AB4H = FOURCC('A', 'B', '4', 'H'),  // ABGR version of half-float
       FOURCC_24BG = FOURCC('2', '4', 'B', 'G'),
       FOURCC_RAW = FOURCC('r', 'a', 'w', ' '),
       FOURCC_RGBA = FOURCC('R', 'G', 'B', 'A'),
@@ -206,6 +208,13 @@ AB64 is similar to ABGR, with 16 bit (2 bytes) per channel. Each channel stores 
 In memory R is the lowest and A is the highest.
 Each channel has value ranges from 0 to 65535.
 AR64 is similar to ARGB.
+
+# AB4H and AR4H
+
+AB4H is similar to ABGR (DRM_FORMAT_ABGR16161616F), with 16 bit IEEE 754 binary16 (half-float) per channel.
+In memory R is the lowest and A is the highest (R, G, B, A).
+Normalized channels range from 0.0 to 1.0 (0x0000 to 0x3c00), with alpha set to 1.0 (0x3c00).
+AR4H is similar to ARGB (DRM_FORMAT_ARGB16161616F), with B, G, R, A in memory.
 
 # NV12 and NV21
 

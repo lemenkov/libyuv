@@ -1937,6 +1937,23 @@ TEST_F(LibYUVConvertTest, ABGRToAR30Row_Opt) {
 #define I012ToAB30(a, b, c, d, e, f, g, h, i, j) \
   I012ToAB30Matrix(a, b, c, d, e, f, g, h, &kYuvI601Constants, i, j)
 
+#define I010ToAB4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAB4HMatrix(a, b, c, d, e, f, g, h, &kYuvI601Constants, i, j)
+#define I010ToAR4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAR4HMatrix(a, b, c, d, e, f, g, h, &kYuvI601Constants, i, j)
+#define H010ToAB4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAB4HMatrix(a, b, c, d, e, f, g, h, &kYuvH709Constants, i, j)
+#define H010ToAR4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAR4HMatrix(a, b, c, d, e, f, g, h, &kYuvH709Constants, i, j)
+#define U010ToAB4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAB4HMatrix(a, b, c, d, e, f, g, h, &kYuv2020Constants, i, j)
+#define U010ToAR4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAR4HMatrix(a, b, c, d, e, f, g, h, &kYuv2020Constants, i, j)
+#define F010ToAB4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAB4HMatrix(a, b, c, d, e, f, g, h, &kYuvF709Constants, i, j)
+#define V010ToAB4H(a, b, c, d, e, f, g, h, i, j) \
+  I010ToAB4HMatrix(a, b, c, d, e, f, g, h, &kYuvV2020Constants, i, j)
+
 #define I410ToARGB(a, b, c, d, e, f, g, h, i, j) \
   I410ToARGBMatrix(a, b, c, d, e, f, g, h, &kYuvI601Constants, i, j)
 #define I410ToABGR(a, b, c, d, e, f, g, h, i, j) \
@@ -2091,6 +2108,118 @@ TESTPLANAR16TOB(I012, 2, 2, 0xfff, AR30, 4, 4, 1)
 TESTPLANAR16TOB(I012, 2, 2, 0xfff, AB30, 4, 4, 1)
 TESTPLANAR16TOB(I010, 2, 2, 0x3ff, AR30Filter, 4, 4, 1)
 TESTPLANAR16TOB(I210, 2, 1, 0x3ff, AR30Filter, 4, 4, 1)
+TESTPLANAR16TOB(I010, 2, 2, 0x3ff, AB4H, 8, 8, 1)
+TESTPLANAR16TOB(I010, 2, 2, 0x3ff, AR4H, 8, 8, 1)
+TESTPLANAR16TOB_MATRIX(H010, 2, 2, 0x3ff, AB4H, 8, 8, 1)
+TESTPLANAR16TOB_MATRIX(H010, 2, 2, 0x3ff, AR4H, 8, 8, 1)
+TESTPLANAR16TOB_MATRIX(U010, 2, 2, 0x3ff, AB4H, 8, 8, 1)
+TESTPLANAR16TOB_MATRIX(U010, 2, 2, 0x3ff, AR4H, 8, 8, 1)
+TESTPLANAR16TOB_MATRIX(F010, 2, 2, 0x3ff, AB4H, 8, 8, 1)
+TESTPLANAR16TOB_MATRIX(V010, 2, 2, 0x3ff, AB4H, 8, 8, 1)
+
+TEST_F(LibYUVConvertTest, I010ToAB4HExactValues) {
+  // Verify black (0.0 = 0x0000), white (1.0 = 0x3c00), opaque alpha (0x3c00),
+  // channel ordering (AB4H = {R, G, B, A}, AR4H = {B, G, R, A}), and
+  // bit-exact C vs SIMD parity across small/odd/wide widths and all ISA tiers.
+  const int kWidths[] = {1,  2,  3,  7,  8,  9,  15,  16,  17,
+                         31, 32, 33, 63, 64, 65, 127, 128, 129};
+  const int kHeight = 2;
+  // Test full-range black, full-range white, red-biased, blue-biased pixels.
+  {
+    const uint16_t src_y[4 * 2] = {0, 1023, 512, 512, 0, 1023, 512, 512};
+    const uint16_t src_u[2] = {512, 1023};
+    const uint16_t src_v[2] = {512, 0};
+    uint16_t dst_ab4h[4 * 4 * 2];
+    uint16_t dst_ar4h[4 * 4 * 2];
+    memset(dst_ab4h, 0x55, sizeof(dst_ab4h));
+    memset(dst_ar4h, 0x55, sizeof(dst_ar4h));
+    EXPECT_EQ(0, I010ToAB4HMatrix(src_y, 4, src_u, 2, src_v, 2,
+                                  reinterpret_cast<uint8_t*>(dst_ab4h), 4 * 8,
+                                  &kYuvF709Constants, 4, 2));
+    EXPECT_EQ(0, I010ToAR4HMatrix(src_y, 4, src_u, 2, src_v, 2,
+                                  reinterpret_cast<uint8_t*>(dst_ar4h), 4 * 8,
+                                  &kYuvF709Constants, 4, 2));
+    // Pixel 0: pure black -> R=0, G=0, B=0, A=1.0 (0x3c00).
+    EXPECT_EQ(0x0000u, dst_ab4h[0]);
+    EXPECT_EQ(0x0000u, dst_ab4h[1]);
+    EXPECT_EQ(0x0000u, dst_ab4h[2]);
+    EXPECT_EQ(0x3c00u, dst_ab4h[3]);
+    // Pixel 1: pure white -> R=1.0, G=1.0, B=1.0, A=1.0 (0x3c00).
+    EXPECT_EQ(0x3c00u, dst_ab4h[4]);
+    EXPECT_EQ(0x3c00u, dst_ab4h[5]);
+    EXPECT_EQ(0x3c00u, dst_ab4h[6]);
+    EXPECT_EQ(0x3c00u, dst_ab4h[7]);
+    // Pixel 2: high U, low V -> high B, low R. AB4H is {R,G,B,A}, AR4H is
+    // {B,G,R,A}.
+    EXPECT_GT(dst_ab4h[8 + 2], dst_ab4h[8 + 0]);
+    EXPECT_EQ(0x3c00u, dst_ab4h[8 + 3]);
+    EXPECT_EQ(dst_ab4h[8 + 0], dst_ar4h[8 + 2]);
+    EXPECT_EQ(dst_ab4h[8 + 1], dst_ar4h[8 + 1]);
+    EXPECT_EQ(dst_ab4h[8 + 2], dst_ar4h[8 + 0]);
+    EXPECT_EQ(0x3c00u, dst_ar4h[8 + 3]);
+  }
+  // Test limited-range black (Y=64, U=512, V=512) == 0.0 (0x0000).
+  {
+    const uint16_t src_y[2] = {64, 64};
+    const uint16_t src_u[1] = {512};
+    const uint16_t src_v[1] = {512};
+    uint16_t dst_ab4h[2 * 4];
+    EXPECT_EQ(0, I010ToAB4HMatrix(src_y, 2, src_u, 1, src_v, 1,
+                                  reinterpret_cast<uint8_t*>(dst_ab4h), 2 * 8,
+                                  &kYuvH709Constants, 2, 1));
+    EXPECT_EQ(0x0000u, dst_ab4h[0]);
+    EXPECT_EQ(0x0000u, dst_ab4h[1]);
+    EXPECT_EQ(0x0000u, dst_ab4h[2]);
+    EXPECT_EQ(0x3c00u, dst_ab4h[3]);
+  }
+  // Multi-width, multi-ISA bit-exact parity sweep against C reference.
+  test_utils::CpuIsaTier tiers[8];
+  const int num_tiers =
+      test_utils::GetSupportedCpuTiers(benchmark_cpu_info_, tiers, 8);
+  for (size_t wi = 0; wi < sizeof(kWidths) / sizeof(kWidths[0]); ++wi) {
+    const int w = kWidths[wi];
+    const int uv_w = (w + 1) / 2;
+    align_buffer_page_end(src_y, w * kHeight * 2);
+    align_buffer_page_end(src_u, uv_w * 2);
+    align_buffer_page_end(src_v, uv_w * 2);
+    align_buffer_page_end(dst_c, w * 8 * kHeight);
+    align_buffer_page_end(dst_opt, w * 8 * kHeight);
+    for (int i = 0; i < w * kHeight; ++i) {
+      reinterpret_cast<uint16_t*>(src_y)[i] = fastrand() & 0x3ff;
+    }
+    for (int i = 0; i < uv_w; ++i) {
+      reinterpret_cast<uint16_t*>(src_u)[i] = fastrand() & 0x3ff;
+      reinterpret_cast<uint16_t*>(src_v)[i] = fastrand() & 0x3ff;
+    }
+    MaskCpuFlags(disable_cpu_flags_);
+    EXPECT_EQ(0,
+              I010ToAB4HMatrix(reinterpret_cast<uint16_t*>(src_y), w,
+                               reinterpret_cast<uint16_t*>(src_u), uv_w,
+                               reinterpret_cast<uint16_t*>(src_v), uv_w, dst_c,
+                               w * 8, &kYuv2020Constants, w, kHeight));
+    for (int ti = 0; ti < num_tiers; ++ti) {
+      MaskCpuFlags(tiers[ti].mask == -1
+                       ? benchmark_cpu_info_
+                       : (benchmark_cpu_info_ & tiers[ti].mask));
+      memset(dst_opt, 0xaa, w * 8 * kHeight);
+      EXPECT_EQ(
+          0, I010ToAB4HMatrix(reinterpret_cast<uint16_t*>(src_y), w,
+                              reinterpret_cast<uint16_t*>(src_u), uv_w,
+                              reinterpret_cast<uint16_t*>(src_v), uv_w, dst_opt,
+                              w * 8, &kYuv2020Constants, w, kHeight));
+      for (int i = 0; i < w * 8 * kHeight; ++i) {
+        ASSERT_EQ(dst_c[i], dst_opt[i])
+            << "tier=" << tiers[ti].name << " w=" << w << " byte=" << i;
+      }
+    }
+    free_aligned_buffer_page_end(src_y);
+    free_aligned_buffer_page_end(src_u);
+    free_aligned_buffer_page_end(src_v);
+    free_aligned_buffer_page_end(dst_c);
+    free_aligned_buffer_page_end(dst_opt);
+  }
+  MaskCpuFlags(benchmark_cpu_info_);
+}
 #endif  // LITTLE_ENDIAN_ONLY_TEST
 
 #define TESTQPLANAR16TOBI(FMT_PLANAR, SUBSAMP_X, SUBSAMP_Y, FMT_B, BPP_B,      \
